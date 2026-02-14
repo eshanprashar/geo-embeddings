@@ -57,6 +57,10 @@ No `pyproject.toml`, `setup.py`, `requirements.txt`, or similar exists yet. When
 - Write clear, concise commit messages
 - Do not commit `.env` files, credentials, or API keys
 - The `.gitignore` is already configured for Python projects
+- Always create a feature branch from main
+- Use conventional commits (feat:, fix:, refactor:)
+- Run tests before committing
+- Never push directly to main
 
 ## Common Commands
 
