@@ -1,0 +1,178 @@
+affine @ file:///private/var/folders/k1/30mswbxs7r1g6zwn8y4fyt500000gp/T/abs_a8pev7lh4w/croot/affine_1756122941089/work
+alabaster==1.0.0
+annotated-doc==0.0.4
+anywidget==0.9.21
+appnope @ file:///private/var/folders/k1/30mswbxs7r1g6zwn8y4fyt500000gp/T/abs_46iquy4y0r/croot/appnope_1750774774351/work
+arrow==1.4.0
+asttokens @ file:///private/var/folders/nz/j6p8yfhx1mv_0grj5xl4650h0000gp/T/abs_11i8cnwuxs/croot/asttokens_1743630449718/work
+attrs @ file:///opt/miniconda3/conda-bld/attrs_1762356931094/work
+babel==2.18.0
+binaryornot==0.4.4
+Bottleneck @ file:///opt/miniconda3/conda-bld/bottleneck_1761937852211/work
+bqplot==0.12.45
+branca @ file:///Users/ec2-user/croot/branca_1767093577730/work
+brotlicffi @ file:///opt/miniconda3/conda-bld/brotlicffi_1764961161081/work
+certifi @ file:///Users/ec2-user/croot/certifi_1767659143057/work/certifi
+cffi @ file:///opt/miniconda3/conda-bld/cffi_1761832773185/work
+chardet==5.2.0
+charset-normalizer @ file:///opt/miniconda3/conda-bld/charset-normalizer_1761744840553/work
+click==8.3.1
+click-plugins @ file:///Users/ktietz/demo/mc3/conda-bld/click-plugins_1630665883852/work
+cligj==0.7.2
+cloudpickle==3.1.2
+comm @ file:///opt/miniconda3/conda-bld/comm_1763119153598/work
+contourpy @ file:///opt/miniconda3/conda-bld/contourpy_1763643920891/work
+cookiecutter==2.6.0
+cookiecutter-data-science==2.3.0
+cram==0.7
+cryptography==46.0.5
+cycler @ file:///Users/ec2-user/croot/cycler_1766067932237/work
+dask==2026.1.2
+debugpy @ file:///opt/miniconda3/conda-bld/debugpy_1762421637290/work
+decorator @ file:///opt/miniconda3/conda-bld/decorator_1757341238163/work
+docutils==0.22.4
+donfig==0.8.1.post1
+duckdb @ file:///Users/ec2-user/croot/python-duckdb-split_1767001658262/work
+earthengine-api==1.7.13
+eerepr==0.1.2
+executing @ file:///opt/miniconda3/conda-bld/executing_1757061235986/work
+filelock @ file:///Users/ec2-user/croot/filelock_1769440497771/work
+fiona @ file:///opt/miniconda3/conda-bld/fiona_1765885254448/work
+folium @ file:///opt/miniconda3/conda-bld/folium_1758749950057/work
+fonttools @ file:///opt/miniconda3/conda-bld/fonttools_1765445186468/work
+fsspec @ file:///Users/ec2-user/croot/fsspec_1768898113296/work
+future==1.0.0
+geemap==0.37.1
+geocoder==1.38.1
+geodatasets==2026.1.0
+geopandas @ file:///private/var/folders/k1/30mswbxs7r1g6zwn8y4fyt500000gp/T/abs_8b70v8i18p/croot/geopandas-split_1755761507058/work
+geotessera==0.7.5
+gmpy2 @ file:///opt/miniconda3/conda-bld/gmpy2_1764747894215/work
+google-api-core==2.29.0
+google-api-python-client==2.190.0
+google-auth==2.48.0
+google-auth-httplib2==0.3.0
+google-cloud-core==2.5.0
+google-cloud-storage==3.9.0
+google-crc32c==1.8.0
+google-resumable-media==2.8.0
+googleapis-common-protos==1.72.0
+httplib2==0.31.2
+idna @ file:///opt/miniconda3/conda-bld/idna_1761912005426/work
+ImageIO==2.37.2
+imagesize==1.4.1
+importlib_metadata @ file:///opt/miniconda3/conda-bld/importlib_metadata-suite_1763996573431/work
+ipyevents==2.0.4
+ipyfilechooser==0.6.0
+ipykernel @ file:///opt/miniconda3/conda-bld/ipykernel_1762946073576/work
+ipyleaflet==0.20.0
+ipython @ file:///opt/miniconda3/conda-bld/ipython_1762789298907/work
+ipython_pygments_lexers @ file:///private/var/folders/k1/30mswbxs7r1g6zwn8y4fyt500000gp/T/abs_25fteymumy/croot/ipython_pygments_lexers_1744753256449/work
+ipywidgets==8.1.8
+jedi @ file:///private/var/folders/k1/30mswbxs7r1g6zwn8y4fyt500000gp/T/abs_38ctoinnl0/croot/jedi_1733987402850/work
+Jinja2 @ file:///private/var/folders/k1/30mswbxs7r1g6zwn8y4fyt500000gp/T/abs_2cnn4kenrm/croot/jinja2_1741710859444/work
+joblib @ file:///Users/ec2-user/croot/joblib_1767868079254/work
+jupyter-leaflet==0.20.0
+jupyter_client @ file:///Users/ec2-user/croot/jupyter_client_1768399009041/work
+jupyter_core @ file:///opt/miniconda3/conda-bld/jupyter_core_1764588283979/work
+jupyterlab_widgets==3.0.16
+kiwisolver @ file:///opt/miniconda3/conda-bld/kiwisolver_1764159432715/work
+lazy_loader==0.4
+locket==1.0.0
+mapclassify @ file:///private/var/folders/nz/j6p8yfhx1mv_0grj5xl4650h0000gp/T/abs_911nl7ctwx/croot/mapclassify_1754553911064/work
+markdown-it-py==4.0.0
+MarkupSafe @ file:///private/var/folders/nz/j6p8yfhx1mv_0grj5xl4650h0000gp/T/abs_1f_uj4vxik/croot/markupsafe_1738584045311/work
+matplotlib==3.10.8
+matplotlib-inline @ file:///opt/miniconda3/conda-bld/matplotlib-inline_1762779171616/work
+mdurl==0.1.2
+mpmath @ file:///Users/builder/cbouss/perseverance-python-buildout/croot/mpmath_1728592510324/work
+narwhals==2.16.0
+nest_asyncio @ file:///Users/builder/cbouss/perseverance-python-buildout/croot/nest-asyncio_1728588080290/work
+networkx @ file:///opt/miniconda3/conda-bld/networkx_1765378629059/work
+numcodecs==0.16.5
+numexpr @ file:///opt/miniconda3/conda-bld/numexpr_1762165518100/work
+numpy @ file:///Users/ec2-user/croot/numpy_and_numpy_base_1768376200011/work/dist/numpy-2.4.1-cp313-cp313-macosx_12_0_arm64.whl#sha256=3b714995ac0ff7924f104fe7f63d06a39b53590e924be0ed6f97c6d324a182b4
+opentelemetry-api @ file:///opt/miniconda3/conda-bld/opentelemetry-api_1763996073290/work
+packaging @ file:///opt/miniconda3/conda-bld/packaging_1761049079023/work
+pandas @ file:///opt/miniconda3/conda-bld/pandas_1762332179809/work/dist/pandas-2.3.3-cp313-cp313-macosx_12_0_arm64.whl#sha256=e15ab5e76dfcac9817c2633549d6e4cb87e6a735ade38ff7afbfa488f280b9ba
+parso @ file:///opt/miniconda3/conda-bld/parso_1762781703500/work
+partd==1.4.2
+patsy @ file:///Users/ec2-user/croot/patsy_1767614330847/work
+pexpect @ file:///opt/miniconda3/conda-bld/pexpect_1762535936187/work
+pillow @ file:///Users/ec2-user/croot/pillow_1769433336900/work
+platformdirs @ file:///opt/miniconda3/conda-bld/platformdirs_1762356666077/work
+plotly==6.5.2
+pooch==1.9.0
+prompt_toolkit @ file:///opt/miniconda3/conda-bld/prompt-toolkit_1761744878191/work
+proto-plus==1.27.1
+protobuf==6.33.5
+psutil @ file:///opt/miniconda3/conda-bld/psutil_1761896323233/work
+psygnal==0.15.1
+ptyprocess @ file:///opt/miniconda3/conda-bld/ptyprocess_1762424170819/work/dist/ptyprocess-0.7.0-py2.py3-none-any.whl#sha256=3470be7f810474c8a2ecfcd6e02acc6aea8483ab595417fa4e336362a349933e
+pure_eval @ file:///opt/miniconda3/conda-bld/pure_eval_1757067068750/work
+pyarrow @ file:///opt/miniconda3/conda-bld/pyarrow_1764939446700/work/python
+pyasn1==0.6.2
+pyasn1_modules==0.4.2
+pycparser @ file:///opt/miniconda3/conda-bld/pycparser_1757496048647/work
+Pygments @ file:///opt/miniconda3/conda-bld/pygments_1762431584667/work
+pyogrio @ file:///private/var/folders/k1/30mswbxs7r1g6zwn8y4fyt500000gp/T/abs_cceg6z_tkv/croot/pyogrio_1753452336174/work
+pyparsing @ file:///opt/miniconda3/conda-bld/pyparsing_1763973789929/work
+pyperclip==1.11.0
+pyproj @ file:///private/var/folders/nz/j6p8yfhx1mv_0grj5xl4650h0000gp/T/abs_80acrjskf3/croot/pyproj_1739284804477/work
+pyshp==3.0.3
+PySocks @ file:///opt/miniconda3/conda-bld/pysocks_1761753010927/work
+python-box==7.3.2
+python-dateutil @ file:///Users/builder/cbouss/perseverance-python-buildout/croot/python-dateutil_1728585579455/work
+python-slugify==8.0.4
+pytz @ file:///private/var/folders/k1/30mswbxs7r1g6zwn8y4fyt500000gp/T/abs_3bjczh6it0/croot/pytz_1752135865541/work
+PyYAML==6.0.3
+pyzmq @ file:///opt/miniconda3/conda-bld/pyzmq_1762375585960/work
+rasterio @ file:///Users/ec2-user/croot/rasterio_1766050772995/work
+rasterstats @ file:///private/var/folders/nz/j6p8yfhx1mv_0grj5xl4650h0000gp/T/abs_53s61px_qe/croot/rasterstats_1749719834374/work
+ratelim==0.1.6
+requests @ file:///opt/miniconda3/conda-bld/requests_1762359592010/work
+rich==14.3.2
+rioxarray==0.21.0
+roman-numerals==4.1.0
+rsa==4.9.1
+scikit-image==0.26.0
+scikit-learn @ file:///Users/ec2-user/croot/scikit-learn_1766097934589/work
+scipy @ file:///opt/miniconda3/conda-bld/scipy_1762194748151/work/dist/scipy-1.16.3-cp313-cp313-macosx_12_0_arm64.whl#sha256=3b04b7058e0eaf4429c87ae07f579c05c0eede9297525893d9a04959c82a4908
+scooby==0.11.0
+setuptools==80.10.2
+shapely @ file:///opt/miniconda3/conda-bld/shapely_1764846851319/work
+shellingham==1.5.4
+simplejson @ file:///opt/miniconda3/conda-bld/simplejson_1763119931492/work
+six @ file:///private/var/folders/k1/30mswbxs7r1g6zwn8y4fyt500000gp/T/abs_03myqm7p6o/croot/six_1744271511946/work
+snowballstemmer==3.0.1
+Sphinx==9.1.0
+sphinxcontrib-applehelp==2.0.0
+sphinxcontrib-devhelp==2.0.0
+sphinxcontrib-htmlhelp==2.1.0
+sphinxcontrib-jsmath==1.0.1
+sphinxcontrib-qthelp==2.0.0
+sphinxcontrib-serializinghtml==2.0.0
+stack_data @ file:///opt/miniconda3/conda-bld/stack_data_1757067040463/work
+statsmodels @ file:///opt/miniconda3/conda-bld/statsmodels_1765532957192/work
+sympy @ file:///opt/miniconda3/conda-bld/sympy_1764762955968/work
+text-unidecode==1.3
+threadpoolctl @ file:///opt/miniconda3/conda-bld/threadpoolctl_1764361580435/work
+tifffile==2026.2.24
+tomlkit==0.14.0
+toolz==1.1.0
+torch @ file:///Users/ec2-user/croot/libtorch_1768295845170/work
+tornado @ file:///Users/ec2-user/croot/tornado_1765992646537/work
+traitlets @ file:///Users/builder/cbouss/perseverance-python-buildout/croot/traitlets_1728585482264/work
+traittypes==0.2.3
+typer==0.24.1
+typing_extensions @ file:///private/var/folders/k1/30mswbxs7r1g6zwn8y4fyt500000gp/T/abs_dffmcwqo6o/croot/typing_extensions_1756281471323/work
+tzdata @ file:///home/task_176829656558347/croot/python-tzdata_1768296637279/work
+uritemplate==4.2.0
+urllib3 @ file:///Users/ec2-user/croot/urllib3_1767810404629/work
+wcwidth @ file:///Users/ec2-user/croot/wcwidth_1767780816236/work
+wheel==0.46.3
+widgetsnbextension==4.0.15
+xarray==2025.11.0
+xyzservices @ file:///opt/miniconda3/conda-bld/xyzservices_1758720201642/work
+zarr==3.1.5
+zipp @ file:///opt/miniconda3/conda-bld/zipp_1763977858517/work
