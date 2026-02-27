@@ -2,6 +2,8 @@
 /data
 .DS_Store
 /docs
+/notebooks/global_0.1_degree_representation
+/notebooks/global_0.1_degree_tiff_all
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
