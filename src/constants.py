@@ -13,52 +13,107 @@ else:
     DATA_ROOT = Path("/Users/eshan23/Documents/UChicago Local/coding/alphaearth/geo-embeddings/data")
 
 # ---------------------------------------------------------------------------
-# Source file paths (derived from DATA_ROOT)
+# Source file paths
 # ---------------------------------------------------------------------------
 MTBS_PERIMETERS = DATA_ROOT / "raw" / "fire_perimeters" / "mtbs_perimeter_data" / "mtbs_perims_DD.shp"
 
 # ---------------------------------------------------------------------------
-# Google Earth Engine
+# Output paths
+# ---------------------------------------------------------------------------
+FIRE_PERIMETERS_DIR = DATA_ROOT / "raw" / "fire_perimeters"
+PROCESSED_DIR = DATA_ROOT / "processed"
+
+# ---------------------------------------------------------------------------
+# Google Earth Engine — AlphaEarth
 # ---------------------------------------------------------------------------
 GEE_PROJECT = 'taxi-trips-carto'
-
-# AlphaEarth annual satellite embedding collection
 COLLECTION_ID = "GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL"
 EMBEDDING_BANDS = [f"A{i:02d}" for i in range(64)]  # A00 through A63
-NUM_BANDS = 64
+AE_NUM_BANDS = 64
 
 # ---------------------------------------------------------------------------
-# Coordinate reference system
+# TESSERA
 # ---------------------------------------------------------------------------
-EPSG = 4326           # integer, for gdf.to_crs(epsg=EPSG)
-CRS = "EPSG:4326"     # string, for gpd.GeoDataFrame(..., crs=CRS)
+TESSERA_DIR = DATA_ROOT / "raw" / "tessera_tiles"
+TESSERA_NUM_BANDS = 128
 
 # ---------------------------------------------------------------------------
-# Areas of Interest
+# Coordinate reference system (output / default)
 # ---------------------------------------------------------------------------
-# Each entry maps a short key to the metadata needed by extract_ae_embeddings.py
-# and create_aois.py.  Fields:
-#   name        – human-readable label; used as the export name_prefix
-#   description – one-line summary of the AOI
-#   source      – path to the raw geodatabase / file for this AOI type
-#   years       – embedding years of interest
-#   filter_col  – column used to filter the source file (populated by create_aois.py)
-#   filter_val  – value to match in filter_col   (populated by create_aois.py)
-AOI_DICT = {
-    'parks': {
-        'name': 'crater_lake',
-        'description': 'Crater Lake National Park boundary',
-        'source': NATIONAL_PARKS,
-        'years': [2018, 2019, 2020, 2021, 2022, 2023, 2024],
-        'filter_col': 'UNIT_NAME',
-        'filter_val': 'Crater Lake',
+EPSG = 4326
+CRS = "EPSG:4326"
+
+# ---------------------------------------------------------------------------
+# Tile grid
+# ---------------------------------------------------------------------------
+TILE_SIZE_M = 250
+BBOX_BUFFER_KM = 2.0
+
+# ---------------------------------------------------------------------------
+# Fires of interest
+#
+# name_match : 'exact'    → Incid_Name == incid_name
+#              'contains' → Incid_Name.str.contains(incid_name, case=False)
+# burn_bnd_ac_min : optional acreage floor (disambiguates common names like CREEK)
+# state       : two-letter abbreviation (CA, CO, NM). Used as an additional
+#               filter on the Event_ID column — MTBS Event_IDs begin with the
+#               state code (e.g. 'CA3957212149520181108'), so filtering
+#               Event_ID.str[:2] == state ensures we only match records from
+#               the correct state. Check exact casing in the shapefile before
+#               using (MTBS typically stores these as uppercase).
+# event_id    : None on first use; populated by create_fire_geos.py after the
+#               first MTBS lookup so downstream scripts skip re-filtering.
+# pre_years / post_years are derived via utils.pre_years() / utils.post_years()
+# ---------------------------------------------------------------------------
+FIRES = {
+    'camp_fire': {
+        'incid_name': 'CAMP',
+        'name_match': 'exact',
+        'ig_year': 2018,
+        'state': 'CA',
+        'burn_bnd_ac_min': None,
+        'event_id': None,
+        'fire_year': 2018,
+        'all_years': list(range(2017, 2025)),
     },
-    'campfire': {
-        'name': 'camp_fire',
-        'description': '2018 Camp Fire perimeter (Butte County, CA)',
-        'source': FIRE_PERIMETERS,
-        'years': [2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024],
-        'filter_col': 'IncidentName',
-        'filter_val': 'CAMP',
+    'creek_fire': {
+        'incid_name': 'CREEK',
+        'name_match': 'exact',
+        'ig_year': 2020,
+        'state': 'CA',
+        'burn_bnd_ac_min': 100_000,
+        'event_id': None,
+        'fire_year': 2020,
+        'all_years': list(range(2017, 2025)),
+    },
+    'dixie_fire': {
+        'incid_name': 'DIXIE',
+        'name_match': 'exact',
+        'ig_year': 2021,
+        'state': 'CA',
+        'burn_bnd_ac_min': None,
+        'event_id': None,
+        'fire_year': 2021,
+        'all_years': list(range(2017, 2025)),
+    },
+    'marshall_fire': {
+        'incid_name': 'MARSHALL',
+        'name_match': 'exact',
+        'ig_year': 2021,
+        'state': 'CO',
+        'burn_bnd_ac_min': None,
+        'event_id': None,
+        'fire_year': 2021,
+        'all_years': list(range(2017, 2025)),
+    },
+    'hermits_peak_fire': {
+        'incid_name': 'HERMITS',
+        'name_match': 'contains',
+        'ig_year': 2022,
+        'state': 'NM',
+        'burn_bnd_ac_min': None,
+        'event_id': None,
+        'fire_year': 2022,
+        'all_years': list(range(2017, 2025)),
     },
 }
