@@ -1,0 +1,18 @@
+[tool.poetry]
+package-mode = false
+name = "geo-embeddings"
+version = "0.1.0"
+description = ""
+authors = ["eshanprashar <eshanprashar@uchicago.edu>"]
+readme = "README.md"
+
+[tool.poetry.dependencies]
+python = ">=3.12"
+geopandas = "^1.1.2"
+pandas = "^3.0.1"
+earthengine-api = "^1.7.15"
+
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
