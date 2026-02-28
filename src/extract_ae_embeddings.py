@@ -1,113 +1,93 @@
-import ee
-from ee import batch
-import geopandas as gpd
-import pandas as pd
-import matplotlib.pyplot as plt
-from typing import Union
-from shapely.geometry import box, shape, Polygon, MultiPolygon
+import argparse
+import os
+import sys
+import time
 import cProfile
-import numpy as np
 import pstats
 import io
-import time
-import os
-import argparse
 
-# Add logging
+import ee
+import geopandas as gpd
+import numpy as np
+from shapely.geometry import box, Polygon, MultiPolygon
+from typing import Union
+
 import logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-# Import constants from constants.py.
-# Run this script for ONE AOI at a time. AOI details (source file, years,
-# name prefix) are looked up from AOI_DICT in constants.py at runtime.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
 from constants import (
     GEE_PROJECT,
     COLLECTION_ID,
     EMBEDDING_BANDS,
-    NUM_BANDS,
+    AE_NUM_BANDS,
     EPSG,
     CRS,
-    AOI_DICT,
+    FIRES,
+    FIRE_PERIMETERS_DIR,
+    TILE_SIZE_M,
 )
+from utils import pre_years, post_years
 
 # Authenticate Earth Engine usage
-# To force, type earthengine authenticate --force in the terminal
+# To force re-auth: earthengine authenticate --force
 ee.Authenticate()
 ee.Initialize(project=GEE_PROJECT)
 print(ee.__version__)
 
-# Maximum source-file size (MB) allowed before aborting to protect memory.
-# Large files likely contain many features and should be pre-filtered with
-# create_aois.py before running this script.
-MAX_SOURCE_FILE_SIZE_MB = 500
 
-
-# Pipeline Functions
 # ---------------------------------------------------------------------------
-# Create tile grid for the polygon area of interest (aoi)
+# Tile grid
+# ---------------------------------------------------------------------------
+
 def create_tile_grid(
     name_prefix: str,
     aoi: Union[gpd.GeoDataFrame, Polygon, MultiPolygon],
-    tile_size_m: int = 500,
-    profile: bool = False
+    tile_size_m: int = TILE_SIZE_M,
+    profile: bool = False,
 ) -> ee.FeatureCollection:
     """
     Generate a regular grid of square tiles covering an AOI geometry.
 
-    Creates the grid locally in GeoPandas, then uploads to GEE
-    as a FeatureCollection.
+    Creates the grid locally in GeoPandas (WGS84 degree-based approximation),
+    then uploads to GEE as a FeatureCollection.
 
     Parameters
     ----------
     name_prefix : str
         Short label used as a tile ID prefix (e.g. 'camp_fire').
-    aoi : GeoDataFrame, shapely Polygon, or MultiPolygon
-        The area of interest. If GeoDataFrame, uses the unary union
-        of all geometries (handles multi-row perimeters).
+    aoi : GeoDataFrame, Polygon, or MultiPolygon
+        Area of interest in EPSG:4326.
     tile_size_m : int
-        Side length of each square tile in meters. Default 500.
+        Side length of each square tile in meters. Default TILE_SIZE_M (250).
     profile : bool
-        If True, prints cProfile stats showing where time is spent.
-
-    Returns
-    -------
-    ee.FeatureCollection
-        A collection of square tile polygons with tile_id,
-        centroid_lon, and centroid_lat properties.
+        If True, prints cProfile stats.
     """
-    # Initialize the profiler
     pr = cProfile.Profile()
     if profile:
         pr.enable()
 
-    # Handle case where multiple geometries might be provided as an input
     if isinstance(aoi, gpd.GeoDataFrame):
         aoi_shape = aoi.geometry.unary_union
     elif isinstance(aoi, (Polygon, MultiPolygon)):
         aoi_shape = aoi
     else:
-        raise TypeError(
-            f"Expected GeoDataFrame, Polygon or MultiPolygon, got {type(aoi)}"
-        )
+        raise TypeError(f"Expected GeoDataFrame, Polygon or MultiPolygon, got {type(aoi)}")
 
-    # Compute bounding box
     min_lon, min_lat, max_lon, max_lat = aoi_shape.bounds
-
-    # Convert tile size from meters to degrees
     center_lat = (min_lat + max_lat) / 2
     lat_step = tile_size_m / 111_320
     lon_step = tile_size_m / (111_320 * np.cos(np.radians(center_lat)))
 
-    # Generate grid cells
     lon_edges = np.arange(min_lon, max_lon + lon_step, lon_step)
     lat_edges = np.arange(min_lat, max_lat + lat_step, lat_step)
 
-    # Initialize list to store tiles
     tiles = []
-    for i in range(len(lon_edges)-1):
-        for j in range(len(lat_edges)-1):
-            tile = box(lon_edges[i], lat_edges[j], lon_edges[i+1], lat_edges[j+1])
+    for i in range(len(lon_edges) - 1):
+        for j in range(len(lat_edges) - 1):
+            tile = box(lon_edges[i], lat_edges[j], lon_edges[i + 1], lat_edges[j + 1])
             centroid = tile.centroid
             tiles.append({
                 'geometry': tile,
@@ -118,22 +98,9 @@ def create_tile_grid(
                 'centroid_lat': centroid.y,
             })
 
-    # Create the grid GeoDataFrame
     grid_gdf = gpd.GeoDataFrame(tiles, crs=CRS)
-
-    # Clip to AOI: the grid above covers the full bounding box of the AOI,
-    # which is a rectangle. For irregular AOI shapes (e.g. fire perimeters),
-    # many of those bounding-box tiles fall outside the actual polygon.
-    # Intersecting here keeps only tiles that overlap the true AOI shape,
-    # reducing unnecessary GEE compute and export volume.
     grid_gdf = grid_gdf[grid_gdf.intersects(aoi_shape)].reset_index(drop=True)
 
-    # Upload to GEE as a FeatureCollection.
-    # GEE is a server-side platform: all spatial operations run on Google's
-    # infrastructure. FeatureCollection is GEE's equivalent of a vector layer
-    # (analogous to a GeoDataFrame). We must convert our local GeoPandas tiles
-    # to ee.Feature objects so that GEE can perform reduceRegions() server-side.
-    # See: https://developers.google.com/earth-engine/guides/feature_collections
     features = []
     for _, row in grid_gdf.iterrows():
         geom = ee.Geometry(row.geometry.__geo_interface__)
@@ -142,91 +109,68 @@ def create_tile_grid(
             'grid_col': row['grid_col'],
             'grid_row': row['grid_row'],
             'centroid_lon': row['centroid_lon'],
-            'centroid_lat': row['centroid_lat']
+            'centroid_lat': row['centroid_lat'],
         }
         features.append(ee.Feature(geom, props))
 
-    result = ee.FeatureCollection(features)
-
-    # Check profiling
     if profile:
         pr.disable()
         s = io.StringIO()
-        ps = pstats.Stats(pr, stream=s).sort_stats('cumulative')
-        ps.print_stats(20)
+        pstats.Stats(pr, stream=s).sort_stats('cumulative').print_stats(20)
         print(s.getvalue())
-    return result
+
+    return ee.FeatureCollection(features)
 
 
-# Function to retrieve embedding image for a single year
-def get_embedding_image(year: int,
-                        geometry: ee.Geometry) -> ee.Image:
-    '''
+# ---------------------------------------------------------------------------
+# Embedding retrieval
+# ---------------------------------------------------------------------------
+
+def get_embedding_image(year: int, geometry: ee.Geometry) -> ee.Image:
+    """
     Retrieve the AlphaEarth annual embedding image for a given year.
-
-    Filters the GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL collection to the
-    specified year and (optionally) spatial bounds, then mosaics any
-    overlapping tiles into a single image.
 
     Parameters
     ----------
     year : int
-        Calendar year (2017-2024, with 2025 partially available).
-    geometry : ee.Geometry, optional
-        If provided, spatially filters the collection to tiles intersecting
-        this geometry. Recommended for performance.
+        Calendar year (2017–2024).
+    geometry : ee.Geometry
+        Spatial filter for the image collection.
 
     Returns
     -------
     ee.Image
-        A 64-band image (bands A00-A63) representing the annual embeddings.
-    '''
-    collection = ee.ImageCollection(COLLECTION_ID).filterDate(f"{year}-01-01", f"{year + 1}-01-01")
-    if geometry is not None:
-        collection = collection.filterBounds(geometry)
-
-    # mosaic() merges overlapping image tiles (e.g. at UTM zone boundaries)
-    # into a single seamless image by taking the first non-masked pixel.
-    # Without it, the collection contains multiple images and reduceRegions()
-    # would only operate on the top image, silently losing coverage at tile
-    # boundaries.
+        A 64-band image (A00–A63) mosaicked from overlapping tiles.
+    """
+    collection = (
+        ee.ImageCollection(COLLECTION_ID)
+        .filterDate(f"{year}-01-01", f"{year + 1}-01-01")
+        .filterBounds(geometry)
+    )
     return collection.mosaic().select(EMBEDDING_BANDS)
 
 
-# Function to extract alphaearth embeddings, given we have a tile grid and the Alphaearth image for a given year
 def extract_tile_embeddings(
     tile_grid: ee.FeatureCollection,
     embedding_image: ee.Image,
     reducer: str = "median",
 ) -> ee.FeatureCollection:
     """
-    Compute tile-level embeddings by aggregating pixel values within each tile.
-
-    For each tile in the grid, reduces all 10m pixels within that tile to a
-    single 64-dim vector using the specified reducer (median or mean).
+    Aggregate pixel values within each tile to a single 64-dim vector.
 
     Parameters
     ----------
     tile_grid : ee.FeatureCollection
-        The tile grid generated by `create_tile_grid`.
     embedding_image : ee.Image
-        The annual embedding image from `get_embedding_image`.
     reducer : str
-        Aggregation method: 'median' (robust to outliers) or 'mean'
-        (preserves more information). Default 'median'.
-
-    Returns
-    -------
-    ee.FeatureCollection
-        The input tile grid with 64 additional properties (A00-A63),
-        each containing the reduced embedding value for that tile.
+        'median' or 'mean'.
     """
     if reducer == "median":
         ee_reducer = ee.Reducer.median()
     elif reducer == "mean":
         ee_reducer = ee.Reducer.mean()
     else:
-        raise ValueError(f"Unsupported reducer: {reducer}. Use 'median' or 'mean'.")
+        raise ValueError(f"Unsupported reducer '{reducer}'. Use 'median' or 'mean'.")
 
     return embedding_image.reduceRegions(
         collection=tile_grid,
@@ -235,7 +179,10 @@ def extract_tile_embeddings(
     )
 
 
-# Function to export generated embeddings to Drive
+# ---------------------------------------------------------------------------
+# Export
+# ---------------------------------------------------------------------------
+
 def export_to_drive(
     feature_collection: ee.FeatureCollection,
     description: str,
@@ -248,19 +195,12 @@ def export_to_drive(
     Parameters
     ----------
     feature_collection : ee.FeatureCollection
-        The tile embeddings to export.
     description : str
-        A descriptive name for the export task. Also used as the filename.
-        Example: 'camp_fire_2017_500m'
+        Task name and output filename (e.g. 'camp_fire_alphaearth_2018_250m').
     folder : str
-        Google Drive folder name. Created automatically if it doesn't exist.
+        Google Drive folder (created automatically if absent).
     file_format : str
-        Export format: 'GeoJSON' (default) or 'CSV'.
-
-    Returns
-    -------
-    ee.batch.Task
-        The started export task. Check status with task.status().
+        'GeoJSON' (default) or 'CSV'.
     """
     task = ee.batch.Export.table.toDrive(
         collection=feature_collection,
@@ -273,77 +213,71 @@ def export_to_drive(
     return task
 
 
-# Orchestrator: extract tile-level embeddings for an AOI across multiple years
-def extract_embeddings_for_polygon(
-    gdf: gpd.GeoDataFrame,
-    ee_geometry: ee.Geometry,
-    years: list[int],
-    tile_size_m: int = 500,
+# ---------------------------------------------------------------------------
+# Orchestrator
+# ---------------------------------------------------------------------------
+
+def extract_embeddings_for_fire(
+    fire_key: str,
+    years: list[int] | None = None,
+    tile_size_m: int = TILE_SIZE_M,
     reducer: str = "median",
-    name_prefix: str = "aoi",
     export_folder: str = "earth_embedding_atlas",
 ) -> list[ee.batch.Task]:
     """
-    Orchestrator: extract embeddings for a polygon across multiple years.
+    Extract AlphaEarth tile embeddings for a single fire across multiple years.
 
-    Creates a tile grid once, then loops over years to extract and export
-    tile-level embeddings for each year. All exports go to Google Drive.
+    Reads the pre-saved GeoJSON perimeter from FIRE_PERIMETERS_DIR, builds a
+    tile grid once, then loops over years to extract and export embeddings.
 
     Parameters
     ----------
-    gdf : gpd.GeoDataFrame
-        The area of interest as a local GeoDataFrame (used for tile grid).
-    ee_geometry : ee.Geometry
-        GEE representation of the AOI polygon (used for image filtering).
-    years : list[int]
-        Calendar years to extract (e.g., [2017, 2018, 2020, 2024]).
+    fire_key : str
+        Key in FIRES dict (e.g. 'camp_fire').
+    years : list[int], optional
+        Years to extract. Defaults to FIRES[fire_key]['all_years'].
     tile_size_m : int
-        Tile size in meters. Default 500.
+        Tile side length in metres. Default TILE_SIZE_M.
     reducer : str
-        Pixel aggregation method: 'median' or 'mean'. Default 'median'.
-    name_prefix : str
-        Prefix for export filenames. Example: 'camp_fire' produces
-        exports named 'camp_fire_2017_500m', 'camp_fire_2018_500m', etc.
+        Pixel aggregation: 'median' or 'mean'.
     export_folder : str
         Google Drive folder for exports.
 
     Returns
     -------
     list[ee.batch.Task]
-        List of started export tasks, one per year.
+        One started export task per year.
     """
-    logger.info(
-        f"Creating {tile_size_m}m tile grid for {name_prefix}..."
-    )
-    tile_grid = create_tile_grid(
-        name_prefix,
-        gdf,
-        tile_size_m=tile_size_m,
-        profile=True)
+    perimeter_path = FIRE_PERIMETERS_DIR / f"{fire_key}_perimeter.geojson"
+    if not perimeter_path.exists():
+        raise FileNotFoundError(
+            f"Perimeter GeoJSON not found: {perimeter_path}\n"
+            "Run create_fire_geos.py first."
+        )
+
+    gdf = gpd.read_file(perimeter_path).to_crs(epsg=EPSG)
+    fire_years = years or FIRES[fire_key]['all_years']
+
+    logger.info(f"Creating {tile_size_m}m tile grid for '{fire_key}'...")
+    tile_grid = create_tile_grid(fire_key, gdf, tile_size_m=tile_size_m, profile=True)
+
+    ee_geometry = ee.Geometry(gdf.geometry.iloc[0].__geo_interface__)
 
     tasks = []
-    for year in years:
-        logger.info(f"Extracting {name_prefix} / {year}...")
+    for year in fire_years:
+        logger.info(f"Extracting '{fire_key}' / {year}...")
         image = get_embedding_image(year, geometry=ee_geometry)
         embeddings = extract_tile_embeddings(tile_grid, image, reducer=reducer)
-
-        description = f"{name_prefix}_alphaearth_{year}_{tile_size_m}m"
-        task = export_to_drive(
-            embeddings,
-            description=description,
-            folder=export_folder,
-        )
+        description = f"{fire_key}_alphaearth_{year}_{tile_size_m}m"
+        task = export_to_drive(embeddings, description=description, folder=export_folder)
         tasks.append(task)
 
-    logger.info(
-        f"Submitted {len(tasks)} export tasks. "
-        f"Use monitor_tasks(tasks) to track progress."
-    )
+    logger.info(f"Submitted {len(tasks)} export task(s) for '{fire_key}'.")
     return tasks
 
 
 # ---------------------------------------------------------------------------
-# Task Monitoring
+# Task monitoring
 # ---------------------------------------------------------------------------
 
 def monitor_tasks(
@@ -353,19 +287,10 @@ def monitor_tasks(
     """
     Block and poll GEE export tasks until all complete or fail.
 
-    Prints a status update every `poll_interval_s` seconds.
-
-    Parameters
-    ----------
-    tasks : list[ee.batch.Task]
-        Tasks returned by `extract_embeddings_for_polygon` or `export_to_drive`.
-    poll_interval_s : int
-        Seconds between status checks. Default 30.
-
     Returns
     -------
     dict[str, str]
-        Mapping of task description to final state ('COMPLETED' or 'FAILED').
+        Mapping of task description → final state ('COMPLETED' or 'FAILED').
     """
     task_names = {
         id(t): t.status().get("description", f"task_{i}")
@@ -378,7 +303,6 @@ def monitor_tasks(
             status = tasks[i].status()
             state = status.get("state", "UNKNOWN")
             name = task_names[id(tasks[i])]
-
             if state in ("COMPLETED", "FAILED", "CANCELLED"):
                 symbol = "✓" if state == "COMPLETED" else "✗"
                 print(f"  {symbol} {name}: {state}")
@@ -387,17 +311,11 @@ def monitor_tasks(
                 pending.discard(i)
 
         if pending:
-            running = len(pending)
-            print(
-                f"  ⏳ {running} task(s) still running... "
-                f"(checking again in {poll_interval_s}s)"
-            )
+            print(f"  {len(pending)} task(s) still running... (checking in {poll_interval_s}s)")
             time.sleep(poll_interval_s)
 
     print(f"\nAll {len(tasks)} tasks finished.")
-    return {
-        task_names[id(t)]: t.status().get("state", "UNKNOWN") for t in tasks
-    }
+    return {task_names[id(t)]: t.status().get("state", "UNKNOWN") for t in tasks}
 
 
 # ---------------------------------------------------------------------------
@@ -407,21 +325,22 @@ def monitor_tasks(
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(
         description=(
-            'Extract AlphaEarth embeddings for an AOI defined in '
-            'constants.AOI_DICT. Exports one GeoJSON per year to Google Drive.'
+            'Extract AlphaEarth tile embeddings for a fire defined in '
+            'constants.FIRES. Exports one GeoJSON per year to Google Drive.'
         )
     )
     parser.add_argument(
-        'aoi_key',
+        'fire_key',
         type=str,
-        help=(
-            'AOI identifier — must be a key in AOI_DICT (constants.py). '
-            f'Currently available: {list(AOI_DICT.keys())}'
-        ),
+        help=f'Fire key — one of: {list(FIRES.keys())}',
     )
     parser.add_argument(
-        '--tile-size', type=int, default=500,
-        help='Tile side length in metres (default: 500)',
+        '--years', type=int, nargs='+', default=None,
+        help='Subset of years to extract (default: all_years from FIRES dict).',
+    )
+    parser.add_argument(
+        '--tile-size', type=int, default=TILE_SIZE_M,
+        help=f'Tile side length in metres (default: {TILE_SIZE_M})',
     )
     parser.add_argument(
         '--reducer', type=str, default='median', choices=['median', 'mean'],
@@ -429,41 +348,15 @@ if __name__ == '__main__':
     )
     args = parser.parse_args()
 
-    if args.aoi_key not in AOI_DICT:
+    if args.fire_key not in FIRES:
         raise SystemExit(
-            f"AOI '{args.aoi_key}' not found in AOI_DICT. "
-            f"Available keys: {list(AOI_DICT.keys())}"
+            f"Unknown fire key '{args.fire_key}'. Available: {list(FIRES.keys())}"
         )
 
-    aoi_info = AOI_DICT[args.aoi_key]
-    source_file = aoi_info['source']
-    years = aoi_info['years']
-    name_prefix = aoi_info.get('name', args.aoi_key)
-
-    # Guard against loading very large files that could exhaust memory.
-    # This script processes one AOI geometry at a time; large raw files
-    # should be pre-filtered with create_aois.py first.
-    file_size_mb = os.path.getsize(source_file) / (1024 * 1024)
-    if file_size_mb > MAX_SOURCE_FILE_SIZE_MB:
-        raise SystemExit(
-            f"Source file is {file_size_mb:.1f} MB, which exceeds the "
-            f"{MAX_SOURCE_FILE_SIZE_MB} MB safety limit. Pre-filter the AOI "
-            f"geometry using create_aois.py before running this script."
-        )
-
-    gdf = gpd.read_file(source_file)
-    gdf = gdf.to_crs(epsg=EPSG)
-
-    gdf_geojson_dict = gdf.geometry.iloc[0].__geo_interface__
-    gdf_ee = ee.Geometry(gdf_geojson_dict)
-
-    tasks = extract_embeddings_for_polygon(
-        gdf=gdf,
-        ee_geometry=gdf_ee,
-        years=years,
+    tasks = extract_embeddings_for_fire(
+        fire_key=args.fire_key,
+        years=args.years,
         tile_size_m=args.tile_size,
         reducer=args.reducer,
-        name_prefix=name_prefix,
     )
-
     monitor_tasks(tasks)
