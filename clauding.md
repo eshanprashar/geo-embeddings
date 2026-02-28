@@ -1,0 +1,54 @@
+# clauding.md
+
+A running log of Claude-assisted development sessions — one row per issue closed.
+
+> **Tokens**: Claude Code does not expose per-session token counts directly.
+> Fill in from the Anthropic Console usage dashboard after each session,
+> or leave as `—` if not tracked.
+
+---
+
+## Issue Log
+
+| Date | Issue | Title | Files Changed | Commit | Tokens |
+|------|-------|-------|---------------|--------|--------|
+| 2026-02-28 | [#7](https://github.com/eshanprashar/geo-embeddings/issues/7) | refactor: update constants.py with fire-centric metadata | `src/constants.py`, `src/utils.py` (new) | `9d73766` | — |
+| 2026-02-28 | [#8](https://github.com/eshanprashar/geo-embeddings/issues/8) | feat: replace create_aois.py with create_fire_geos.py | `src/create_fire_geos.py` (new), `src/create_aois.py` (deleted) | `9a8b148` | — |
+| 2026-02-28 | [#9](https://github.com/eshanprashar/geo-embeddings/issues/9) | feat: update extract_ae_embeddings.py for fire-centric workflow | `src/extract_ae_embeddings.py` | `2eb4aec` | — |
+| 2026-02-28 | [#10](https://github.com/eshanprashar/geo-embeddings/issues/10) | feat: add extract_tessera_embeddings.py | `src/extract_tessera_embeddings.py` (new), `notebooks/01_ingestion_tessera.ipynb` | `c32774d` | — |
+
+---
+
+## Change Summaries
+
+### #7 — constants.py refactor + utils.py
+- Replaced `AOI_DICT` with `FIRES` dict (Camp, Creek, Dixie, Marshall, Hermits Peak)
+- Each fire entry: `incid_name`, `name_match`, `ig_year`, `state`, `burn_bnd_ac_min`, `event_id` (cached), `fire_year`, `all_years`
+- `state` used to filter `Event_ID[:2]` in MTBS to avoid cross-state collisions
+- `pre_years` / `post_years` derived on demand via `utils.py` helpers, not stored
+- Added `FIRE_PERIMETERS_DIR`, `PROCESSED_DIR`, `TESSERA_DIR`, `TESSERA_NUM_BANDS`, `TILE_SIZE_M = 250`, `BBOX_BUFFER_KM = 2.0`
+- Renamed `NUM_BANDS` → `AE_NUM_BANDS`
+- New `src/utils.py`: `get_utm_epsg()`, `pre_years()`, `post_years()`
+
+### #8 — create_fire_geos.py (replaces create_aois.py)
+- Reads MTBS once, filters each fire via state + year + name + optional acreage floor
+- Saves `{fire_key}_perimeter.geojson` and `{fire_key}_bbox.geojson` to `data/raw/fire_perimeters/`
+- Bbox buffer applied in UTM for metric accuracy (default 2 km)
+- Caches resolved `Event_ID` back into `FIRES` dict entry
+- Accepts `--fire` to process a single fire; defaults to all five
+- `create_aois.py` deleted
+
+### #9 — extract_ae_embeddings.py update
+- Replaced `AOI_DICT` with `FIRES`; reads perimeter from saved GeoJSON instead of raw MTBS
+- `aoi_key` → `fire_key`; orchestrator renamed to `extract_embeddings_for_fire()`
+- Default tile size: 500 m → `TILE_SIZE_M` (250 m)
+- `years` defaults to `FIRES[fire_key]['all_years']`; override with `--years`
+- Removed file-size guard; Drive export format unchanged
+
+### #10 — extract_tessera_embeddings.py (new) + notebook cleanup
+- Fetches full TESSERA mosaic per (fire, year) via `geotessera` — no GEE needed
+- Tile grid built in UTM (exact metres) vs. WGS84 degree approximation in AE script
+- Pixels sampled from mosaic per tile using `rasterio.transform.rowcol`; zero pixels treated as nodata
+- Output: `data/processed/tessera/{fire_key}_{year}.parquet`
+- Schema: `fire_key`, `year`, `tile_id`, `grid_col`, `grid_row`, `centroid_lon`, `centroid_lat`, `embedding` (list of 128 floats)
+- Notebook: fixed `fire_name` bug, broken column references, hardcoded paths, wrong download dir; updated to new 5-fire list
