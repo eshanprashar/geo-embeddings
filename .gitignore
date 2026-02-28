@@ -5,6 +5,10 @@
 /notebooks/global_0.1_degree_representation
 /notebooks/global_0.1_degree_tiff_all
 
+# VM specific
+/Python-3.12.8
+/Python-3.12.8.tgz
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
