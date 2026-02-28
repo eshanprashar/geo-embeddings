@@ -2,91 +2,150 @@
 
 Guidelines for AI assistants working on the **geo-embeddings** repository.
 
+---
+
 ## Project Overview
 
-**geo-embeddings** is a Python project for geographic/geospatial embeddings. It is licensed under MIT (Copyright 2026 Eshan Prashar).
+**geo-embeddings** is a Python research project studying whether foundation model embeddings (AlphaEarth, TESSERA) can serve as universal features for wildfire analysis. Licensed under MIT (Copyright 2026 Eshan Prashar).
 
-**Current status:** Early-stage — the repository has been initialized with `.gitignore`, `LICENSE`, and a placeholder `README.md`. No source code, configuration, or dependencies exist yet.
+**Working title:** *Foundation Model Embeddings as Universal Features for Wildfire Burn Severity: Detection, Prediction, and Recovery*
+
+### Research Design — Three Experiments
+
+**Experiment 1 — Severity Detection (post-fire)**
+Compare AlphaEarth vs. TESSERA for mapping burn severity using pre/post cosine distance. Validate against MTBS burn severity labels. Establishes the baseline and contribution is the cross-model comparison at matched spatial resolution (250m tiles).
+
+**Experiment 2 — Severity Prediction (pre-fire)**
+Use pre-fire year embeddings as input features; MTBS burn severity as target. Train a simple model (linear probe or random forest) on Camp Fire. Test on Dixie Fire (temporal transfer) and one fire in a different ecosystem (spatial transfer). Benchmark against hand-engineered features from Klimas et al. 2025. Key claim: *foundation model embeddings are a drop-in replacement for bespoke feature engineering in severity prediction, enabling global-scale pre-fire risk assessment.*
+
+**Experiment 3 — Recovery Trajectories**
+Track cosine similarity to pre-fire baseline annually from fire year through 2024. Characterize the recovery curve shape (linear, logarithmic, plateau, permanent transformation). Compare embedding-derived recovery rate against NDVI recovery for the same areas. Key claim: *embeddings capture recovery information NDVI alone misses (structure, phenology, moisture, not just greenness).*
+
+### Fires of Interest
+
+| Fire | State | Year | Acres | Role |
+|------|-------|------|-------|------|
+| Camp | CA | 2018 | 153K | Train (Exp 2), 6-yr recovery anchor (Exp 3) |
+| Creek | CA | 2020 | 379K | Cross-fire validation |
+| Dixie | CA | 2021 | 963K | Temporal transfer test (Exp 2) |
+| Marshall | CO | 2021 | ~6K | Ecosystem transfer test |
+| Hermits Peak | NM | 2022 | 341K | Ecosystem transfer test |
+
+All years span 2017–2024 (full AlphaEarth embedding availability).
+
+---
 
 ## Repository Structure
 
 ```
 geo-embeddings/
-├── .gitignore          # Python-focused gitignore (comprehensive)
-├── LICENSE             # MIT License
-├── README.md           # Project title only
-└── CLAUDE.md           # This file
+├── CLAUDE.md                        # This file
+├── clauding.md                      # Log of Claude-assisted issue work
+├── LICENSE                          # MIT License
+├── README.md                        # Project documentation
+├── pyproject.toml                   # Poetry dependencies and project metadata
+├── poetry.lock                      # Locked dependency versions
+├── .gitignore                       # Python-focused gitignore
+│
+├── src/                             # Source scripts (run directly, not a package)
+│   ├── constants.py                 # All shared constants and FIRES dict
+│   ├── utils.py                     # Shared helpers (get_utm_epsg, pre/post years)
+│   ├── create_fire_geos.py          # Extract fire perimeters/bboxes from MTBS
+│   ├── extract_ae_embeddings.py     # AlphaEarth tile extraction via GEE → Drive
+│   └── extract_tessera_embeddings.py# TESSERA tile extraction via geotessera → parquet
+│
+├── notebooks/
+│   ├── 01_ingestion_AOIs.ipynb      # Exploratory AOI ingestion
+│   └── 01_ingestion_tessera.ipynb   # TESSERA mosaic exploration (Camp Fire)
+│
+└── data/                            # Gitignored
+    ├── raw/
+    │   ├── fire_perimeters/
+    │   │   ├── mtbs_perimeter_data/ # Source MTBS shapefile
+    │   │   ├── {fire}_perimeter.geojson
+    │   │   └── {fire}_bbox.geojson
+    │   └── tessera_tiles/           # Cached geotessera tile downloads
+    └── processed/
+        ├── alphaearth/              # Downloaded from Drive after GEE export
+        └── tessera/                 # {fire_key}_{year}.parquet
 ```
+
+---
 
 ## Language and Tooling
 
-- **Language:** Python (inferred from `.gitignore` patterns)
-- **Expected tooling** (based on `.gitignore` entries):
-  - Testing: pytest
-  - Type checking: mypy
-  - Linting/formatting: ruff
-  - Virtual environments: venv / `.venv`
-  - Package management: poetry, uv, pdm, or pip (not yet decided)
-  - Documentation: Sphinx or mkdocs
+- **Language:** Python 3.12+
+- **Package manager:** Poetry (`pyproject.toml` is the single source of truth)
+- **Key runtime dependencies:** `geopandas`, `pandas`, `earthengine-api`, `geotessera`, `rasterio`, `numpy`, `shapely`
+- **Dev dependencies:** `jupyter`
+- **Linting/formatting:** ruff (not yet configured, use when adding)
+- **Testing:** pytest — no tests yet; when added place in `tests/`, mirror `src/` structure
+
+---
 
 ## Development Conventions
 
-### Project setup (when established)
+### Project setup
 
-No `pyproject.toml`, `setup.py`, `requirements.txt`, or similar exists yet. When one is created, follow these conventions:
+```shell
+poetry install              # Install all dependencies
+poetry install --with dev   # Include dev dependencies (jupyter)
+poetry shell                # Activate the virtual environment
+```
 
-- Prefer `pyproject.toml` as the single source of project metadata
-- Pin dependency versions for reproducibility
-- Separate dev dependencies from runtime dependencies
+### Running scripts
+
+Scripts in `src/` import from `constants.py` and `utils.py` via `sys.path` — always run from `src/` or the project root:
+
+```shell
+# Generate GeoJSONs for all fires
+python src/create_fire_geos.py
+
+# Extract AlphaEarth embeddings for one fire (exports to Google Drive)
+python src/extract_ae_embeddings.py camp_fire
+
+# Extract TESSERA embeddings for one fire (saves locally as parquet)
+python src/extract_tessera_embeddings.py camp_fire --years 2017 2018
+```
 
 ### Code style
 
 - Follow PEP 8
 - Use type hints for function signatures
-- Use snake_case for functions and variables, PascalCase for classes
-- Keep modules focused and small
-
-### Testing
-
-- No tests exist yet
-- When added, use `pytest` and place tests in a `tests/` directory
-- Mirror the source structure: `src/geo_embeddings/foo.py` → `tests/test_foo.py`
+- `snake_case` for functions and variables, `PascalCase` for classes
+- Keep modules focused and small — prefer editing existing files over creating new ones
 
 ### Git
 
-- Write clear, concise commit messages
+- Use conventional commits: `feat:`, `fix:`, `refactor:`, `docs:`
+- Always branch from `main`; never push directly to `main`
 - Do not commit `.env` files, credentials, or API keys
-- The `.gitignore` is already configured for Python projects
-- Always create a feature branch from main
-- Use conventional commits (feat:, fix:, refactor:)
-- Run tests before committing
-- Never push directly to main
+- Create a GitHub issue before starting work; reference it in the commit message
+- Log completed issues in `clauding.md`
 
-## Common Commands
-
-None defined yet. When the project matures, document commands here:
-
-```shell
-# Example (update when pyproject.toml / Makefile exists):
-# pip install -e ".[dev]"    # Install in editable mode with dev deps
-# pytest                     # Run tests
-# ruff check .               # Lint
-# ruff format .              # Format
-# mypy src/                  # Type check
-```
+---
 
 ## Key Files to Know
 
 | File | Purpose |
 |------|---------|
-| `CLAUDE.md` | AI assistant guidelines (this file) |
-| `README.md` | Project documentation (placeholder) |
-| `LICENSE` | MIT License |
-| `.gitignore` | Python-specific ignore rules |
+| `src/constants.py` | `FIRES` dict, all path/model/grid constants |
+| `src/utils.py` | `get_utm_epsg()`, `pre_years()`, `post_years()` |
+| `src/create_fire_geos.py` | MTBS → GeoJSON perimeters and bboxes |
+| `src/extract_ae_embeddings.py` | GEE tile grid + Drive export (AlphaEarth) |
+| `src/extract_tessera_embeddings.py` | geotessera mosaic → local parquet (TESSERA) |
+| `clauding.md` | Log of Claude-assisted issues, commits, and token usage |
+
+---
 
 ## Notes for AI Assistants
 
-- This repo is in its earliest stage. When scaffolding new code, propose a clear directory layout before writing files.
-- Prefer a `src/geo_embeddings/` package layout (src layout) for new Python packages.
-- Always check for and respect any `pyproject.toml` or config files that may be added later.
-- Update this `CLAUDE.md` as the project evolves — add build commands, architecture notes, and conventions as they are established.
+- Scripts live in `src/` and are run directly (not installed as a package). Use `sys.path.insert` to import from `constants` and `utils`.
+- Always read existing files before editing. Understand the pattern before adding to it.
+- `FIRES` in `constants.py` is the single source of truth for fire metadata. Do not hardcode fire names or years in scripts — look them up from `FIRES`.
+- `pre_years()` and `post_years()` in `utils.py` derive year lists on demand from `fire['all_years']` and `fire['fire_year']` — do not store them as separate fields.
+- `event_id` in each `FIRES` entry starts as `None` and is populated by `create_fire_geos.py` after the first MTBS lookup. Downstream scripts should use the saved GeoJSON, not re-filter MTBS.
+- AlphaEarth exports go to Google Drive via GEE batch tasks. TESSERA extractions save locally as parquet. Keep these patterns consistent.
+- Before creating new files, check if an existing module can be extended.
+- Update `clauding.md` at the end of each session with issues closed, commits, and token usage.
+- Update this `CLAUDE.md` whenever the repo structure, tooling, or research design changes.
