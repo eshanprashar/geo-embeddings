@@ -1,8 +1,21 @@
+import os
+from pathlib import Path
+
 # ---------------------------------------------------------------------------
-# Source file paths
+# Auto-detect environment
 # ---------------------------------------------------------------------------
-NATIONAL_PARKS = r"/Users/eshan23/Documents/UChicago Local/coding/alphaearth/geo-embeddings/data/raw/parks/Administrative_Boundaries_of_NPS_Units.gdb"
-FIRE_PERIMETERS = r"/Users/eshan23/Documents/UChicago Local/coding/alphaearth/geo-embeddings/data/raw/fire_perimeters/a1ca0214-dcc1-45cb-8ecb-6620ab2f2c02.gdb"
+_HOME = Path.home()
+if _HOME == Path("/home/eshan23"):
+    ENV = "vm"
+    DATA_ROOT = Path("/home/eshan23/geo-embeddings/data")
+else:
+    ENV = "local"
+    DATA_ROOT = Path("/Users/eshan23/Documents/UChicago Local/coding/alphaearth/geo-embeddings/data")
+
+# ---------------------------------------------------------------------------
+# Source file paths (derived from DATA_ROOT)
+# ---------------------------------------------------------------------------
+MTBS_PERIMETERS = DATA_ROOT / "raw" / "fire_perimeters" / "mtbs_perimeter_data" / "mtbs_perims_DD.shp"
 
 # ---------------------------------------------------------------------------
 # Google Earth Engine
