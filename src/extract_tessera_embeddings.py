@@ -93,7 +93,7 @@ def create_utm_tile_grid(
         utm_epsg = get_utm_epsg(gdf_wgs84)
 
     gdf_utm = gdf_wgs84.to_crs(epsg=utm_epsg)
-    aoi_shape = gdf_utm.geometry.unary_union
+    aoi_shape = gdf_utm.geometry.union_all()  # geopandas 1.x; replaces deprecated unary_union
 
     minx, miny, maxx, maxy = aoi_shape.bounds
     x_edges = np.arange(minx, maxx + tile_size_m, tile_size_m)
