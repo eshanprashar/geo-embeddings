@@ -1,3 +1,44 @@
+"""
+extract_ae_embeddings.py
+
+Extract AlphaEarth tile embeddings for a fire across multiple years via
+Google Earth Engine (GEE). Requires GEE authentication and project access.
+
+Strategy
+--------
+For each (fire, year):
+  1. Load the pre-saved fire perimeter GeoJSON from FIRE_PERIMETERS_DIR.
+  2. Build a 500m tile grid locally in WGS84 (degree-based approximation),
+     clipped to the fire perimeter polygon, and upload to GEE as a
+     FeatureCollection.
+  3. Fetch the AlphaEarth annual embedding image (GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL)
+     for the given year, mosaicked over the fire geometry.
+  4. Run reduceRegions (median or mean) at 10m native resolution to aggregate
+     pixels within each tile to a single 64-dim vector.
+  5. Add fire_key and year as properties, then export the FeatureCollection
+     to Google Drive as a GeoJSON file.
+
+Output
+------
+Google Drive folder: earth_embedding_atlas/
+Filename: {fire_key}_alphaearth_{year}_{tile_size}m.geojson
+
+Schema
+------
+fire_key, year, tile_id, grid_col, grid_row, centroid_lon, centroid_lat,
+A00 … A63 (64 embedding dimensions)
+
+Note: GEE exports are async. Run monitor_tasks() to block until completion,
+then download from Drive manually (or via Drive API) to data/processed/alphaearth/.
+
+Usage
+-----
+    python extract_ae_embeddings.py camp_fire
+    python extract_ae_embeddings.py camp_fire --years 2017 2018
+    python extract_ae_embeddings.py camp_fire --reducer mean
+    python extract_ae_embeddings.py camp_fire --tile-size 500
+"""
+
 import argparse
 import os
 import sys
