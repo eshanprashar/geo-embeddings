@@ -70,7 +70,7 @@ def create_tile_grid(
         pr.enable()
 
     if isinstance(aoi, gpd.GeoDataFrame):
-        aoi_shape = aoi.geometry.unary_union
+        aoi_shape = aoi.geometry.union_all
     elif isinstance(aoi, (Polygon, MultiPolygon)):
         aoi_shape = aoi
     else:
