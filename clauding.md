@@ -45,6 +45,25 @@ A running log of Claude-assisted development sessions — one row per issue clos
 - `years` defaults to `FIRES[fire_key]['all_years']`; override with `--years`
 - Removed file-size guard; Drive export format unchanged
 
+---
+
+## Gotchas
+
+### geopandas 1.x — `unary_union` → `union_all()`
+`GeoSeries.unary_union` was deprecated in geopandas 1.0 in favour of `GeoSeries.union_all()`.
+Using the old name without parentheses (e.g. `aoi.geometry.unary_union`) silently returns
+the bound method object instead of a geometry, causing downstream `AttributeError: 'function'
+object has no attribute 'bounds'`. Always use `union_all()` with parentheses in this codebase.
+Fixed in commit `cebdad0` (2026-03-01).
+
+### geopandas geographic CRS centroid warning
+Calling `.centroid` on a GeoDataFrame in EPSG:4326 raises a `UserWarning` because planar
+centroid calculation is inaccurate on a sphere. For UTM zone inference, use
+`total_bounds` midpoint instead — it's arithmetic only, raises no warning, and is accurate
+enough for 6-degree UTM band selection. Fixed in `utils.get_utm_epsg()`, commit `d674a72`.
+
+---
+
 ### #10 — extract_tessera_embeddings.py (new) + notebook cleanup
 - Fetches full TESSERA mosaic per (fire, year) via `geotessera` — no GEE needed
 - Tile grid built in UTM (exact metres) vs. WGS84 degree approximation in AE script
