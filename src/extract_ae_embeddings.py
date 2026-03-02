@@ -268,6 +268,7 @@ def extract_embeddings_for_fire(
         logger.info(f"Extracting '{fire_key}' / {year}...")
         image = get_embedding_image(year, geometry=ee_geometry)
         embeddings = extract_tile_embeddings(tile_grid, image, reducer=reducer)
+        embeddings = embeddings.map(lambda f: f.set({'fire_key': fire_key, 'year': year}))
         description = f"{fire_key}_alphaearth_{year}_{tile_size_m}m"
         task = export_to_drive(embeddings, description=description, folder=export_folder)
         tasks.append(task)
