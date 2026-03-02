@@ -56,6 +56,22 @@ the bound method object instead of a geometry, causing downstream `AttributeErro
 object has no attribute 'bounds'`. Always use `union_all()` with parentheses in this codebase.
 Fixed in commit `cebdad0` (2026-03-01).
 
+### GEE export fails at 250m tile size — use 500m
+AlphaEarth extraction at 250m generates ~9,900 tiles for Camp Fire, exceeding GEE limits on two fronts:
+(1) client-side `ee.FeatureCollection` uploads have a practical cap of ~5,000 features;
+(2) `reduceRegions` memory scales with `n_tiles × pixels_per_tile × n_bands` —
+at 250m that's ~9,900 × 625 × 64 ≈ 396M pixel-band ops per year, hitting "Computed value is too large".
+At 500m (~2,475 tiles, 2,500 pixels/tile) both limits are comfortably avoided.
+Dixie Fire at 250m would be ~25,000 tiles — even worse.
+
+**Precision trade-off:** each 500m tile aggregates 2,500 pixels vs 625 at 250m, but the loss
+is acceptable: embeddings are annual composites (sub-250m variability already smoothed);
+MTBS validation is Landsat-derived (~30m) so spatial mismatch exists either way;
+recovery trajectories are regional trends. If 250m is ever needed, split the AOI
+into spatial quadrants and run 4 separate exports.
+
+`TILE_SIZE_M` reverted to 500 in `constants.py`. See issue [#11](https://github.com/eshanprashar/geo-embeddings/issues/11), commit `TBD`.
+
 ### geopandas geographic CRS centroid warning
 Calling `.centroid` on a GeoDataFrame in EPSG:4326 raises a `UserWarning` because planar
 centroid calculation is inaccurate on a sphere. For UTM zone inference, use
