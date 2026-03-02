@@ -2,10 +2,17 @@ import geopandas as gpd
 
 
 def get_utm_epsg(gdf_wgs84: gpd.GeoDataFrame) -> int:
-    """Infer UTM EPSG code from the centroid of a WGS84 geometry."""
-    centroid = gdf_wgs84.geometry.centroid.iloc[0]
-    zone = int((centroid.x + 180) / 6) + 1
-    epsg = 32600 + zone if centroid.y >= 0 else 32700 + zone
+    """Infer UTM EPSG code from the center of a WGS84 geometry's bounding box.
+
+    Uses total_bounds midpoint instead of .centroid to avoid the
+    'Geometry is in a geographic CRS' warning — accuracy is sufficient
+    for UTM zone determination (6-degree bands).
+    """
+    minx, miny, maxx, maxy = gdf_wgs84.total_bounds
+    lon = (minx + maxx) / 2
+    lat = (miny + maxy) / 2
+    zone = int((lon + 180) / 6) + 1
+    epsg = 32600 + zone if lat >= 0 else 32700 + zone
     return epsg
 
 
