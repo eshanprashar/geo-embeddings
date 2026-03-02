@@ -10,7 +10,7 @@ For each (fire, year):
   1. Fetch a full mosaic over the buffered bounding box in UTM via
      gt.fetch_mosaic_for_region(). This downloads missing tiles to TESSERA_DIR
      and merges them into a single (H, W, 128) array.
-  2. Build a 250m tile grid in UTM, clipped to the fire perimeter polygon.
+  2. Build a 500m tile grid in UTM, clipped to the fire perimeter polygon.
   3. For each tile, sample pixels from the mosaic and reduce to a 128-dim vector.
   4. Save results to data/processed/tessera/{fire_key}_{year}.parquet.
 
