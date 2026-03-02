@@ -1,0 +1,8 @@
+{
+"type": "FeatureCollection",
+"name": "camp_fire_bbox",
+"crs": { "type": "name", "properties": { "name": "urn:ogc:def:crs:OGC:1.3:CRS84" } },
+"features": [
+{ "type": "Feature", "properties": { }, "geometry": { "type": "Polygon", "coordinates": [ [ [ -121.335497343305249, 39.576440608443953 ], [ -121.32738159379646, 39.912822035478719 ], [ -121.797801596975901, 39.918654475258066 ], [ -121.803636401826353, 39.582204250213465 ], [ -121.335497343305249, 39.576440608443953 ] ] ] } }
+]
+}

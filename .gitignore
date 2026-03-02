@@ -1,5 +1,10 @@
-# data folder
-/data
+# data folder — ignore everything except fire perimeter GeoJSONs (needed on VM)
+/data/*
+!/data/raw/
+/data/raw/*
+!/data/raw/fire_perimeters/
+/data/raw/fire_perimeters/*
+!/data/raw/fire_perimeters/*.geojson
 .DS_Store
 /docs
 /notebooks/global_0.1_degree_representation

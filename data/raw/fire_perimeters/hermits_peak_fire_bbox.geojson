@@ -1,0 +1,8 @@
+{
+"type": "FeatureCollection",
+"name": "hermits_peak_fire_bbox",
+"crs": { "type": "name", "properties": { "name": "urn:ogc:def:crs:OGC:1.3:CRS84" } },
+"features": [
+{ "type": "Feature", "properties": { }, "geometry": { "type": "Polygon", "coordinates": [ [ [ -105.213382031847956, 35.51511002924218 ], [ -105.21521476078459, 36.19612312663557 ], [ -105.626641225483141, 36.194676298839788 ], [ -105.621305235736727, 35.513698761949627 ], [ -105.213382031847956, 35.51511002924218 ] ] ] } }
+]
+}
