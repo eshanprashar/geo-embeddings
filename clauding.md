@@ -70,7 +70,7 @@ MTBS validation is Landsat-derived (~30m) so spatial mismatch exists either way;
 recovery trajectories are regional trends. If 250m is ever needed, split the AOI
 into spatial quadrants and run 4 separate exports.
 
-`TILE_SIZE_M` reverted to 500 in `constants.py`. See issue [#11](https://github.com/eshanprashar/geo-embeddings/issues/11), commit `TBD`.
+`TILE_SIZE_M` reverted to 500 in `constants.py`. See issue [#11](https://github.com/eshanprashar/geo-embeddings/issues/11), commit `3b15ef3`.
 
 ### geopandas geographic CRS centroid warning
 Calling `.centroid` on a GeoDataFrame in EPSG:4326 raises a `UserWarning` because planar
