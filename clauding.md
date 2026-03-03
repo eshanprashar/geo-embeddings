@@ -94,14 +94,20 @@ into spatial quadrants and run 4 separate exports.
 
 `TILE_SIZE_M` reverted to 500 in `constants.py`. See issue [#11](https://github.com/eshanprashar/geo-embeddings/issues/11), commit `3b15ef3`.
 
-### GEE 10MB request payload limit — chunk at input, not output
+### GEE 10MB request payload limit — Python-list chunk, not GEE-side slice
 `ee.batch.Export.table.toDrive(...).start()` serializes the entire computation graph
-into an HTTP request body. For large fires like Dixie (~7,500 tiles), the serialized
-`reduceRegions` graph exceeds GEE's 10MB payload cap even though no data has been computed yet.
-Chunking the **output** (`embeddings.toList(...)`) does NOT help — the full computation is still
-serialized. The fix is to chunk the **input** tile grid before `reduceRegions`, producing
-genuinely smaller independent computation graphs per task. See issue
-[#13](https://github.com/eshanprashar/geo-embeddings/issues/13).
+into an HTTP request body. For large fires like Dixie (~17,000 tiles at 500m), this
+exceeds GEE's 10MB payload cap even though no data has been computed yet.
+
+**First attempt (wrong):** `tile_grid.toList(n_tiles).slice(start, end)` still serializes
+all N features in every chunk's graph because `tile_grid` (an `ee.FeatureCollection` with
+all 17K features) is a node in the computation graph for every slice.
+
+**Fix:** Slice the **Python list** of `ee.Feature` objects *before* creating any
+`ee.FeatureCollection`. `ee.FeatureCollection(features[start:end])` creates a completely
+independent GEE object — no reference to the full 17K list.
+`create_tile_grid()` now returns `(features: list[ee.Feature], n_tiles: int)` and the caller
+wraps per-chunk. See issue [#13](https://github.com/eshanprashar/geo-embeddings/issues/13).
 
 ### AE vs TESSERA embedding schema mismatch — defer to downstream tasks
 AE outputs 64 **separate columns** (`A00`…`A63`) because GEE `reduceRegions` names each output

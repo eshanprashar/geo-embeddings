@@ -121,9 +121,12 @@ def create_tile_grid(
 
     Returns
     -------
-    tuple[ee.FeatureCollection, int]
-        The GEE FeatureCollection and the Python-side tile count (avoids a
-        blocking .size().getInfo() round-trip in the caller).
+    tuple[list[ee.Feature], int]
+        The raw Python list of ee.Feature objects and the tile count.
+        The caller is responsible for wrapping into ee.FeatureCollection
+        so that chunking can slice the Python list before any GEE object
+        is created — avoiding the payload inflation that occurs when a large
+        ee.FeatureCollection is referenced inside a .toList().slice() chain.
     """
     pr = cProfile.Profile()
     if profile:
@@ -179,7 +182,7 @@ def create_tile_grid(
         pstats.Stats(pr, stream=s).sort_stats('cumulative').print_stats(20)
         print(s.getvalue())
 
-    return ee.FeatureCollection(features), len(features)
+    return features, len(features)
 
 
 # ---------------------------------------------------------------------------
@@ -319,7 +322,7 @@ def extract_embeddings_for_fire(
     fire_years = years or FIRES[fire_key]['all_years']
 
     logger.info(f"Creating {tile_size_m}m tile grid for '{fire_key}'...")
-    tile_grid, n_tiles = create_tile_grid(fire_key, gdf, tile_size_m=tile_size_m, profile=True)
+    features, n_tiles = create_tile_grid(fire_key, gdf, tile_size_m=tile_size_m, profile=True)
     logger.info(f"  {n_tiles} tiles (GEE_CHUNK_SIZE={GEE_CHUNK_SIZE})")
 
     ee_geometry = ee.Geometry(gdf.geometry.iloc[0].__geo_interface__)
@@ -331,21 +334,25 @@ def extract_embeddings_for_fire(
         image = get_embedding_image(year, geometry=ee_geometry)
 
         if not chunked:
+            # Wrap all features into a single FeatureCollection — safe since n_tiles ≤ GEE_CHUNK_SIZE.
+            tile_grid = ee.FeatureCollection(features)
             embeddings = extract_tile_embeddings(tile_grid, image, reducer=reducer)
             embeddings = embeddings.map(lambda f: f.set({'fire_key': fire_key, 'year': year}))
             description = f"{fire_key}_alphaearth_{year}_{tile_size_m}m"
             task = export_to_drive(embeddings, description=description, folder=export_folder)
             tasks.append(task)
         else:
-            # Chunk the input tile grid to stay under GEE's 10MB request payload limit.
-            # Each chunk gets its own reduceRegions call and CSV export task.
-            feature_list = tile_grid.toList(n_tiles)
+            # Slice the Python list BEFORE creating ee.FeatureCollection so each chunk
+            # is a fully independent GEE object with no reference to the full feature list.
+            # This keeps the serialized computation graph small enough to stay under the
+            # 10MB request payload limit. (toList().slice() on a large FeatureCollection
+            # still serializes all N features in every chunk's graph — Python slicing avoids that.)
             n_chunks = (n_tiles + GEE_CHUNK_SIZE - 1) // GEE_CHUNK_SIZE
             logger.info(f"  Chunking into {n_chunks} tasks of ≤{GEE_CHUNK_SIZE} tiles each.")
             for chunk_idx in range(n_chunks):
                 start = chunk_idx * GEE_CHUNK_SIZE
                 end = min(start + GEE_CHUNK_SIZE, n_tiles)
-                chunk_grid = ee.FeatureCollection(feature_list.slice(start, end))
+                chunk_grid = ee.FeatureCollection(features[start:end])
                 chunk_embeddings = extract_tile_embeddings(chunk_grid, image, reducer=reducer)
                 chunk_embeddings = chunk_embeddings.map(
                     lambda f: f.set({'fire_key': fire_key, 'year': year})
