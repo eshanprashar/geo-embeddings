@@ -259,13 +259,14 @@ def extract_tessera_for_fire(
     years: list[int] | None = None,
     tile_size_m: int = TILE_SIZE_M,
     reducer: str = "median",
-    auto_download: bool = False,
 ) -> None:
     """
     Extract TESSERA tile embeddings for a fire across multiple years.
 
     Processes one TESSERA tile at a time (no mosaic merge) for low memory usage.
-    Tiles must be pre-downloaded unless auto_download=True.
+    Tiles must be pre-downloaded to TESSERA_DIR before running this script.
+    If a tile file is missing, a FileNotFoundError is caught and the year is
+    skipped with a prompt to run download_tessera_tiles.py first.
 
     Parameters
     ----------
@@ -277,9 +278,6 @@ def extract_tessera_for_fire(
         Tile side length in metres.
     reducer : str
         Pixel aggregation: 'median' or 'mean'.
-    auto_download : bool
-        If True, allow geotessera to download missing tiles.
-        Default False (offline mode — assumes tiles already in TESSERA_DIR).
     """
     from geotessera import GeoTessera
 
@@ -330,9 +328,9 @@ def extract_tessera_for_fire(
         processed_tile_ids = set()  # prevents double-counting at tile boundaries
 
         try:
-            # TODO: verify fetch_embeddings kwarg name for auto_download once
-            # geotessera API is confirmed (likely auto_download=auto_download)
-            tile_gen = gt.fetch_embeddings(tessera_tiles, auto_download=auto_download)
+            # fetch_embeddings: no auto_download kwarg — offline safety is
+            # enforced by the FileNotFoundError catch below.
+            tile_gen = gt.fetch_embeddings(tessera_tiles)
             for t_year, t_lon, t_lat, tile_array, tile_crs, tile_transform in tile_gen:
                 overlap = find_overlapping_grid_cells(
                     t_lon, t_lat, tile_grid, utm_epsg
@@ -425,10 +423,6 @@ if __name__ == '__main__':
         '--reducer', type=str, default='median', choices=['median', 'mean'],
         help='Pixel aggregation method (default: median)',
     )
-    parser.add_argument(
-        '--auto-download', action='store_true',
-        help='Allow geotessera to download missing tiles (use if VM has access).',
-    )
     args = parser.parse_args()
 
     if args.fire_key not in FIRES:
@@ -441,5 +435,4 @@ if __name__ == '__main__':
         years=args.years,
         tile_size_m=args.tile_size,
         reducer=args.reducer,
-        auto_download=args.auto_download,
     )
