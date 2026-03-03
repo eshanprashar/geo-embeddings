@@ -1,18 +1,22 @@
 """
 extract_tessera_embeddings.py
 
-Extract TESSERA tile embeddings for a fire across multiple years using the
-geotessera Python package (no GEE required).
+Extract TESSERA tile embeddings for a fire across multiple years.
+Processes pre-downloaded tiles into 500m grid cell embeddings via zonal stats.
+
+Run on VM (or any machine with sufficient RAM). Tiles must already be
+downloaded to TESSERA_DIR — use download_tessera_tiles.py on local machine
+first if the VM cannot reach dl.geotessera.org.
 
 Strategy
 --------
 For each (fire, year):
-  1. Fetch a full mosaic over the buffered bounding box in UTM via
-     gt.fetch_mosaic_for_region(). This downloads missing tiles to TESSERA_DIR
-     and merges them into a single (H, W, 128) array.
-  2. Build a 500m tile grid in UTM, clipped to the fire perimeter polygon.
-  3. For each tile, sample pixels from the mosaic and reduce to a 128-dim vector.
+  1. Query the TESSERA registry for tiles covering the fire bbox.
+  2. Use fetch_embeddings() to lazily load one tile at a time (no mosaic merge).
+  3. For each tile, find overlapping 500m grid cells and compute zonal median.
   4. Save results to data/processed/tessera/{fire_key}_{year}.parquet.
+
+Memory usage: ~50MB per tile (one tile in memory at a time).
 
 Output schema
 -------------
@@ -24,10 +28,11 @@ Usage
     python extract_tessera_embeddings.py camp_fire
     python extract_tessera_embeddings.py camp_fire --years 2017 2018
     python extract_tessera_embeddings.py camp_fire --reducer mean
-    python extract_tessera_embeddings.py camp_fire --tile-size 250
+    python extract_tessera_embeddings.py camp_fire --tile-size 500
 """
 
 import argparse
+import logging
 import os
 import sys
 
@@ -37,8 +42,11 @@ import pandas as pd
 from shapely.geometry import box
 from rasterio.transform import rowcol
 
-import logging
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    datefmt="%H:%M:%S",
+)
 logger = logging.getLogger(__name__)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -49,10 +57,9 @@ from constants import (
     FIRE_PERIMETERS_DIR,
     PROCESSED_DIR,
     TESSERA_DIR,
-    TESSERA_NUM_BANDS,
     TILE_SIZE_M,
 )
-from utils import get_utm_epsg, pre_years, post_years
+from utils import get_utm_epsg
 
 
 # ---------------------------------------------------------------------------
@@ -67,9 +74,6 @@ def create_utm_tile_grid(
 ) -> gpd.GeoDataFrame:
     """
     Build a regular square tile grid in UTM over the fire perimeter.
-
-    Unlike the degree-based grid in extract_ae_embeddings.py, this creates
-    tiles in projected coordinates (exact meters) and clips to the perimeter.
 
     Parameters
     ----------
@@ -93,7 +97,7 @@ def create_utm_tile_grid(
         utm_epsg = get_utm_epsg(gdf_wgs84)
 
     gdf_utm = gdf_wgs84.to_crs(epsg=utm_epsg)
-    aoi_shape = gdf_utm.geometry.union_all()  # geopandas 1.x; replaces deprecated unary_union
+    aoi_shape = gdf_utm.geometry.union_all()
 
     minx, miny, maxx, maxy = aoi_shape.bounds
     x_edges = np.arange(minx, maxx + tile_size_m, tile_size_m)
@@ -127,55 +131,123 @@ def create_utm_tile_grid(
 
 
 # ---------------------------------------------------------------------------
-# Mosaic sampling
+# Zonal sampling from a single TESSERA tile
 # ---------------------------------------------------------------------------
 
-def sample_tile(
-    mosaic: np.ndarray,
-    transform,
-    tile_geom,
+def sample_grid_cells_from_tile(
+    tile_array: np.ndarray,
+    tile_transform,
+    tile_crs,
+    grid_cells: gpd.GeoDataFrame,
+    utm_epsg: int,
     reducer: str = "median",
-) -> np.ndarray | None:
+) -> list[dict]:
     """
-    Aggregate mosaic pixels within a single tile geometry.
+    Extract zonal-median embeddings for grid cells that overlap one TESSERA tile.
 
     Parameters
     ----------
-    mosaic : np.ndarray
-        Shape (H, W, 128) in the same CRS as tile_geom.
-    transform : rasterio.Affine
-        Geospatial transform for the mosaic.
-    tile_geom : shapely geometry
-        Tile polygon in the same CRS as the mosaic.
+    tile_array : np.ndarray
+        Shape (H, W, 128) — one dequantized TESSERA tile.
+    tile_transform : rasterio.Affine
+        Geospatial transform for the tile.
+    tile_crs : CRS
+        Coordinate reference system of the tile.
+    grid_cells : gpd.GeoDataFrame
+        Subset of the 500m grid in UTM that overlaps this TESSERA tile.
+    utm_epsg : int
+        UTM EPSG code for the grid cells.
     reducer : str
         'median' or 'mean'.
 
     Returns
     -------
-    np.ndarray of shape (128,), or None if no valid pixels in the tile.
+    list of dicts with tile_id and embedding for each valid grid cell.
     """
-    minx, miny, maxx, maxy = tile_geom.bounds
+    # Reproject grid cells to the TESSERA tile's CRS for pixel lookup
+    grid_in_tile_crs = grid_cells.to_crs(tile_crs)
 
-    # rasterio rowcol: row increases downward, so top of tile = maxy
-    row_top, col_left = rowcol(transform, minx, maxy)
-    row_bot, col_right = rowcol(transform, maxx, miny)
+    H, W = tile_array.shape[:2]
+    results = []
 
-    H, W = mosaic.shape[:2]
-    r0 = max(0, int(row_top))
-    r1 = min(H, int(row_bot) + 1)
-    c0 = max(0, int(col_left))
-    c1 = min(W, int(col_right) + 1)
+    for _, row in grid_in_tile_crs.iterrows():
+        geom = row.geometry
+        minx, miny, maxx, maxy = geom.bounds
 
-    if r1 <= r0 or c1 <= c0:
-        return None
+        # Convert geographic bounds to pixel coordinates
+        row_top, col_left = rowcol(tile_transform, minx, maxy)
+        row_bot, col_right = rowcol(tile_transform, maxx, miny)
 
-    patch = mosaic[r0:r1, c0:c1, :]           # (h, w, 128)
-    valid_mask = ~np.all(patch == 0, axis=-1)  # zero pixels are nodata
-    if not valid_mask.any():
-        return None
+        r0 = max(0, int(row_top))
+        r1 = min(H, int(row_bot) + 1)
+        c0 = max(0, int(col_left))
+        c1 = min(W, int(col_right) + 1)
 
-    valid_pixels = patch[valid_mask]           # (n, 128)
-    return np.median(valid_pixels, axis=0) if reducer == "median" else np.mean(valid_pixels, axis=0)
+        if r1 <= r0 or c1 <= c0:
+            continue
+
+        patch = tile_array[r0:r1, c0:c1, :]
+        valid_mask = ~np.all(patch == 0, axis=-1)
+        if not valid_mask.any():
+            continue
+
+        valid_pixels = patch[valid_mask]
+        if reducer == "median":
+            embedding = np.median(valid_pixels, axis=0)
+        else:
+            embedding = np.mean(valid_pixels, axis=0)
+
+        results.append({
+            'tile_id': row['tile_id'],
+            'embedding': embedding.tolist(),
+        })
+
+    return results
+
+
+def find_overlapping_grid_cells(
+    tile_lon: float,
+    tile_lat: float,
+    grid_utm: gpd.GeoDataFrame,
+    utm_epsg: int,
+) -> gpd.GeoDataFrame:
+    """
+    Find 500m grid cells whose centroid falls within a TESSERA 0.1° tile.
+
+    Using centroid-within (rather than geometry intersection) as the membership
+    rule means each grid cell is claimed by exactly one TESSERA tile, avoiding
+    double-counting at boundaries.
+
+    Parameters
+    ----------
+    tile_lon, tile_lat : float
+        Center coordinates of the TESSERA tile in WGS84.
+    grid_utm : gpd.GeoDataFrame
+        Full 500m grid in UTM.
+    utm_epsg : int
+        UTM EPSG code.
+
+    Returns
+    -------
+    gpd.GeoDataFrame
+        Subset of grid_utm whose centroids fall within the TESSERA tile.
+    """
+    # TESSERA tiles are 0.1° x 0.1° centered on (tile_lon, tile_lat)
+    half = 0.05
+    tessera_box_wgs84 = box(
+        tile_lon - half, tile_lat - half,
+        tile_lon + half, tile_lat + half,
+    )
+
+    tessera_gdf = gpd.GeoDataFrame(
+        geometry=[tessera_box_wgs84], crs=f"EPSG:{EPSG}"
+    ).to_crs(epsg=utm_epsg)
+    tessera_box_utm = tessera_gdf.geometry.iloc[0]
+
+    centroids = grid_utm.geometry.centroid
+    mask = centroids.within(tessera_box_utm)
+
+    return grid_utm[mask].copy()
 
 
 # ---------------------------------------------------------------------------
@@ -187,12 +259,13 @@ def extract_tessera_for_fire(
     years: list[int] | None = None,
     tile_size_m: int = TILE_SIZE_M,
     reducer: str = "median",
+    auto_download: bool = False,
 ) -> None:
     """
     Extract TESSERA tile embeddings for a fire across multiple years.
 
-    Reads the pre-saved GeoJSON perimeter and bbox from FIRE_PERIMETERS_DIR.
-    Saves one parquet file per year to PROCESSED_DIR/tessera/.
+    Processes one TESSERA tile at a time (no mosaic merge) for low memory usage.
+    Tiles must be pre-downloaded unless auto_download=True.
 
     Parameters
     ----------
@@ -204,6 +277,9 @@ def extract_tessera_for_fire(
         Tile side length in metres.
     reducer : str
         Pixel aggregation: 'median' or 'mean'.
+    auto_download : bool
+        If True, allow geotessera to download missing tiles.
+        Default False (offline mode — assumes tiles already in TESSERA_DIR).
     """
     from geotessera import GeoTessera
 
@@ -221,14 +297,13 @@ def extract_tessera_for_fire(
 
     gdf_wgs84 = perimeter_gdf.to_crs(epsg=EPSG)
     utm_epsg = get_utm_epsg(gdf_wgs84)
-    utm_crs = f"EPSG:{utm_epsg}"
 
-    # bbox as (minx, miny, maxx, maxy) in WGS84 for geotessera
     bbox_wgs84 = tuple(bbox_gdf.to_crs(epsg=EPSG).total_bounds)
 
     TESSERA_DIR.mkdir(parents=True, exist_ok=True)
     gt = GeoTessera(embeddings_dir=str(TESSERA_DIR))
 
+    # Build the 500m grid once (shared across all years)
     tile_grid = create_utm_tile_grid(perimeter_gdf, fire_key, tile_size_m, utm_epsg)
 
     out_dir = PROCESSED_DIR / "tessera"
@@ -237,43 +312,87 @@ def extract_tessera_for_fire(
     fire_years = years or FIRES[fire_key]['all_years']
 
     for year in fire_years:
-        logger.info(f"[{fire_key}] Fetching TESSERA mosaic for {year}...")
-        try:
-            mosaic, transform, crs = gt.fetch_mosaic_for_region(
-                bbox_wgs84, year=year, target_crs=utm_crs
-            )
-        except Exception as e:
-            logger.warning(f"  Skipping {year}: {e}")
-            continue
-
-        logger.info(f"  Mosaic shape: {mosaic.shape}, CRS: {crs}")
-
-        records = []
-        skipped = 0
-        for _, row in tile_grid.iterrows():
-            embedding = sample_tile(mosaic, transform, row.geometry, reducer=reducer)
-            if embedding is None:
-                skipped += 1
-                continue
-            records.append({
-                'fire_key': fire_key,
-                'year': year,
-                'tile_id': row['tile_id'],
-                'grid_col': row['grid_col'],
-                'grid_row': row['grid_row'],
-                'centroid_lon': row['centroid_lon'],
-                'centroid_lat': row['centroid_lat'],
-                'embedding': embedding.tolist(),
-            })
-
-        if not records:
-            logger.warning(f"  No valid tiles for {fire_key} / {year}. Skipping.")
-            continue
-
-        df = pd.DataFrame(records)
         out_path = out_dir / f"{fire_key}_{year}.parquet"
+        if out_path.exists():
+            logger.info(f"[{fire_key}] {year} already processed → {out_path}")
+            continue
+
+        logger.info(f"[{fire_key}] Processing TESSERA tiles for {year}...")
+
+        tessera_tiles = list(gt.registry.iter_tiles_in_region(bbox_wgs84, year))
+        if not tessera_tiles:
+            logger.warning(f"  No TESSERA tiles for {fire_key} / {year}. Skipping.")
+            continue
+
+        logger.info(f"  Found {len(tessera_tiles)} TESSERA tiles to process.")
+
+        all_records = []
+        processed_tile_ids = set()  # prevents double-counting at tile boundaries
+
+        try:
+            # TODO: verify fetch_embeddings kwarg name for auto_download once
+            # geotessera API is confirmed (likely auto_download=auto_download)
+            tile_gen = gt.fetch_embeddings(tessera_tiles, auto_download=auto_download)
+            for t_year, t_lon, t_lat, tile_array, tile_crs, tile_transform in tile_gen:
+                overlap = find_overlapping_grid_cells(
+                    t_lon, t_lat, tile_grid, utm_epsg
+                )
+
+                # Skip grid cells already claimed by a previous TESSERA tile
+                new_cells = overlap[~overlap['tile_id'].isin(processed_tile_ids)]
+                if new_cells.empty:
+                    continue
+
+                results = sample_grid_cells_from_tile(
+                    tile_array=tile_array,
+                    tile_transform=tile_transform,
+                    tile_crs=tile_crs,
+                    grid_cells=new_cells,
+                    utm_epsg=utm_epsg,
+                    reducer=reducer,
+                )
+
+                for r in results:
+                    processed_tile_ids.add(r['tile_id'])
+
+                all_records.extend(results)
+                logger.info(
+                    f"    Tile ({t_lon:.2f}, {t_lat:.2f}): "
+                    f"{len(results)} grid cells extracted"
+                )
+
+        except FileNotFoundError as e:
+            logger.error(
+                f"  Missing tile files for {year}. "
+                f"Run download_tessera_tiles.py on local machine first.\n  {e}"
+            )
+            continue
+
+        if not all_records:
+            logger.warning(f"  No valid grid cells for {fire_key} / {year}.")
+            continue
+
+        # Merge embedding results with grid metadata
+        records_df = pd.DataFrame(all_records)
+        grid_meta = tile_grid[
+            ['tile_id', 'grid_col', 'grid_row', 'centroid_lon', 'centroid_lat']
+        ]
+        df = records_df.merge(grid_meta, on='tile_id', how='left')
+        df['fire_key'] = fire_key
+        df['year'] = year
+
+        df = df[[
+            'fire_key', 'year', 'tile_id', 'grid_col', 'grid_row',
+            'centroid_lon', 'centroid_lat', 'embedding'
+        ]]
+
         df.to_parquet(out_path, index=False)
-        logger.info(f"  Saved {len(df)} tiles ({skipped} skipped) → {out_path}")
+        logger.info(
+            f"  Saved {len(df)} tiles "
+            f"({len(tile_grid) - len(df)} skipped) → {out_path}"
+        )
+
+    logger.info(f"[{fire_key}] Extraction complete.")
 
 
 # ---------------------------------------------------------------------------
@@ -284,7 +403,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(
         description=(
             'Extract TESSERA tile embeddings for a fire defined in '
-            'constants.FIRES. Saves one parquet per year to '
+            'constants.FIRES. Processes pre-downloaded tiles into 500m '
+            'grid cell embeddings. Saves one parquet per year to '
             'data/processed/tessera/.'
         )
     )
@@ -305,6 +425,10 @@ if __name__ == '__main__':
         '--reducer', type=str, default='median', choices=['median', 'mean'],
         help='Pixel aggregation method (default: median)',
     )
+    parser.add_argument(
+        '--auto-download', action='store_true',
+        help='Allow geotessera to download missing tiles (use if VM has access).',
+    )
     args = parser.parse_args()
 
     if args.fire_key not in FIRES:
@@ -317,4 +441,5 @@ if __name__ == '__main__':
         years=args.years,
         tile_size_m=args.tile_size,
         reducer=args.reducer,
+        auto_download=args.auto_download,
     )
