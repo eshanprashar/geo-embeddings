@@ -68,6 +68,25 @@ the bound method object instead of a geometry, causing downstream `AttributeErro
 object has no attribute 'bounds'`. Always use `union_all()` with parentheses in this codebase.
 Fixed in commit `cebdad0` (2026-03-01).
 
+### TESSERA: storage bottleneck — 200GB+ raw tiles vs AE living entirely on GEE
+AlphaEarth embeddings never leave Google's infrastructure until the final GeoJSON/CSV export
+(a few MB per fire-year). TESSERA tiles must be physically downloaded (~50MB per 0.1° tile),
+stored locally, and transferred to the VM before extraction — a major operational difference.
+
+Rough storage budget for all 5 fires × 8 years:
+- Each fire bbox spans ~5–50 TESSERA tiles depending on size
+- Dixie Fire alone: ~50 tiles × 8 years × 50MB ≈ 20GB raw
+- All fires combined: expect **200GB+** in `data/raw/tessera_tiles/`
+- Plan for this on the VM before running extract_tessera_embeddings.py
+
+Transfer command (run from local machine after download_tessera_tiles.py):
+```bash
+gcloud compute scp --recurse \
+    "/Users/eshan23/Documents/UChicago Local/coding/alphaearth/geo-embeddings/data/raw/tessera_tiles" \
+    tessera-workstation:~/geo-embeddings/data/raw/tessera_tiles/ \
+    --zone=us-west1-c
+```
+
 ### TESSERA: fetch_mosaic_for_region is too heavy — use iter_tiles_in_region + fetch_embeddings
 fetch_mosaic_for_region merges all tiles into a single (H, W, 128) array in memory, which
 is impractical for large fires and mixes download + processing into one step. The fix is to
