@@ -17,6 +17,7 @@ A running log of Claude-assisted development sessions — one row per issue clos
 | 2026-02-28 | [#9](https://github.com/eshanprashar/geo-embeddings/issues/9) | feat: update extract_ae_embeddings.py for fire-centric workflow | `src/extract_ae_embeddings.py` | `2eb4aec` | — |
 | 2026-02-28 | [#10](https://github.com/eshanprashar/geo-embeddings/issues/10) | feat: add extract_tessera_embeddings.py | `src/extract_tessera_embeddings.py` (new), `notebooks/01_ingestion_tessera.ipynb` | `c32774d` | — |
 | 2026-03-03 | [#12](https://github.com/eshanprashar/geo-embeddings/issues/12) | refactor: split tessera workflow into download (Mac) and extract (VM) | `src/download_tessera_tiles.py` (new), `src/extract_tessera_embeddings.py` (rewrite) | TBD | — |
+| 2026-03-03 | [#13](https://github.com/eshanprashar/geo-embeddings/issues/13) | feat: chunk GEE export by input tile grid to avoid 10MB payload limit | `src/constants.py`, `src/extract_ae_embeddings.py` | TBD | — |
 
 ---
 
@@ -45,6 +46,16 @@ A running log of Claude-assisted development sessions — one row per issue clos
 - Default tile size: 500 m → `TILE_SIZE_M` (250 m)
 - `years` defaults to `FIRES[fire_key]['all_years']`; override with `--years`
 - Removed file-size guard; Drive export format unchanged
+
+---
+
+### #13 — GEE chunked export for large fires
+- Added `GEE_CHUNK_SIZE = 5000` to `constants.py` (tunable in one place)
+- `create_tile_grid()` now returns `(ee.FeatureCollection, n_tiles: int)` — Python-side count avoids `.size().getInfo()` round-trip
+- When `n_tiles > GEE_CHUNK_SIZE`, `extract_embeddings_for_fire()` splits the **input** tile grid (before `reduceRegions`) into chunks; each chunk is an independent, smaller computation graph
+- Chunked exports use **CSV** format (no geometry overhead, easy `pd.concat`)
+- Small fires unchanged: single GeoJSON task as before
+- Merge chunks locally: `pd.concat([pd.read_csv(c) for c in sorted(glob.glob(...))])`
 
 ---
 
@@ -82,6 +93,25 @@ recovery trajectories are regional trends. If 250m is ever needed, split the AOI
 into spatial quadrants and run 4 separate exports.
 
 `TILE_SIZE_M` reverted to 500 in `constants.py`. See issue [#11](https://github.com/eshanprashar/geo-embeddings/issues/11), commit `3b15ef3`.
+
+### GEE 10MB request payload limit — chunk at input, not output
+`ee.batch.Export.table.toDrive(...).start()` serializes the entire computation graph
+into an HTTP request body. For large fires like Dixie (~7,500 tiles), the serialized
+`reduceRegions` graph exceeds GEE's 10MB payload cap even though no data has been computed yet.
+Chunking the **output** (`embeddings.toList(...)`) does NOT help — the full computation is still
+serialized. The fix is to chunk the **input** tile grid before `reduceRegions`, producing
+genuinely smaller independent computation graphs per task. See issue
+[#13](https://github.com/eshanprashar/geo-embeddings/issues/13).
+
+### AE vs TESSERA embedding schema mismatch — defer to downstream tasks
+AE outputs 64 **separate columns** (`A00`…`A63`) because GEE `reduceRegions` names each output
+column after the image band. TESSERA outputs a **single `embedding` list column** (128 floats)
+because it's built locally in Python. The 7 metadata columns (`fire_key`, `year`, `tile_id`,
+`grid_col`, `grid_row`, `centroid_lon`, `centroid_lat`) match exactly.
+No fix applied yet — reshape at load time when the downstream analysis pattern is known:
+```python
+ae_df['embedding'] = ae_df[[f'A{i:02d}' for i in range(64)]].values.tolist()
+```
 
 ### geopandas geographic CRS centroid warning
 Calling `.centroid` on a GeoDataFrame in EPSG:4326 raises a `UserWarning` because planar

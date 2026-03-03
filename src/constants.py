@@ -50,6 +50,18 @@ TILE_SIZE_M = 500
 BBOX_BUFFER_KM = 2.0
 
 # ---------------------------------------------------------------------------
+# GEE export chunking
+#
+# GEE enforces a 10MB limit on the request payload (serialized computation
+# graph) when starting an export task. Large fires (e.g. Dixie ~7,500 tiles)
+# exceed this limit with a single reduceRegions call.
+# When n_tiles > GEE_CHUNK_SIZE, the tile grid is split into chunks and each
+# chunk is exported as a separate CSV task. Small fires are unaffected (single
+# GeoJSON task as before).
+# ---------------------------------------------------------------------------
+GEE_CHUNK_SIZE = 5000
+
+# ---------------------------------------------------------------------------
 # Fires of interest
 #
 # name_match : 'exact'    → Incid_Name == incid_name

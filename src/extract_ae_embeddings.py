@@ -21,7 +21,19 @@ For each (fire, year):
 Output
 ------
 Google Drive folder: earth_embedding_atlas/
-Filename: {fire_key}_alphaearth_{year}_{tile_size}m.geojson
+
+Small fires (n_tiles ≤ GEE_CHUNK_SIZE):
+  {fire_key}_alphaearth_{year}_{tile_size}m.geojson
+
+Large fires (n_tiles > GEE_CHUNK_SIZE, e.g. Dixie Fire):
+  {fire_key}_alphaearth_{year}_{tile_size}m_chunk000.csv
+  {fire_key}_alphaearth_{year}_{tile_size}m_chunk001.csv
+  …
+
+Merge chunks locally after Drive download:
+  import glob, pandas as pd
+  chunks = sorted(glob.glob(f'data/processed/alphaearth/{fire_key}_{year}_chunk*.csv'))
+  df = pd.concat([pd.read_csv(c) for c in chunks])
 
 Schema
 ------
@@ -69,6 +81,7 @@ from constants import (
     FIRES,
     FIRE_PERIMETERS_DIR,
     TILE_SIZE_M,
+    GEE_CHUNK_SIZE,
 )
 from utils import pre_years, post_years
 
@@ -88,7 +101,7 @@ def create_tile_grid(
     aoi: Union[gpd.GeoDataFrame, Polygon, MultiPolygon],
     tile_size_m: int = TILE_SIZE_M,
     profile: bool = False,
-) -> ee.FeatureCollection:
+) -> tuple[ee.FeatureCollection, int]:
     """
     Generate a regular grid of square tiles covering an AOI geometry.
 
@@ -102,9 +115,15 @@ def create_tile_grid(
     aoi : GeoDataFrame, Polygon, or MultiPolygon
         Area of interest in EPSG:4326.
     tile_size_m : int
-        Side length of each square tile in meters. Default TILE_SIZE_M (250).
+        Side length of each square tile in meters. Default TILE_SIZE_M (500).
     profile : bool
         If True, prints cProfile stats.
+
+    Returns
+    -------
+    tuple[ee.FeatureCollection, int]
+        The GEE FeatureCollection and the Python-side tile count (avoids a
+        blocking .size().getInfo() round-trip in the caller).
     """
     pr = cProfile.Profile()
     if profile:
@@ -160,7 +179,7 @@ def create_tile_grid(
         pstats.Stats(pr, stream=s).sort_stats('cumulative').print_stats(20)
         print(s.getvalue())
 
-    return ee.FeatureCollection(features)
+    return ee.FeatureCollection(features), len(features)
 
 
 # ---------------------------------------------------------------------------
@@ -300,19 +319,45 @@ def extract_embeddings_for_fire(
     fire_years = years or FIRES[fire_key]['all_years']
 
     logger.info(f"Creating {tile_size_m}m tile grid for '{fire_key}'...")
-    tile_grid = create_tile_grid(fire_key, gdf, tile_size_m=tile_size_m, profile=True)
+    tile_grid, n_tiles = create_tile_grid(fire_key, gdf, tile_size_m=tile_size_m, profile=True)
+    logger.info(f"  {n_tiles} tiles (GEE_CHUNK_SIZE={GEE_CHUNK_SIZE})")
 
     ee_geometry = ee.Geometry(gdf.geometry.iloc[0].__geo_interface__)
+    chunked = n_tiles > GEE_CHUNK_SIZE
 
     tasks = []
     for year in fire_years:
         logger.info(f"Extracting '{fire_key}' / {year}...")
         image = get_embedding_image(year, geometry=ee_geometry)
-        embeddings = extract_tile_embeddings(tile_grid, image, reducer=reducer)
-        embeddings = embeddings.map(lambda f: f.set({'fire_key': fire_key, 'year': year}))
-        description = f"{fire_key}_alphaearth_{year}_{tile_size_m}m"
-        task = export_to_drive(embeddings, description=description, folder=export_folder)
-        tasks.append(task)
+
+        if not chunked:
+            embeddings = extract_tile_embeddings(tile_grid, image, reducer=reducer)
+            embeddings = embeddings.map(lambda f: f.set({'fire_key': fire_key, 'year': year}))
+            description = f"{fire_key}_alphaearth_{year}_{tile_size_m}m"
+            task = export_to_drive(embeddings, description=description, folder=export_folder)
+            tasks.append(task)
+        else:
+            # Chunk the input tile grid to stay under GEE's 10MB request payload limit.
+            # Each chunk gets its own reduceRegions call and CSV export task.
+            feature_list = tile_grid.toList(n_tiles)
+            n_chunks = (n_tiles + GEE_CHUNK_SIZE - 1) // GEE_CHUNK_SIZE
+            logger.info(f"  Chunking into {n_chunks} tasks of ≤{GEE_CHUNK_SIZE} tiles each.")
+            for chunk_idx in range(n_chunks):
+                start = chunk_idx * GEE_CHUNK_SIZE
+                end = min(start + GEE_CHUNK_SIZE, n_tiles)
+                chunk_grid = ee.FeatureCollection(feature_list.slice(start, end))
+                chunk_embeddings = extract_tile_embeddings(chunk_grid, image, reducer=reducer)
+                chunk_embeddings = chunk_embeddings.map(
+                    lambda f: f.set({'fire_key': fire_key, 'year': year})
+                )
+                description = f"{fire_key}_alphaearth_{year}_{tile_size_m}m_chunk{chunk_idx:03d}"
+                task = export_to_drive(
+                    chunk_embeddings,
+                    description=description,
+                    folder=export_folder,
+                    file_format="CSV",
+                )
+                tasks.append(task)
 
     logger.info(f"Submitted {len(tasks)} export task(s) for '{fire_key}'.")
     return tasks
