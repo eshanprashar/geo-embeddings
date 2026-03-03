@@ -103,7 +103,7 @@ def download_tiles_for_fire(
         )
 
     bbox_gdf = gpd.read_file(bbox_path)
-    bbox_wgs84 = tuple(bbox_gdf.to_crs(epsg=EPSG).total_bounds)
+    bbox_wgs84 = tuple(float(x) for x in bbox_gdf.to_crs(epsg=EPSG).total_bounds)
 
     TESSERA_DIR.mkdir(parents=True, exist_ok=True)
     gt = GeoTessera(embeddings_dir=str(TESSERA_DIR))

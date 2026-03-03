@@ -298,7 +298,7 @@ def extract_tessera_for_fire(
     gdf_wgs84 = perimeter_gdf.to_crs(epsg=EPSG)
     utm_epsg = get_utm_epsg(gdf_wgs84)
 
-    bbox_wgs84 = tuple(bbox_gdf.to_crs(epsg=EPSG).total_bounds)
+    bbox_wgs84 = tuple(float(x) for x in bbox_gdf.to_crs(epsg=EPSG).total_bounds)
 
     TESSERA_DIR.mkdir(parents=True, exist_ok=True)
     gt = GeoTessera(embeddings_dir=str(TESSERA_DIR))
