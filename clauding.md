@@ -16,6 +16,7 @@ A running log of Claude-assisted development sessions — one row per issue clos
 | 2026-02-28 | [#8](https://github.com/eshanprashar/geo-embeddings/issues/8) | feat: replace create_aois.py with create_fire_geos.py | `src/create_fire_geos.py` (new), `src/create_aois.py` (deleted) | `9a8b148` | — |
 | 2026-02-28 | [#9](https://github.com/eshanprashar/geo-embeddings/issues/9) | feat: update extract_ae_embeddings.py for fire-centric workflow | `src/extract_ae_embeddings.py` | `2eb4aec` | — |
 | 2026-02-28 | [#10](https://github.com/eshanprashar/geo-embeddings/issues/10) | feat: add extract_tessera_embeddings.py | `src/extract_tessera_embeddings.py` (new), `notebooks/01_ingestion_tessera.ipynb` | `c32774d` | — |
+| 2026-03-03 | [#12](https://github.com/eshanprashar/geo-embeddings/issues/12) | refactor: split tessera workflow into download (Mac) and extract (VM) | `src/download_tessera_tiles.py` (new), `src/extract_tessera_embeddings.py` (rewrite) | TBD | — |
 
 ---
 
@@ -55,6 +56,16 @@ Using the old name without parentheses (e.g. `aoi.geometry.unary_union`) silentl
 the bound method object instead of a geometry, causing downstream `AttributeError: 'function'
 object has no attribute 'bounds'`. Always use `union_all()` with parentheses in this codebase.
 Fixed in commit `cebdad0` (2026-03-01).
+
+### TESSERA: fetch_mosaic_for_region is too heavy — use iter_tiles_in_region + fetch_embeddings
+fetch_mosaic_for_region merges all tiles into a single (H, W, 128) array in memory, which
+is impractical for large fires and mixes download + processing into one step. The fix is to
+use geotessera's lower-level API: iter_tiles_in_region (registry lookup) + fetch_embeddings
+(fetches one ~50MB tile at a time). This also enables a clean Mac/VM split:
+- Mac runs download_tessera_tiles.py — queries registry, downloads raw tiles to TESSERA_DIR, prints scp command
+- VM runs extract_tessera_embeddings.py — offline mode (auto_download=False), processes one tile at a time,
+  tracks processed grid cells to avoid double-counting at tile boundaries
+See issue [#12](https://github.com/eshanprashar/geo-embeddings/issues/12).
 
 ### GEE export fails at 250m tile size — use 500m
 AlphaEarth extraction at 250m generates ~9,900 tiles for Camp Fire, exceeding GEE limits on two fronts:
