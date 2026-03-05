@@ -8,9 +8,11 @@ _HOME = Path.home()
 if _HOME == Path("/home/eshan23"):
     ENV = "vm"
     DATA_ROOT = Path("/home/eshan23/geo-embeddings/data")
+    TESSERA_ROOT = Path("/mnt/tessera-data")
 else:
     ENV = "local"
     DATA_ROOT = Path("/Users/eshan23/Documents/UChicago Local/coding/alphaearth/geo-embeddings/data")
+    TESSERA_ROOT = DATA_ROOT / "raw" / "tessera_tiles"
 
 # ---------------------------------------------------------------------------
 # Source file paths
@@ -34,7 +36,7 @@ AE_NUM_BANDS = 64
 # ---------------------------------------------------------------------------
 # TESSERA
 # ---------------------------------------------------------------------------
-TESSERA_DIR = DATA_ROOT / "raw" / "tessera_tiles"
+TESSERA_DIR = TESSERA_ROOT
 TESSERA_NUM_BANDS = 128
 
 # ---------------------------------------------------------------------------
