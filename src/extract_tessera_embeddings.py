@@ -310,7 +310,7 @@ def extract_tessera_for_fire(
     fire_years = years or FIRES[fire_key]['all_years']
 
     for year in fire_years:
-        out_path = out_dir / f"{fire_key}_{year}.parquet"
+        out_path = out_dir / f"{fire_key}_tessera_{year}_{TILE_SIZE_M}.parquet"
         if out_path.exists():
             logger.info(f"[{fire_key}] {year} already processed → {out_path}")
             continue
