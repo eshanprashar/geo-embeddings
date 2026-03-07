@@ -18,6 +18,7 @@ A running log of Claude-assisted development sessions — one row per issue clos
 | 2026-02-28 | [#10](https://github.com/eshanprashar/geo-embeddings/issues/10) | feat: add extract_tessera_embeddings.py | `src/extract_tessera_embeddings.py` (new), `notebooks/01_ingestion_tessera.ipynb` | `c32774d` | — |
 | 2026-03-03 | [#12](https://github.com/eshanprashar/geo-embeddings/issues/12) | refactor: split tessera workflow into download (Mac) and extract (VM) | `src/download_tessera_tiles.py` (new), `src/extract_tessera_embeddings.py` (rewrite) | TBD | — |
 | 2026-03-03 | [#13](https://github.com/eshanprashar/geo-embeddings/issues/13) | feat: chunk GEE export by input tile grid to avoid 10MB payload limit | `src/constants.py`, `src/extract_ae_embeddings.py` | TBD | — |
+| 2026-03-07 | [#14](https://github.com/eshanprashar/geo-embeddings/issues/14) | refactor: reorganize src/ into data/ and analysis/ subdirectories | `src/data/*`, `src/analysis/*`, `src/run_rq1.py`, `src/constants.py`, `CLAUDE.md` | `034624f` | — |
 
 ---
 
@@ -145,6 +146,16 @@ centroid calculation is inaccurate on a sphere. For UTM zone inference, use
 enough for 6-degree UTM band selection. Fixed in `utils.get_utm_epsg()`, commit `d674a72`.
 
 ---
+
+### #14 — src/ reorganization + temporal alignment notes in CLAUDE.md
+- Moved all 5 data pipeline scripts from `src/` to `src/data/`
+- Fixed `sys.path.insert` in all moved scripts to go two levels up (`dirname(dirname(...))`) so they still resolve `constants.py` and `utils.py` at `src/`
+- Added `sys.path.insert` to `ingest_alphaearth.py` which previously had none
+- Created `src/analysis/` with stubs: `cosine_distance.py`, `zonal_severity.py`, `correlate.py`, `visualize.py`
+- Created `src/run_rq1.py` orchestrator stub
+- Added `INTERIM_DIR = DATA_ROOT / "interim"` to `constants.py` (caching layer between analysis steps)
+- Updated `CLAUDE.md`: new repo structure, updated running instructions, added temporal alignment section with primary year pairs, sensitivity analysis table, Camp Fire contamination test rationale
+- VM storage fix: added `TESSERA_ROOT` per environment (`/mnt/tessera-data` on VM, `data/raw/tessera_tiles` locally); `TESSERA_DIR` now derives from `TESSERA_ROOT`
 
 ### #10 — extract_tessera_embeddings.py (new) + notebook cleanup
 - Fetches full TESSERA mosaic per (fire, year) via `geotessera` — no GEE needed
