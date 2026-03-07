@@ -24,6 +24,7 @@ MTBS_PERIMETERS = DATA_ROOT / "raw" / "fire_perimeters" / "mtbs_perimeter_data" 
 # ---------------------------------------------------------------------------
 FIRE_PERIMETERS_DIR = DATA_ROOT / "raw" / "fire_perimeters"
 PROCESSED_DIR = DATA_ROOT / "processed"
+INTERIM_DIR = DATA_ROOT / "interim"
 
 # ---------------------------------------------------------------------------
 # Google Earth Engine — AlphaEarth
