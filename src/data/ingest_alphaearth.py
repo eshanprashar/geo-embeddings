@@ -53,7 +53,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # ---------------------------------------------------------------------------
 from constants import (
     EMBEDDING_BANDS,
-    EMBED_METADATA_COLS
+    EMBED_METADATA_COLS,
+    TILE_SIZE_M
 )
 
 # Columns to drop (EE artifacts)
@@ -242,7 +243,7 @@ def ingest(input_dir: Path, output_dir: Path) -> None:
         )
 
         # Write parquet
-        out_path = output_dir / f"{fire_key}_{year}.parquet"
+        out_path = output_dir / f"{fire_key}_alphaearth_{year}_{TILE_SIZE_M}.parquet"
         df.to_parquet(out_path, index=False)
         size_mb = out_path.stat().st_size / (1024 * 1024)
         logger.info(f"  Wrote: {out_path} ({size_mb:.1f} MB)")
