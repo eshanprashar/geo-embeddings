@@ -51,6 +51,17 @@ CRS = "EPSG:4326"
 TILE_SIZE_M = 500
 BBOX_BUFFER_KM = 2.0
 
+# Embedding columns for standardized schema
+EMBED_METADATA_COLS = [
+    "tile_id",
+    "grid_col",
+    "grid_row",
+    "centroid_lat",
+    "centroid_lon",
+    "fire_key",
+    "year",
+]
+
 # ---------------------------------------------------------------------------
 # GEE export chunking
 #
