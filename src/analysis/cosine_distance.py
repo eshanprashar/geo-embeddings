@@ -22,6 +22,8 @@ Usage:
 
 import argparse
 import logging
+import sys
+import os
 from pathlib import Path
 
 import numpy as np
@@ -33,6 +35,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # ---------------------------------------------------------------------------
 # Import constants
@@ -41,8 +44,6 @@ from constants import (
     TILE_SIZE_M,
     FIRE_YEAR_CONFIG
 )
-
-
 # ---------------------------------------------------------------------------
 # Core computation
 # ---------------------------------------------------------------------------
@@ -98,13 +99,13 @@ def compute_for_year_pair(
     Returns DataFrame with cosine distance per tile, or None if data missing.
     """
     pre_path = processed_dir / model / f"{fire_key}_{model}_{pre_year}_{TILE_SIZE_M}.parquet"
-    post_path = processed_dir / model / f"{fire_key}_{post_year}.parquet"
+    post_path = processed_dir / model / f"{fire_key}_{model}_{post_year}_{TILE_SIZE_M}.parquet"
 
     # Check files exist
     for p, label in [(pre_path, "pre"), (post_path, "post")]:
         if not p.exists():
             logger.warning(f"  Missing {label}-fire parquet: {p}")
-            return None
+            raise FileNotFoundError
 
     df_pre = pd.read_parquet(pre_path)
     df_post = pd.read_parquet(post_path)
