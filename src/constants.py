@@ -143,3 +143,29 @@ FIRES = {
         'all_years': list(range(2017, 2025)),
     },
 }
+
+# ---------------------------------------------------------------------------
+# Fire configuration: primary and sensitivity year pairs
+# ---------------------------------------------------------------------------
+FIRE_YEAR_CONFIG = {
+    "camp_fire": {
+        "primary": (2018, 2019),
+        "sensitivity": [(2017, 2019), (2017, 2018), (2018, 2020)],
+    },
+    "creek_fire": {
+        "primary": (2019, 2021),
+        "sensitivity": [(2019, 2022), (2020, 2021)],
+    },
+    "dixie_fire": {
+        "primary": (2020, 2022),
+        "sensitivity": [(2019, 2022), (2020, 2023)],
+    },
+    "marshall_fire": {
+        "primary": (2020, 2022),
+        "sensitivity": [(2021, 2022), (2020, 2023)],
+    },
+    "hermits_peak_fire": {
+        "primary": (2021, 2023),
+        "sensitivity": [(2020, 2023), (2021, 2024)],
+    },
+}
