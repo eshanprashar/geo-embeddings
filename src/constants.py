@@ -169,3 +169,25 @@ FIRE_YEAR_CONFIG = {
         "sensitivity": [(2020, 2023), (2021, 2024)],
     },
 }
+
+# ---------------------------------------------------------------------------
+# MTBS severity class labels (dnbr6 thematic raster)
+# ---------------------------------------------------------------------------
+
+DNBR6_CLASSES = {
+    1: "Unburned to Low",
+    2: "Low",
+    3: "Moderate",
+    4: "High",
+    5: "Increased Greenness",
+    6: "Non-Processing Area",
+}
+
+# MTBS Event IDs for each fire — used to locate folder names
+FIRE_EVENT_IDS = {
+    "camp_fire": "ca3982012144020181108",
+    "creek_fire": "ca3720111927220200905",
+    "dixie_fire": "ca3987612137920210714",
+    "marshall_fire": "co3995610523120211230",
+    "hermits_peak_fire": "nm3571810539920220406",
+}
