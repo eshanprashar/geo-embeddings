@@ -42,7 +42,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # Configuration
 # ---------------------------------------------------------------------------
 # All years available in both AlphaEarth and TESSERA
-ALL_YEARS = list(range(2017, 2025))  # 2017–2024
+ALL_YEARS = list(range(2017, 2026))  # 2017–2025
 from constants import (
     FIRE_YEAR_CONFIG,
     TILE_SIZE_M
