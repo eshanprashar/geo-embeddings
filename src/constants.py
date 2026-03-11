@@ -34,6 +34,10 @@ COLLECTION_ID = "GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL"
 EMBEDDING_BANDS = [f"A{i:02d}" for i in range(64)]  # A00 through A63
 AE_NUM_BANDS = 64
 
+# Landsat collections
+LANDSAT_8 = "LANDSAT/LC08/C02/T1_L2"
+LANDSAT_9 = "LANDSAT/LC09/C02/T1_L2"
+
 # ---------------------------------------------------------------------------
 # TESSERA
 # ---------------------------------------------------------------------------
