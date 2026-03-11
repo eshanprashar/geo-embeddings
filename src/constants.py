@@ -110,7 +110,7 @@ FIRES = {
         'burn_bnd_ac_min': 100_000,
         'event_id': None,
         'fire_year': 2020,
-        'all_years': list(range(2017, 2025)),
+        'all_years': list(range(2017, 2026)),
     },
     'dixie_fire': {
         'incid_name': 'DIXIE',
@@ -120,7 +120,7 @@ FIRES = {
         'burn_bnd_ac_min': None,
         'event_id': None,
         'fire_year': 2021,
-        'all_years': list(range(2017, 2025)),
+        'all_years': list(range(2017, 2026)),
     },
     'marshall_fire': {
         'incid_name': 'MARSHALL',
@@ -130,7 +130,7 @@ FIRES = {
         'burn_bnd_ac_min': None,
         'event_id': None,
         'fire_year': 2021,
-        'all_years': list(range(2017, 2025)),
+        'all_years': list(range(2017, 2026)),
     },
     'hermits_peak_fire': {
         'incid_name': 'HERMITS',
@@ -140,7 +140,7 @@ FIRES = {
         'burn_bnd_ac_min': None,
         'event_id': None,
         'fire_year': 2022,
-        'all_years': list(range(2017, 2025)),
+        'all_years': list(range(2017, 2026)),
     },
 }
 
@@ -151,22 +151,42 @@ FIRE_YEAR_CONFIG = {
     "camp_fire": {
         "primary": (2018, 2019),
         "sensitivity": [(2017, 2019), (2017, 2018), (2018, 2020)],
+        # For recovery trajectory
+        "baseline_year": 2018,
+        "fire_year": 2018,  # Nov 2018
+        "label": "Camp Fire",
     },
     "creek_fire": {
         "primary": (2019, 2021),
         "sensitivity": [(2019, 2022), (2020, 2021)],
+        # For recovery trajectory
+        "baseline_year": 2019,
+        "fire_year": 2020,  # Sep 2020
+        "label": "Creek Fire",
     },
     "dixie_fire": {
         "primary": (2020, 2022),
         "sensitivity": [(2019, 2022), (2020, 2023)],
+        # For recovery trajectory
+        "baseline_year": 2020,
+        "fire_year": 2021,  # Jul 2021
+        "label": "Dixie Fire",
     },
     "marshall_fire": {
         "primary": (2020, 2022),
         "sensitivity": [(2021, 2022), (2020, 2023)],
+        # For recovery trajectory
+        "baseline_year": 2020,
+        "fire_year": 2021,  # Dec 2021
+        "label": "Marshall Fire",
     },
     "hermits_peak_fire": {
         "primary": (2021, 2023),
         "sensitivity": [(2020, 2023), (2021, 2024)],
+        # For recovery trajectory
+        "baseline_year": 2021,
+        "fire_year": 2022,  # Apr 2022
+        "label": "Hermits Peak Fire",
     },
 }
 
