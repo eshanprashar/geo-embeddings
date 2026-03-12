@@ -400,6 +400,105 @@ def plot_recovery_curves(
     plt.close(fig)
     logger.info(f"  Figure → {out_path}")
 
+# Recovery by dnbr severity
+def compare_recovery_by_severity(
+    fire_key: str,
+    model: str,
+    data_dir: Path,
+    results_dir: Path,
+) -> None:
+    """
+    Plot recovery curves broken out by MTBS severity class.
+    Produces a grid: rows = severity class, overlaid embedding + NDVI.
+    """
+    config = FIRE_CONFIG[fire_key]
+    baseline_year = config["baseline_year"]
+ 
+    # Load data
+    emb_df = load_embedding_recovery(data_dir, fire_key, model)
+    ndvi_df = load_ndvi_time_series(data_dir, fire_key)
+    sev_path = data_dir / "interim" / "mtbs" / f"{fire_key}_severity.parquet"
+ 
+    if emb_df is None or ndvi_df is None or not sev_path.exists():
+        logger.warning(f"[{fire_key}/{model}] Missing data for severity breakdown")
+        return
+ 
+    sev_df = pd.read_parquet(sev_path)[["tile_id", "dnbr6_class_name"]]
+ 
+    # Compute NDVI recovery
+    ndvi_recovery = compute_ndvi_recovery(ndvi_df, baseline_year)
+ 
+    # Join severity onto both
+    emb_sev = emb_df.merge(sev_df, on="tile_id", how="inner")
+    ndvi_sev = ndvi_recovery.merge(sev_df, on="tile_id", how="inner")
+ 
+    classes = ["Low", "Moderate", "High"]
+    class_colors = {"Low": "#FACC15", "Moderate": "#FB923C", "High": "#EF4444"}
+ 
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4.5), sharey=False)
+ 
+    for idx, cls in enumerate(classes):
+        ax1 = axes[idx]
+        ax2 = ax1.twinx()
+ 
+        # Filter
+        emb_cls = emb_sev[emb_sev["dnbr6_class_name"] == cls]
+        ndvi_cls = ndvi_sev[ndvi_sev["dnbr6_class_name"] == cls]
+ 
+        n_tiles = emb_cls["tile_id"].nunique()
+ 
+        # Embedding yearly mean
+        if len(emb_cls) > 0:
+            emb_yearly = emb_cls.groupby("year")["cos_dist_from_baseline"].agg(["mean", "std"]).reset_index()
+            ax1.plot(emb_yearly["year"], emb_yearly["mean"],
+                     color=MODEL_COLORS[model], linewidth=2, marker="o", markersize=4,
+                     label=f"{MODEL_LABELS[model]}")
+            ax1.fill_between(emb_yearly["year"],
+                             emb_yearly["mean"] - emb_yearly["std"],
+                             emb_yearly["mean"] + emb_yearly["std"],
+                             color=MODEL_COLORS[model], alpha=0.1)
+ 
+        # NDVI yearly mean
+        if len(ndvi_cls) > 0:
+            ndvi_yearly = ndvi_cls.groupby("year")["delta_ndvi"].agg(["mean", "std"]).reset_index()
+            ax2.plot(ndvi_yearly["year"], ndvi_yearly["mean"],
+                     color=NDVI_COLOR, linewidth=2, linestyle="--", marker="s", markersize=4,
+                     label="NDVI delta")
+            ax2.fill_between(ndvi_yearly["year"],
+                             ndvi_yearly["mean"] - ndvi_yearly["std"],
+                             ndvi_yearly["mean"] + ndvi_yearly["std"],
+                             color=NDVI_COLOR, alpha=0.1)
+ 
+        ax1.axvline(x=config["fire_year"], color="gray", linestyle=":", linewidth=1, alpha=0.7)
+        ax1.set_title(f"{cls} Severity (n={n_tiles:,})", fontsize=11, fontweight="bold",
+                      color=class_colors[cls])
+        ax1.set_xlabel("Year", fontsize=9)
+        ax1.tick_params(axis="x", rotation=45, labelsize=8)
+        ax1.tick_params(axis="y", labelsize=8)
+        ax2.tick_params(axis="y", labelsize=8)
+ 
+        if idx == 0:
+            ax1.set_ylabel("Cosine Distance", fontsize=9)
+        if idx == 2:
+            ax2.set_ylabel("NDVI Delta", fontsize=9, color=NDVI_COLOR)
+ 
+        if idx == 0:
+            lines1, labels1 = ax1.get_legend_handles_labels()
+            lines2, labels2 = ax2.get_legend_handles_labels()
+            ax1.legend(lines1 + lines2, labels1 + labels2, fontsize=8, loc="upper left")
+ 
+    fig.suptitle(
+        f"Recovery by Severity Class: {config['label']} ({MODEL_LABELS[model]})",
+        fontsize=13, fontweight="bold", y=1.02,
+    )
+    plt.tight_layout()
+ 
+    fig_dir = results_dir / "figures"
+    fig_dir.mkdir(parents=True, exist_ok=True)
+    out_path = fig_dir / f"recovery_by_severity_{fire_key}_{model}.png"
+    fig.savefig(out_path, dpi=200, bbox_inches="tight")
+    plt.close(fig)
+    logger.info(f"  Saved → {out_path}")
 
 # ---------------------------------------------------------------------------
 # CLI
@@ -418,6 +517,8 @@ if __name__ == "__main__":
     parser.add_argument("--results-dir", type=Path, default=Path("results"))
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--plot", action="store_true", help="Generate figures.")
+    # New 
+    parser.add_argument("--by-severity", action="store_true", help="Recovery curves by burn severity class.")
     args = parser.parse_args()
 
     fire_keys = list(FIRE_CONFIG.keys()) if args.all else (
@@ -435,5 +536,10 @@ if __name__ == "__main__":
     if args.plot:
         for fk in fire_keys:
             plot_recovery_curves(fk, args.model, args.data_dir, args.results_dir)
+    
+    if args.by_severity:
+        for fk in fire_keys:
+            for model in args.model:
+                compare_recovery_by_severity(fk, model, args.data_dir, args.results_dir)
 
     logger.info("\nDone.")
