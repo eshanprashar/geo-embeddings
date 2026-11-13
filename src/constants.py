@@ -34,6 +34,10 @@ COLLECTION_ID = "GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL"
 EMBEDDING_BANDS = [f"A{i:02d}" for i in range(64)]  # A00 through A63
 AE_NUM_BANDS = 64
 
+# Landsat collections
+LANDSAT_8 = "LANDSAT/LC08/C02/T1_L2"
+LANDSAT_9 = "LANDSAT/LC09/C02/T1_L2"
+
 # ---------------------------------------------------------------------------
 # TESSERA
 # ---------------------------------------------------------------------------
@@ -110,7 +114,7 @@ FIRES = {
         'burn_bnd_ac_min': 100_000,
         'event_id': None,
         'fire_year': 2020,
-        'all_years': list(range(2017, 2025)),
+        'all_years': list(range(2017, 2026)),
     },
     'dixie_fire': {
         'incid_name': 'DIXIE',
@@ -120,7 +124,7 @@ FIRES = {
         'burn_bnd_ac_min': None,
         'event_id': None,
         'fire_year': 2021,
-        'all_years': list(range(2017, 2025)),
+        'all_years': list(range(2017, 2026)),
     },
     'marshall_fire': {
         'incid_name': 'MARSHALL',
@@ -130,7 +134,7 @@ FIRES = {
         'burn_bnd_ac_min': None,
         'event_id': None,
         'fire_year': 2021,
-        'all_years': list(range(2017, 2025)),
+        'all_years': list(range(2017, 2026)),
     },
     'hermits_peak_fire': {
         'incid_name': 'HERMITS',
@@ -140,6 +144,74 @@ FIRES = {
         'burn_bnd_ac_min': None,
         'event_id': None,
         'fire_year': 2022,
-        'all_years': list(range(2017, 2025)),
+        'all_years': list(range(2017, 2026)),
     },
+}
+
+# ---------------------------------------------------------------------------
+# Fire configuration: primary and sensitivity year pairs
+# ---------------------------------------------------------------------------
+FIRE_YEAR_CONFIG = {
+    "camp_fire": {
+        "primary": (2018, 2019),
+        "sensitivity": [(2017, 2019), (2017, 2018), (2018, 2020)],
+        # For recovery trajectory
+        "baseline_year": 2018,
+        "fire_year": 2018,  # Nov 2018
+        "label": "Camp Fire",
+    },
+    "creek_fire": {
+        "primary": (2019, 2021),
+        "sensitivity": [(2019, 2022), (2020, 2021)],
+        # For recovery trajectory
+        "baseline_year": 2019,
+        "fire_year": 2020,  # Sep 2020
+        "label": "Creek Fire",
+    },
+    "dixie_fire": {
+        "primary": (2020, 2022),
+        "sensitivity": [(2019, 2022), (2020, 2023)],
+        # For recovery trajectory
+        "baseline_year": 2020,
+        "fire_year": 2021,  # Jul 2021
+        "label": "Dixie Fire",
+    },
+    "marshall_fire": {
+        "primary": (2020, 2022),
+        "sensitivity": [(2021, 2022), (2020, 2023)],
+        # For recovery trajectory
+        "baseline_year": 2020,
+        "fire_year": 2021,  # Dec 2021
+        "label": "Marshall Fire",
+    },
+    "hermits_peak_fire": {
+        "primary": (2021, 2023),
+        "sensitivity": [(2020, 2023), (2021, 2024)],
+        # For recovery trajectory
+        "baseline_year": 2021,
+        "fire_year": 2022,  # Apr 2022
+        "label": "Hermits Peak Fire",
+    },
+}
+
+# ---------------------------------------------------------------------------
+# MTBS severity class labels (dnbr6 thematic raster)
+# ---------------------------------------------------------------------------
+
+DNBR6_CLASSES = {
+    1: "Unburned to Low",
+    2: "Low",
+    3: "Moderate",
+    4: "High",
+    5: "Increased Greenness",
+    6: "Non-Processing Area",
+}
+
+# MTBS Event IDs for each fire — used to locate folder names
+FIRE_EVENT_IDS = {
+    "camp_fire": "ca3982012144020181108",
+    "creek_fire": "ca3720111927220200905",
+    "dixie_fire": "ca3987612137920210714",
+    "marshall_fire": "co3995610523120211230",
+    "hermits_peak_fire": "nm3571810539920220406",
 }

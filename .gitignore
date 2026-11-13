@@ -6,9 +6,12 @@
 /data/raw/fire_perimeters/*
 !/data/raw/fire_perimeters/*.geojson
 .DS_Store
-/docs
+/docs/papers
+/docs/images
 /notebooks/global_0.1_degree_representation
 /notebooks/global_0.1_degree_tiff_all
+/src/analysis/results
+/results
 
 # VM specific
 /Python-3.12.8
