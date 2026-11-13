@@ -56,6 +56,10 @@ flowchart TD
 
 ## From fire perimeter to tiles
 
+![From perimeter to 500 m tiles](assets/tile_grid.png)
+
+*Regenerate with `python src/analysis/plot_tile_grid.py`.*
+
 1. **Perimeter.** `create_fire_geos.py` pulls one fire's polygon out of the MTBS shapefile and writes `{fire}_perimeter.geojson`. It also writes a bbox buffered 2 km, which is used **only** to decide which TESSERA tiles to download — not for the analysis grid.
 2. **Grid.** Each extractor lays a regular 500 m grid whose origin is the lower-left corner of the perimeter's bounding box, then keeps every cell that **touches** the perimeter. Edge cells are therefore partly outside the fire. `tile_id = {fire}_500_{col}_{row}`.
 3. **Aggregate.** All native pixels falling in a cell are reduced to one value per cell: the per-dimension median of the embedding vectors, the median NDVI, the median dNBR/RdNBR, and the modal dnbr6 class.

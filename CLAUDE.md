@@ -65,6 +65,10 @@ geo-embeddings/
 │       ├── correlate.py             # Step 3: Cosine distance vs severity correlation
 │       └── visualize.py             # Step 4: Maps, scatter plots, tables
 │
+├── docs/
+│   ├── glossary.md                  # Project jargon: fire science, data, engineering, modeling, business
+│   └── papers/                      # Reference papers
+│
 ├── notebooks/
 │   ├── 01_ingestion_AOIs.ipynb      # Exploratory AOI ingestion
 │   └── 01_ingestion_tessera.ipynb   # TESSERA mosaic exploration (Camp Fire)
