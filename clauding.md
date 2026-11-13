@@ -19,6 +19,7 @@ A running log of Claude-assisted development sessions — one row per issue clos
 | 2026-03-03 | [#12](https://github.com/eshanprashar/geo-embeddings/issues/12) | refactor: split tessera workflow into download (Mac) and extract (VM) | `src/download_tessera_tiles.py` (new), `src/extract_tessera_embeddings.py` (rewrite) | TBD | — |
 | 2026-03-03 | [#13](https://github.com/eshanprashar/geo-embeddings/issues/13) | feat: chunk GEE export by input tile grid to avoid 10MB payload limit | `src/constants.py`, `src/extract_ae_embeddings.py` | TBD | — |
 | 2026-03-07 | [#14](https://github.com/eshanprashar/geo-embeddings/issues/14) | refactor: reorganize src/ into data/ and analysis/ subdirectories | `src/data/*`, `src/analysis/*`, `src/run_rq1.py`, `src/constants.py`, `CLAUDE.md` | `034624f` | — |
+| 2026-11-13 | [#15](https://github.com/eshanprashar/geo-embeddings/issues/15) | docs: tile-grid figure, glossary, and README data-flow updates | `src/analysis/plot_tile_grid.py` (new), `assets/tile_grid.png` (new), `docs/glossary.md` (new), `README.md`, `CLAUDE.md`, `.gitignore` | `f4b4480` | — |
 
 ---
 
@@ -156,6 +157,14 @@ enough for 6-degree UTM band selection. Fixed in `utils.get_utm_epsg()`, commit 
 - Added `INTERIM_DIR = DATA_ROOT / "interim"` to `constants.py` (caching layer between analysis steps)
 - Updated `CLAUDE.md`: new repo structure, updated running instructions, added temporal alignment section with primary year pairs, sensitivity analysis table, Camp Fire contamination test rationale
 - VM storage fix: added `TESSERA_ROOT` per environment (`/mnt/tessera-data` on VM, `data/raw/tessera_tiles` locally); `TESSERA_DIR` now derives from `TESSERA_ROOT`
+
+### #15 — tile-grid figure, glossary, README embed
+- `plot_tile_grid.py` renders `assets/tile_grid.png` (3 panels): Camp perimeter → 500 m tiles; one Moderate-mode Camp tile that is ~35% High, with 10 m / 30 m pixel anatomy; Dixie AlphaEarth-vs-TESSERA offset for tiles sharing a `tile_id` (up to ~2.5 km)
+- Rebuilds the degree grid locally (can't import `extract_ae_embeddings.create_tile_grid`, which needs `ee`); writes to `assets/` because `results/` is gitignored
+- `docs/glossary.md`: fire hazard science, remote sensing & data products (MTBS, NDVI, burned-area products, products-at-a-glance table), engineering, modeling & evaluation, business & applications, plus use-case positioning (severity, recovery, pre-fire prediction, timing)
+- Session findings, not yet acted on:
+  - TESSERA tiles are misregistered against MTBS labels; the best possible r is 0.63 at Dixie, 0.82 at Creek (needs a shared canonical grid)
+  - the TESSERA paper (arXiv 2609.25731) finds the fire-year embedding (E0) is the most informative for TESSERA, and our year pairs skip it (proposed: a fire-year condition)
 
 ### #10 — extract_tessera_embeddings.py (new) + notebook cleanup
 - Fetches full TESSERA mosaic per (fire, year) via `geotessera` — no GEE needed
