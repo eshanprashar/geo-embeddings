@@ -1,0 +1,405 @@
+"""
+export_a480.py — AlphaEarth embeddings and Landsat NDVI on the canonical a480 grid (#20).
+
+Decision 001 (docs/decisions/001-canonical-grid.md) fixes the grid and the
+output contract. This script launches the Earth Engine exports;
+ingest_a480.py turns the Drive CSVs into
+data/processed/{product}/{fire}_{year}_a480.parquet.
+
+For each (product, fire, year):
+  1. Tiles come from grid.load_grid(fire) (EPSG:5070). Each tile becomes an
+     ee.Geometry.Rectangle in EPSG:5070 with geodesic=False, so its edges stay
+     straight lines in Albers. The Python list of features is sliced into
+     chunks of GEE_CHUNK_SIZE before any FeatureCollection is built (see
+     docs/gotchas.md, "GEE 10 MB request payload limit").
+  2. The image is reduced with an unweighted mean combined with a count: only
+     pixels whose centres fall in the tile are used, each with weight 1. The
+     count is n_pixels.
+  3. The reduction runs in the source pixels' own projection, passed
+     explicitly as crs + crsTransform. A mosaic or median of an
+     ImageCollection otherwise defaults to EPSG:4326 at 1 degree.
+       alphaearth  GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL, 64 bands, 10 m UTM
+       ndvi        Landsat 8/9 C2 L2, Jun 1 – Sep 30 median NDVI, QA mask from
+                   export_ndvi.compute_landsat_ndvi, 30 m UTM
+  4. Each chunk is exported to Drive as CSV, without geometry:
+       Drive folder {product}_a480/, file {fire}_{product}_{year}_a480_chunk{NNN}.csv
+     Launched task IDs are appended to data/raw/gee_tasks/a480_tasks.jsonl.
+
+Usage (from the project root):
+    python src/data/export_a480.py --verify --product alphaearth --fire camp_fire --years 2019
+    python src/data/export_a480.py --dry-run          # projections + chunk plan, nothing launched
+    python src/data/export_a480.py                    # launch all products, fires, years
+    python src/data/export_a480.py --status           # state of the a480 tasks
+"""
+
+import argparse
+import json
+import logging
+import math
+import os
+import sys
+from collections import Counter
+from datetime import datetime, timezone
+
+import ee
+import geopandas as gpd
+import numpy as np
+from pyproj import Transformer
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from constants import (
+    COLLECTION_ID,
+    DATA_ROOT,
+    EMBEDDING_BANDS,
+    FIRES,
+    GEE_CHUNK_SIZE,
+    GEE_PROJECT,
+    GRID_CRS,
+    GRID_ORIGIN_M,
+    GRID_TILE_SIZE_M,
+    LANDSAT_8,
+    LANDSAT_9,
+)
+from grid import load_grid
+from export_ndvi import SEASON_END_MONTH, SEASON_START_MONTH, compute_landsat_ndvi  # same QA mask as the 500 m run
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+logger = logging.getLogger(__name__)
+
+# Issue #20 scope: 2017–2024 for every fire (FIRES' all_years runs to 2025 for four fires).
+YEARS = list(range(2017, 2025))
+
+# expected_pixels: native pixels in a full 480 m tile (decision 001).
+PRODUCTS = {
+    "alphaearth": {"scale": 10, "bands": EMBEDDING_BANDS, "proj_band": EMBEDDING_BANDS[0], "expected_pixels": 2304},
+    "ndvi": {"scale": 30, "bands": ["NDVI"], "proj_band": "SR_B4", "expected_pixels": 256},
+}
+
+# reduceRegions splits each chunk into smaller pieces when tileScale > 1, which
+# avoids "Computed value is too large" for 64 bands x ~2,300 pixels x 5,000 tiles.
+TILE_SCALE = 2
+
+TASK_LOG = DATA_ROOT / "raw" / "gee_tasks" / "a480_tasks.jsonl"
+
+
+# ---------------------------------------------------------------------------
+# Names
+# ---------------------------------------------------------------------------
+def drive_folder(product: str) -> str:
+    return f"{product}_a480"
+
+
+def task_description(product: str, fire_key: str, year: int, chunk: int) -> str:
+    return f"{fire_key}_{product}_{year}_a480_chunk{chunk:03d}"
+
+
+def n_chunks(n_tiles: int) -> int:
+    return math.ceil(n_tiles / GEE_CHUNK_SIZE)
+
+
+# ---------------------------------------------------------------------------
+# Geometry
+# ---------------------------------------------------------------------------
+def tile_rectangle(x0: float, y0: float, x1: float, y1: float) -> ee.Geometry:
+    """A grid tile (or any box) in EPSG:5070 with planar edges."""
+    return ee.Geometry.Rectangle([float(x0), float(y0), float(x1), float(y1)], proj=GRID_CRS, geodesic=False)
+
+
+def tile_features(grid: gpd.GeoDataFrame) -> list[ee.Feature]:
+    """One ee.Feature per grid tile, as a Python list (slice it before wrapping)."""
+    bounds = grid.geometry.bounds.to_numpy()
+    return [ee.Feature(tile_rectangle(*b), {"tile_id": t}) for t, b in zip(grid["tile_id"], bounds)]
+
+
+def grid_region(grid: gpd.GeoDataFrame) -> ee.Geometry:
+    """The grid's own envelope in EPSG:5070 (not {fire}_bbox.geojson), for filterBounds."""
+    return tile_rectangle(*grid.total_bounds)
+
+
+# ---------------------------------------------------------------------------
+# Images
+# ---------------------------------------------------------------------------
+def source_image(product: str, year: int, region: ee.Geometry) -> tuple[ee.Image, ee.ImageCollection]:
+    """(image to reduce, source collection whose pixels define the native projection)."""
+    if product == "alphaearth":
+        col = (
+            ee.ImageCollection(COLLECTION_ID)
+            .filterDate(f"{year}-01-01", f"{year + 1}-01-01")
+            .filterBounds(region)
+        )
+        return col.mosaic().select(EMBEDDING_BANDS), col
+    if product == "ndvi":
+        start = ee.Date.fromYMD(year, SEASON_START_MONTH, 1)
+        end = ee.Date.fromYMD(year, SEASON_END_MONTH, 1).advance(1, "month")  # end is exclusive
+        col = (
+            ee.ImageCollection(LANDSAT_8)
+            .merge(ee.ImageCollection(LANDSAT_9))
+            .filterDate(start, end)
+            .filterBounds(region)
+        )
+        return col.map(compute_landsat_ndvi).median(), col
+    raise ValueError(f"Unknown product '{product}'")
+
+
+def native_projection(col: ee.ImageCollection, product: str) -> dict:
+    """
+    The source pixel lattice: {'crs', 'crsTransform', 'counts', 'n_images'}.
+
+    Every source image is asked for its projection. The lattice used is the most
+    common (CRS, offset mod scale) among them. Images on another lattice (e.g. a
+    Landsat scene projected into the neighbouring UTM zone) are resampled
+    (nearest neighbour) into it; the counts are logged and recorded with the task.
+    """
+    spec = PRODUCTS[product]
+    scale, band = spec["scale"], spec["proj_band"]
+    projs = col.toList(5000).map(lambda im: ee.Image(im).select(band).projection()).getInfo()
+    if not projs:
+        raise RuntimeError("No source images over the grid")
+
+    counts: Counter = Counter()
+    for p in projs:
+        t = p["transform"]
+        # AlphaEarth tiles are stored south-up (y scale +10); the lattice is the same either way.
+        if not (math.isclose(t[0], scale) and math.isclose(abs(t[4]), scale) and t[1] == 0 and t[3] == 0):
+            raise RuntimeError(f"Unexpected source pixel geometry {p}")
+        counts[(p["crs"], round(t[2] % scale, 6), round(t[5] % scale, 6))] += 1
+
+    (crs, xoff, yoff), _ = counts.most_common(1)[0]
+    if len(counts) > 1:
+        logger.warning(f"    source images on {len(counts)} lattices, using {crs}: {dict(counts)}")
+    return {
+        "crs": crs,
+        "crsTransform": [scale, 0, xoff, 0, -scale, yoff],
+        "counts": {f"{c} +({x},{y})": n for (c, x, y), n in counts.items()},
+        "n_images": len(projs),
+    }
+
+
+def tile_reducer() -> ee.Reducer:
+    """Unweighted mean + count: pixels whose centres fall in the tile, weight 1 each."""
+    return ee.Reducer.mean().combine(ee.Reducer.count(), sharedInputs=True).unweighted()
+
+
+def reduce_tiles(image: ee.Image, features: list[ee.Feature], proj: dict) -> ee.FeatureCollection:
+    reduced = image.reduceRegions(
+        collection=ee.FeatureCollection(features),
+        reducer=tile_reducer(),
+        crs=proj["crs"],
+        crsTransform=proj["crsTransform"],
+        tileScale=TILE_SCALE,
+    )
+    # Drop geometry so the CSV holds only tile_id + reducer outputs.
+    return reduced.map(lambda f: ee.Feature(None, f.toDictionary()))
+
+
+def split_outputs(props: dict, bands: list[str]) -> tuple[list, list]:
+    """(means, counts) per band from reducer output names ('{band}_mean' or bare 'mean')."""
+    if len(bands) == 1 and "mean" in props:
+        return [props.get("mean")], [props.get("count")]
+    return [props.get(f"{b}_mean") for b in bands], [props.get(f"{b}_count") for b in bands]
+
+
+# ---------------------------------------------------------------------------
+# Launch
+# ---------------------------------------------------------------------------
+def active_tasks() -> dict[str, dict]:
+    """description → task for a480 tasks that are queued, running or completed."""
+    keep = {"READY", "RUNNING", "COMPLETED"}
+    tasks = {}
+    for t in ee.data.getTaskList():  # newest first
+        d = t.get("description", "")
+        if "_a480_chunk" in d and t.get("state") in keep and d not in tasks:
+            tasks[d] = t
+    return tasks
+
+
+def launch(products: list[str], fires: list[str], years: list[int], dry_run: bool, force: bool) -> None:
+    existing = {} if (force or dry_run) else active_tasks()
+    TASK_LOG.parent.mkdir(parents=True, exist_ok=True)
+    launched, skipped = [], 0
+
+    for fire_key in fires:
+        grid = load_grid(fire_key)
+        features = tile_features(grid)
+        region = grid_region(grid)
+        k = n_chunks(len(features))
+        logger.info(f"[{fire_key}] {len(features):,} tiles → {k} chunk(s) per year")
+
+        for product in products:
+            for year in years:
+                image, col = source_image(product, year, region)
+                proj = native_projection(col, product)
+                logger.info(
+                    f"  {product} {year}: {proj['n_images']} source image(s), "
+                    f"{proj['crs']} {proj['crsTransform']}"
+                )
+                for c in range(k):
+                    desc = task_description(product, fire_key, year, c)
+                    if desc in existing:
+                        logger.info(f"    skip {desc}: already {existing[desc]['state']} ({existing[desc]['id']})")
+                        skipped += 1
+                        continue
+                    if dry_run:
+                        continue
+                    chunk = features[c * GEE_CHUNK_SIZE:(c + 1) * GEE_CHUNK_SIZE]
+                    task = ee.batch.Export.table.toDrive(
+                        collection=reduce_tiles(image, chunk, proj),
+                        description=desc,
+                        folder=drive_folder(product),
+                        fileNamePrefix=desc,
+                        fileFormat="CSV",
+                    )
+                    task.start()
+                    record = {
+                        "launched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                        "task_id": task.id,
+                        "description": desc,
+                        "product": product,
+                        "fire_key": fire_key,
+                        "year": year,
+                        "chunk": c,
+                        "n_chunks": k,
+                        "n_tiles": len(chunk),
+                        "crs": proj["crs"],
+                        "crsTransform": proj["crsTransform"],
+                        "source_lattices": proj["counts"],
+                    }
+                    with open(TASK_LOG, "a") as f:
+                        f.write(json.dumps(record) + "\n")
+                    launched.append(record)
+                    logger.info(f"    started {desc}: {task.id}")
+
+    if dry_run:
+        logger.info("Dry run: nothing launched.")
+    logger.info(f"Launched {len(launched)} task(s), skipped {skipped} already active. Log: {TASK_LOG}")
+
+
+def status() -> None:
+    """Counts of a480 tasks by state (latest attempt per description), plus failures."""
+    latest = {}
+    for t in ee.data.getTaskList():  # newest first
+        d = t.get("description", "")
+        if "_a480_chunk" in d and d not in latest:
+            latest[d] = t
+    by_state = Counter(t["state"] for t in latest.values())
+    print(f"{len(latest)} a480 task(s): {dict(by_state)}")
+    for d, t in sorted(latest.items()):
+        if t["state"] in ("FAILED", "CANCELLED"):
+            print(f"  {t['state']:<9} {d} ({t['id']}): {t.get('error_message', '')}")
+
+
+# ---------------------------------------------------------------------------
+# Verify: one tile, Earth Engine reducer vs a local centre-in mean
+# ---------------------------------------------------------------------------
+def verify_tile(product: str, fire_key: str, year: int, tile_id: str | None = None) -> bool:
+    """
+    Reduce one tile on Earth Engine exactly as the export does, then download
+    the native pixels around it and compute the centre-in mean locally. Also
+    reports the default (weighted) reducer, to show what unweighted changes.
+    """
+    spec = PRODUCTS[product]
+    scale, bands = spec["scale"], spec["bands"]
+    grid = load_grid(fire_key)
+    if tile_id is None:
+        inside = grid[grid["frac_in_perimeter"] >= 1 - 1e-9]
+        tile_id = inside["tile_id"].iloc[len(inside) // 2]
+    row = grid.set_index("tile_id").loc[tile_id]
+    x0, y0, x1, y1 = row.geometry.bounds
+    logger.info(f"Verify {product} {fire_key} {year} tile {tile_id}")
+
+    image, col = source_image(product, year, grid_region(grid))
+    proj = native_projection(col, product)
+    geom = tile_rectangle(x0, y0, x1, y1)
+
+    def server(reducer: ee.Reducer) -> tuple[np.ndarray, np.ndarray]:
+        props = image.reduceRegion(
+            reducer=reducer, geometry=geom, crs=proj["crs"], crsTransform=proj["crsTransform"], maxPixels=1e8
+        ).getInfo()
+        means, counts = split_outputs(props, bands)
+        return np.array(means, dtype=float), np.array(counts, dtype=float)
+
+    ee_mean, ee_count = server(tile_reducer())
+    w_mean, w_count = server(ee.Reducer.mean().combine(ee.Reducer.count(), sharedInputs=True))
+
+    # Native pixels over the tile (+2 pixels margin), snapped to the source lattice.
+    _, _, xoff, _, _, yoff = proj["crsTransform"]
+    to_native = Transformer.from_crs(GRID_CRS, proj["crs"], always_xy=True)
+    cx, cy = to_native.transform([x0, x1, x1, x0], [y0, y0, y1, y1])
+    nx0 = math.floor((min(cx) - xoff) / scale - 2) * scale + xoff
+    nx1 = math.ceil((max(cx) - xoff) / scale + 2) * scale + xoff
+    ny0 = math.floor((min(cy) - yoff) / scale - 2) * scale + yoff
+    ny1 = math.ceil((max(cy) - yoff) / scale + 2) * scale + yoff
+    w, h = round((nx1 - nx0) / scale), round((ny1 - ny0) / scale)
+
+    stack = image.select(bands).addBands(image.select(bands[0]).mask().rename("valid_mask"))
+    arr = ee.data.computePixels({
+        "expression": stack,
+        "fileFormat": "NUMPY_NDARRAY",
+        "grid": {
+            "dimensions": {"width": w, "height": h},
+            "affineTransform": {
+                "scaleX": scale, "shearX": 0, "translateX": nx0,
+                "shearY": 0, "scaleY": -scale, "translateY": ny1,
+            },
+            "crsCode": proj["crs"],
+        },
+    })
+
+    cols, rows = np.meshgrid(np.arange(w), np.arange(h))
+    px = nx0 + (cols + 0.5) * scale
+    py = ny1 - (rows + 0.5) * scale
+    gx, gy = Transformer.from_crs(proj["crs"], GRID_CRS, always_xy=True).transform(px, py)
+    ix = np.floor((gx - GRID_ORIGIN_M) / GRID_TILE_SIZE_M)
+    iy = np.floor((gy - GRID_ORIGIN_M) / GRID_TILE_SIZE_M)
+    sel = (ix == row["ix"]) & (iy == row["iy"]) & (arr["valid_mask"] > 0)
+    local_count = int(sel.sum())
+    local_mean = np.array([arr[b][sel].astype(float).mean() if local_count else np.nan for b in bands])
+
+    diff = np.nanmax(np.abs(local_mean - ee_mean))
+    w_diff = np.nanmax(np.abs(local_mean - w_mean))
+    # Earth Engine may disagree on pixels whose centres sit millimetres from a tile
+    # edge (seen: one AlphaEarth pixel 2.7 mm inside, Camp 2019). Allow such ties.
+    ties = abs(local_count - ee_count[0])
+    ok = bool(ties <= 0.002 * local_count and np.all(ee_count == ee_count[0]) and diff < 1e-3)
+    print(f"\n  tile {tile_id} ({product} {fire_key} {year}), lattice {proj['crs']} {proj['crsTransform']}")
+    print(f"  n_pixels: local {local_count} | unweighted EE {int(ee_count[0])} | weighted EE {int(w_count[0])}")
+    print(f"  max |mean diff| vs local: unweighted EE {diff:.2e} | weighted EE {w_diff:.2e}")
+    print(f"  per-band counts equal: {bool(np.all(ee_count == ee_count[0]))}")
+    print(f"  {'PASS' if ok else 'FAIL'}\n")
+    return ok
+
+
+# ---------------------------------------------------------------------------
+# Entry point
+# ---------------------------------------------------------------------------
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Export AlphaEarth + NDVI on the a480 grid (decision 001).")
+    parser.add_argument("--product", choices=[*PRODUCTS, "all"], default="all")
+    parser.add_argument("--fire", choices=[*FIRES, "all"], default="all")
+    parser.add_argument("--years", type=int, nargs="+", default=YEARS)
+    parser.add_argument("--dry-run", action="store_true", help="Resolve projections and chunks; launch nothing.")
+    parser.add_argument("--force", action="store_true", help="Launch even if a task with the same name is active.")
+    parser.add_argument("--status", action="store_true", help="Show a480 task states and exit.")
+    parser.add_argument("--verify", action="store_true", help="Check one tile against a local calculation.")
+    parser.add_argument("--tile", default=None, help="Tile for --verify (default: a fully burned tile).")
+    args = parser.parse_args()
+
+    ee.Initialize(project=GEE_PROJECT)
+
+    if args.status:
+        status()
+        return
+
+    products = list(PRODUCTS) if args.product == "all" else [args.product]
+    fires = list(FIRES) if args.fire == "all" else [args.fire]
+
+    if args.verify:
+        results = [verify_tile(p, f, args.years[0], args.tile) for f in fires for p in products]
+        sys.exit(0 if all(results) else 1)
+
+    launch(products, fires, args.years, dry_run=args.dry_run, force=args.force)
+
+
+if __name__ == "__main__":
+    main()

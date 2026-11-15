@@ -50,6 +50,16 @@ At 500 m (~2,475 tiles, 2,500 pixels per tile) both limits are comfortably avoid
 ### Earth Engine exports queue for hours
 Batch exports can sit in the queue for hours before running. Launch them early and do other work meanwhile; never put an export on a critical path the day it is needed.
 
+### Expired Earth Engine token: "Please authorize access…" although a credentials file exists
+`~/.config/earthengine/credentials` holds a refresh token that Google eventually rejects (`invalid_grant`); `ee.Initialize` then reports it as missing credentials. Signing in on the Code Editor website does not refresh it. `earthengine authenticate` defaults to the gcloud flow when gcloud is installed, and that flow hangs under Claude Code's `!` prompt. What works from a session: `poetry run earthengine authenticate --force --auth_mode=localhost` run in the background. It opens the browser and catches the redirect on `localhost:8085`, so it needs no typed input (2026-11-15).
+
+### Reducing on the canonical grid in Earth Engine (#20)
+- **Pass the source projection explicitly.** `reduceRegions(..., crs=..., crsTransform=...)` on a mosaic or median; otherwise Earth Engine works in EPSG:4326. `export_a480.native_projection()` reads it from the source images.
+- **AlphaEarth tiles are stored south-up**: their transform is `[10, 0, x, 0, +10, y]`. Same lattice as a north-up 10 m grid; just do not assert a negative y scale.
+- **Use `.unweighted()`** for the centre-in rule. On a 480 m tile the default weighted reducer takes ~2,410 AlphaEarth pixels (every pixel touching the tile) instead of ~2,304, and ~290 Landsat pixels instead of 256.
+- **Edge ties:** Earth Engine's unweighted count differs from an exact local centre-in count by 1–2 AlphaEarth pixels per tile (~0.1%), for centres millimetres from a tile edge; Landsat matched exactly. `export_a480.py --verify` allows this.
+- **Landsat scenes at Creek and Dixie come in two UTM zones** (10 and 11): about a third of Creek scenes and 15% of Dixie scenes. They are resampled (nearest neighbour) into the majority zone before the median. Camp, Marshall and Hermits Peak are single-zone.
+
 ---
 
 ## TESSERA

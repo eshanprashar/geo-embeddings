@@ -93,7 +93,9 @@ geo-embeddings/
 │   │   ├── download_tessera_tiles.py# TESSERA tile download (local machine)
 │   │   ├── extract_tessera_embeddings.py # TESSERA tiles → parquet (VM)
 │   │   ├── export_ndvi.py           # Landsat 8/9 Jun–Sep median NDVI via GEE → Drive
-│   │   └── ingest_ndvi.py           # NDVI CSVs → parquet
+│   │   ├── ingest_ndvi.py           # NDVI CSVs → parquet
+│   │   ├── export_a480.py           # AlphaEarth + NDVI on the a480 grid via GEE → Drive (#20)
+│   │   └── ingest_a480.py           # a480 Drive CSVs → {product}/{fire}_{year}_a480.parquet
 │   │
 │   └── analysis/
 │       ├── cosine_distance.py       # Step 1: pre/post cosine distance per tile
@@ -103,7 +105,8 @@ geo-embeddings/
 │       ├── recovery_trajectory.py   # RQ3: distance from baseline, every year
 │       ├── recovery_comparison.py   # RQ3: embedding vs NDVI recovery, by severity
 │       ├── plot_tile_grid.py        # README figure: perimeter → tiles
-│       └── plot_canonical_grid.py   # Decision 001 figure: a480 grid over MTBS
+│       ├── plot_canonical_grid.py   # Decision 001 figure: a480 grid over MTBS
+│       └── check_a480.py            # a480 AE/NDVI coverage, n_pixels, Camp burn-scar map
 │
 ├── notebooks/                       # Exploration only
 │
@@ -135,7 +138,7 @@ Results (`src/analysis/results/`, `results/`) are gitignored; poster figures tha
 ```shell
 poetry install              # Install all dependencies
 poetry install --with dev   # Include dev dependencies (jupyter)
-poetry shell                # Activate the virtual environment
+eval $(poetry env activate)  # Activate the virtual environment (Poetry 2 has no `poetry shell`)
 ```
 
 ### Running scripts
@@ -150,6 +153,9 @@ python src/data/extract_tessera_embeddings.py camp_fire --years 2017 2018
 python src/data/export_ndvi.py                                        # NDVI → Drive
 python src/data/ingest_ndvi.py --input-dir data/raw/ndvi --output-dir data/processed/ndvi
 python src/run_rq1.py --fire camp_fire --model tessera                # RQ1 Steps 1–4
+python src/data/export_a480.py                                        # AE + NDVI on a480 → Drive (--verify, --dry-run, --status)
+python src/data/ingest_a480.py                                        # Drive CSVs in data/raw/{product}_a480/ → parquet
+python src/analysis/check_a480.py                                     # coverage + sanity plots → results/a480_checks/
 ```
 
 ### Code style

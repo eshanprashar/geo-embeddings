@@ -68,12 +68,6 @@ SEASON_END_MONTH = 9    # September
 DRIVE_FOLDER = "ndvi_exports"
 
 # ---------------------------------------------------------------------------
-# EE authentication
-ee.Authenticate()
-ee.Initialize(project=GEE_PROJECT)
-print(ee.__version__)
-
-# ---------------------------------------------------------------------------
 # Tile grid construction (local, same pattern as AlphaEarth extraction)
 # ---------------------------------------------------------------------------
 def create_tile_grid_local(
@@ -305,6 +299,12 @@ if __name__ == "__main__":
         help="EE project ID for initialization.",
     )
     args = parser.parse_args()
+
+    # EE authentication (here, not at import, so export_a480.py can import
+    # compute_landsat_ndvi without triggering auth).
+    ee.Authenticate()
+    ee.Initialize(project=GEE_PROJECT)
+    print(ee.__version__)
 
     if args.all:
         fire_keys = FIRE_KEYS
