@@ -39,7 +39,7 @@ The abstract sets the scope. Each claim maps to work:
 
 ### Should (if time allows)
 
-- Multi-scale panel: the same metric at 30 / 90 / 240 / 480 m.
+- Multi-scale panel: the same metric at 30 / 120 / 240 / 480 m (90 m does not nest in 480; decision 001).
 - Clay for extra years (sensitivity pairs).
 - Recovery teaser for Camp (not in the abstract).
 
@@ -92,7 +92,7 @@ Analysis code (3c, 3d) can be developed on the existing AlphaEarth data while 1 
 
 | # | Decision | Status |
 |---|---|---|
-| 001 | Canonical grid. Proposed: MTBS's own lattice (CONUS Albers, ESRI:102039, 30 m pixels with corners at 15 m mod 30), 480 m tiles = 16 × 16 MTBS pixels, over the bounding box with an `inside_perimeter` flag. Scales 30 / 90 / 240 / 480 m nest exactly. Embeddings (10 m UTM) are area-averaged into it. Alternative: UTM per fire aligned to the 10 m embedding pixels (labels resampled instead) | To decide in issue 1 |
+| 001 | Canonical grid. Proposed: MTBS's own lattice (CONUS Albers, ESRI:102039, 30 m pixels with corners at 15 m mod 30), 480 m tiles = 16 × 16 MTBS pixels, over the bounding box with an `inside_perimeter` flag. Scales 30 / 90 / 240 / 480 m nest exactly. Embeddings (10 m UTM) are area-averaged into it. Alternative: UTM per fire aligned to the 10 m embedding pixels (labels resampled instead) | Proposed in `docs/decisions/001-canonical-grid.md` (#19): as proposed, but EPSG:5070, a 2 km ring instead of the bbox, and 90 m does not nest (use 30 / 120 / 240 / 480) |
 | 002 | Fire-year condition: add E−1→E0 and E0→E+1 pairs as sensitivity results for AlphaEarth and TESSERA; primary pairs stay the headline; all pairs reported. Not applied to Clay (its fire-year composite would be a median across the fire) | Agreed in principle |
 | 003 | Clay input: one cloud-free Sentinel-2 Jun–Sep median composite per primary year (same window as NDVI); Clay v1.5; patch-level embeddings averaged into tiles; one fixed chip grid reused every year, ideally overlapping windows. First check whether a precomputed Clay corpus (Source Cooperative `geospatialml/terrabit`) covers our fires and years. The recipe is part of the result: fix it before seeing results and state it on the poster ("Clay v1.5 on a Jun–Sep Sentinel-2 median") | To decide in issue 2 |
 | 004 | Change readouts: keep cosine distance (training-free); add the difference vector (post − pre) → PCA → linear model under spatial block CV, which also puts 64-, 128- and 1024-d products on equal footing | Proposed |

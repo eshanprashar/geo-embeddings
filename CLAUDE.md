@@ -42,7 +42,7 @@ All years span 2017–2024 (full AlphaEarth embedding availability).
 Durable state lives in GitHub and in repo files, never only in a chat.
 
 - **Plans** live in `docs/plans/`. The orchestrator session writes a plan and breaks it into GitHub issues and sub-issues.
-- **One issue = one session = one worktree.** Each issue uses the template in `.github/ISSUE_TEMPLATE/task.md` (Context, Goal, Out of scope, Read first, Tasks, Definition of done, Decisions made, Scope changes). Start a session by reading the issue, then everything under "Read first".
+- **One issue = one session = one worktree.** Each issue uses the template in `.github/ISSUE_TEMPLATE/task.md` (Context, Goal, Out of scope, Read first, Tasks, Definition of done, Decisions made, Scope changes). Start a session by reading the issue with its comments (`gh issue view N --comments`), including any `Handoff from #N` section, then everything under "Read first".
 - **Worktrees:** branch from `main` as `<type>/<issue>-<slug>` (e.g. `feat/18-canonical-grid`) in a sibling directory:
   ```shell
   git fetch && git worktree add ../geo-embeddings-18 -b feat/18-canonical-grid origin/main
@@ -50,7 +50,7 @@ Durable state lives in GitHub and in repo files, never only in a chat.
   ```
   All worktrees share the same `data/` (see `docs/gotchas.md`). Remove a worktree after its PR merges: `git worktree remove ../geo-embeddings-18`.
 - **Scope changes:** if the work turns out bigger, smaller or different than the issue says, stop and agree the change with the user. Then (1) comment on the issue with what changed and why, (2) update the issue's "Scope changes" section, (3) open sub-issues for split-off work. The orchestrator picks scope changes up from the issue, so the issue must be accurate.
-- **Decisions** that shape results or are costly to reverse get a record in `docs/decisions/NNN-title.md` (format in `docs/decisions/README.md`), plus a line in the issue's "Decisions made".
+- **Decisions** that shape results or are costly to reverse get a record in `docs/decisions/NNN-title.md` (format in `docs/decisions/README.md`), plus a line in the issue's "Decisions made" and a row in the index in `docs/decisions/README.md`. When a decision is accepted, add a `## Handoff from #N` section to the body of each downstream issue (see the README).
 - **Gotchas:** when something non-obvious costs time, add it to `docs/gotchas.md` in the same PR.
 - **Finish:** every Definition-of-done box checked, PR opened against `main` with `Closes #N`. The user merges.
 
@@ -83,6 +83,7 @@ geo-embeddings/
 ├── src/                             # Scripts (run directly, not a package)
 │   ├── constants.py                 # FIRES dict, paths, grid and model constants
 │   ├── utils.py                     # get_utm_epsg(), pre_years(), post_years()
+│   ├── grid.py                      # Canonical a480 grid (decision 001): make/load/check
 │   ├── run_rq1.py                   # Orchestrator: RQ1 Steps 1–4
 │   │
 │   ├── data/                        # Acquisition and ingest
@@ -101,14 +102,15 @@ geo-embeddings/
 │       ├── visualize.py             # Step 4: maps, scatter plots, tables
 │       ├── recovery_trajectory.py   # RQ3: distance from baseline, every year
 │       ├── recovery_comparison.py   # RQ3: embedding vs NDVI recovery, by severity
-│       └── plot_tile_grid.py        # README figure: perimeter → tiles
+│       ├── plot_tile_grid.py        # README figure: perimeter → tiles
+│       └── plot_canonical_grid.py   # Decision 001 figure: a480 grid over MTBS
 │
 ├── notebooks/                       # Exploration only
 │
 └── data/                            # Gitignored; shared by all worktrees
     ├── raw/        (fire_perimeters/, mtbs_fire_severity/, tessera_tiles/, ndvi/)
     ├── interim/    (per-step cache: {model}/{fire}_cosine.parquet, mtbs/{fire}_severity.parquet)
-    └── processed/  (alphaearth/, tessera/, ndvi/: one parquet per fire × year)
+    └── processed/  (grid/{fire}_a480.parquet; alphaearth/, tessera/, ndvi/: one parquet per fire × year)
 ```
 
 Results (`src/analysis/results/`, `results/`) are gitignored; poster figures that must be versioned go in `assets/`.
@@ -167,6 +169,7 @@ python src/run_rq1.py --fire camp_fire --model tessera                # RQ1 Step
 | `docs/gotchas.md` | Known pitfalls (read before data work) |
 | `src/constants.py` | `FIRES` dict, all path/model/grid constants (incl. `DATA_ROOT`, `INTERIM_DIR`) |
 | `src/utils.py` | `get_utm_epsg()`, `pre_years()`, `post_years()` |
+| `src/grid.py` | Canonical grid: `make_grid()`, `load_grid()`, `grid_to_crs()`, MTBS alignment check |
 | `src/run_rq1.py` | RQ1 orchestrator (Steps 1–4) |
 | `src/data/extract_ae_embeddings.py` | GEE tile grid + Drive export (AlphaEarth) |
 | `src/data/extract_tessera_embeddings.py` | geotessera → local parquet (TESSERA, own UTM grid) |
@@ -176,7 +179,9 @@ python src/run_rq1.py --fire camp_fire --model tessera                # RQ1 Step
 
 ## Tile Grid
 
-Current grids (until the canonical grid lands, decision 001 in the plan): 500 m tiles (`TILE_SIZE_M`), `tile_id = {fire}_500_{col}_{row}` counted from each grid's own origin. AlphaEarth, NDVI and MTBS severity share one degree-based grid; TESSERA has its own per-fire UTM grid and is **misregistered** against the others (see `docs/gotchas.md`). Do not join products on `tile_id` across different grids.
+**Canonical grid** (`docs/decisions/001-canonical-grid.md`, `src/grid.py`): 480 m tiles on the MTBS pixel lattice in EPSG:5070, corners at `15 + 480·k`, `tile_id = a480_{ix}_{iy}` from the global lattice, covering every tile within 2 km of the perimeter. Grid files: `data/processed/grid/{fire}_a480.parquet`. New per-tile outputs follow the output contract in decision 001 (`{product}/{fire}_{year}_a480.parquet`, one row per grid tile, `n_pixels`, unweighted centre-in mean). Load the grid with `grid.load_grid(fire)`; never build a grid inside an extractor.
+
+**Legacy grids** (the 500 m outputs, kept for comparison): `tile_id = {fire}_500_{col}_{row}` counted from each grid's own origin. AlphaEarth, NDVI and MTBS severity share one degree-based grid; TESSERA has its own per-fire UTM grid and is **misregistered** against the others (see `docs/gotchas.md`). Do not join products on `tile_id` across different grids.
 
 ---
 

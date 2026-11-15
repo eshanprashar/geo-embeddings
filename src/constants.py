@@ -215,3 +215,16 @@ FIRE_EVENT_IDS = {
     "marshall_fire": "co3995610523120211230",
     "hermits_peak_fire": "nm3571810539920220406",
 }
+# ---------------------------------------------------------------------------
+# Canonical grid (decision 001, docs/decisions/001-canonical-grid.md)
+#
+# The MTBS pixel lattice: CONUS Albers, 30 m pixels with corners at 15 m mod 30.
+# EPSG:5070 is parameter-identical to the ESRI:102039 MTBS rasters declare
+# (same NAD83 Albers, checked 2026-11-14) and is the code Earth Engine accepts.
+# Tile corners sit at GRID_ORIGIN_M + size * k; see src/grid.py.
+# ---------------------------------------------------------------------------
+GRID_CRS = "EPSG:5070"
+GRID_ORIGIN_M = 15
+GRID_PIXEL_M = 30
+GRID_TILE_SIZE_M = 480  # 16 x 16 MTBS pixels
+GRID_DIR = PROCESSED_DIR / "grid"
