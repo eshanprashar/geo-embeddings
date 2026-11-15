@@ -17,7 +17,7 @@ NDVI (#20) and the Clay inputs (#24) are composites built from many scenes per y
 | Marshall | 2021-12-30 | 2019-03-10 | 2022-03-14 | 2020 → 2022 |
 | Hermits Peak | 2022-04-06 | 2020-09-13 | 2023-09-06 | 2021 → 2023 |
 
-Jun–Sep brackets MTBS's own scene season at Camp, Creek, Dixie and Hermits Peak. Marshall is the exception: MTBS compared dormant-season March scenes (grassland and suburbs near Boulder).
+Jun–Sep brackets MTBS's own scene season at Camp, Creek, Dixie and Hermits Peak. At those four fires MTBS used an *extended assessment*: same-season scenes about a year apart, so the post-fire scene includes delayed mortality. A Jun–Sep composite a year after the fire measures the same thing, with the same season before and after. Marshall is the exception: MTBS made an *initial assessment* from dormant-season March scenes (grassland and suburbs near Boulder).
 
 **Smoke.** The QA_PIXEL cloud, shadow and snow bits do not flag smoke. Aug–Sep 2020 was an extreme smoke season in California and Colorado, and 2020 is the pre-fire year for Dixie and Marshall. Landsat C2 L2 records the aerosol retrieval in `SR_QA_AEROSOL`; bits 6–7 are the aerosol level (0 climatology, 1 low, 2 medium, 3 high), checked in the Earth Engine catalog for Landsat 8 and 9 on 2026-11-15.
 
@@ -56,6 +56,7 @@ The same window and median apply to the Clay composites (#24). Sentinel-2 has no
 
 ## Alternatives considered
 
+- **Event-timed windows** (just before ignition vs just after containment). These answer a different question, rapid assessment rather than MTBS's extended assessment, and are tracked separately for Clay at Camp (#45).
 - **Match MTBS scene dates per fire** (a window around each pre/post scene, or single scenes). Closest to the labels, but it gives each fire a different definition of "the year", leaves AlphaEarth and TESSERA (annual) unmatched anyway, and single scenes inherit their clouds and smoke.
 - **Peak season only (Jul–Aug).** Fewer phenological differences, but half the scenes and more gaps, and August is the smokiest month in 2020.
 - **No smoke mask.** Tile NDVI barely changes at Dixie 2020 thanks to the median, so the mask is cheap insurance rather than a large correction; but per-pixel composites with few clear looks (and the Clay composites, which embed the image, not just NDVI) are more exposed. Kept.
