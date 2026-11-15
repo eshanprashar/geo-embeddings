@@ -76,11 +76,15 @@ def plot_n_pixels(path: Path) -> None:
         files = [output_path(product, f, y) for f in FIRES for y in YEARS]
         n = np.concatenate([pd.read_parquet(p, columns=["n_pixels"])["n_pixels"].to_numpy() for p in files if p.exists()] or [np.array([])])
         exp = spec["expected_pixels"]
-        ax.hist(n[n > 0], bins=80, color="#3a6ea5", edgecolor="white", linewidth=0.3)
+        pos = n[n > 0]
+        if len(pos):
+            ax.hist(pos, bins=np.arange(pos.min(), pos.max() + 2) - 0.5, color="#3a6ea5")  # one bin per count
         ax.axvline(exp, color="#222", linewidth=1)
         ax.axvline(FULL * exp, color="#222", linewidth=1, linestyle="--")
+        low = int((pos < FULL * exp).sum())
         ax.set_title(f"{product}: n_pixels per tile (expected {exp}; dashed = 90%)\n"
-                     f"{int((n == 0).sum()):,} empty tiles not shown", fontsize=9, loc="left")
+                     f"{int((n == 0).sum()):,} empty tiles not shown; {low:,} tiles below 90%; "
+                     f"min {int(pos.min()) if len(pos) else 0}", fontsize=9, loc="left")
         ax.set_xlabel("n_pixels")
         ax.spines[["top", "right"]].set_visible(False)
     axes[0].set_ylabel("tiles (all fires × years)")

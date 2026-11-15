@@ -2,7 +2,7 @@
 ingest_a480.py — Earth Engine CSVs from export_a480.py → per-tile parquet (#20).
 
 Input:  data/raw/{product}_a480/{fire}_{product}_{year}_a480_chunk{NNN}.csv
-        (download the Drive folder {product}_a480/ into data/raw/)
+        (--download copies them from the Drive folder {product}_a480/)
 Output: data/processed/{product}/{fire}_{year}_a480.parquet, the decision 001 contract:
         one row per grid tile, in grid order
           fire_key   str
@@ -17,7 +17,7 @@ kept unless --force. The 500 m files ({fire}_alphaearth_{year}_500.parquet,
 {fire}_{year}.parquet) are never touched.
 
 Usage (from the project root):
-    python src/data/ingest_a480.py
+    python src/data/ingest_a480.py --download     # Drive → data/raw/{product}_a480/, then ingest
     python src/data/ingest_a480.py --product ndvi --fire camp_fire --years 2018 2019
 """
 
@@ -57,11 +57,66 @@ def value_columns(columns: pd.Index, bands: list[str]) -> tuple[list[str], list[
     return [f"{b}_mean" for b in bands], [f"{b}_count" for b in bands]
 
 
+def download(products: list[str]) -> None:
+    """
+    Copy the CSVs in Drive folder {product}_a480/ to data/raw/{product}_a480/.
+
+    Uses the Earth Engine login (its token includes the Drive scope). Earth Engine
+    may create several Drive folders with the same name when tasks start at once,
+    and a re-run export adds a second file with the same name, so every matching
+    folder is read and the newest file per name wins. Files already present
+    locally with the same size are skipped.
+    """
+    import io
+
+    from ee import oauth
+    from google.oauth2.credentials import Credentials
+    from googleapiclient.discovery import build
+    from googleapiclient.http import MediaIoBaseDownload
+
+    drive = build("drive", "v3", credentials=Credentials(None, **oauth.get_credentials_arguments()))
+
+    def list_all(q: str, fields: str) -> list[dict]:
+        out, token = [], None
+        while True:
+            resp = drive.files().list(q=q, fields=f"nextPageToken, files({fields})", pageSize=1000,
+                                      pageToken=token).execute()
+            out += resp.get("files", [])
+            token = resp.get("nextPageToken")
+            if not token:
+                return out
+
+    for product in products:
+        name = f"{product}_a480"
+        folders = list_all(f"name = '{name}' and mimeType = 'application/vnd.google-apps.folder' "
+                           "and trashed = false", "id")
+        newest: dict[str, dict] = {}
+        for folder in folders:
+            for f in list_all(f"'{folder['id']}' in parents and trashed = false", "id, name, size, modifiedTime"):
+                if f["name"].endswith(".csv") and f["modifiedTime"] > newest.get(f["name"], {}).get("modifiedTime", ""):
+                    newest[f["name"]] = f
+        dest = raw_dir(product)
+        dest.mkdir(parents=True, exist_ok=True)
+        fetched = 0
+        for fname, f in sorted(newest.items()):
+            path = dest / fname
+            if path.exists() and path.stat().st_size == int(f.get("size", -1)):
+                continue
+            buf = io.BytesIO()
+            downloader = MediaIoBaseDownload(buf, drive.files().get_media(fileId=f["id"]))
+            done = False
+            while not done:
+                _, done = downloader.next_chunk()
+            path.write_bytes(buf.getvalue())
+            fetched += 1
+        logger.info(f"{name}: {len(folders)} Drive folder(s), {len(newest)} CSV(s), downloaded {fetched} → {dest}")
+
+
 def read_chunks(product: str, fire_key: str, year: int, n_tiles: int, input_dir: Path) -> pd.DataFrame | None:
     paths = [input_dir / f"{task_description(product, fire_key, year, c)}.csv" for c in range(n_chunks(n_tiles))]
     missing = [p.name for p in paths if not p.exists()]
     if missing:
-        logger.error(f"  {fire_key} {year}: missing {len(missing)}/{len(paths)} chunk(s): {missing}")
+        logger.info(f"  {product} {fire_key} {year}: waiting for {len(missing)}/{len(paths)} chunk(s)")
         return None
     return pd.concat([pd.read_csv(p) for p in paths], ignore_index=True)
 
@@ -115,7 +170,7 @@ def to_contract(raw: pd.DataFrame, grid_ids: pd.Series, product: str, fire_key: 
 
 
 def ingest(products: list[str], fires: list[str], years: list[int], force: bool) -> None:
-    done, skipped, failed = 0, 0, []
+    done, skipped, waiting, failed = 0, 0, [], []
     for fire_key in fires:
         grid_ids = load_grid(fire_key)["tile_id"]
         for product in products:
@@ -127,7 +182,7 @@ def ingest(products: list[str], fires: list[str], years: list[int], force: bool)
                     continue
                 raw = read_chunks(product, fire_key, year, len(grid_ids), raw_dir(product))
                 if raw is None:
-                    failed.append(f"{product} {fire_key} {year}")
+                    waiting.append(f"{product} {fire_key} {year}")
                     continue
                 try:
                     table = to_contract(raw, grid_ids, product, fire_key, year)
@@ -144,9 +199,9 @@ def ingest(products: list[str], fires: list[str], years: list[int], force: bool)
                 )
                 done += 1
 
-    logger.info(f"Ingested {done}, kept {skipped} existing, failed {len(failed)}.")
+    logger.info(f"Ingested {done}, kept {skipped} existing, waiting for chunks {len(waiting)}, failed {len(failed)}.")
     for f in failed:
-        logger.info(f"  failed: {f}")
+        logger.error(f"  failed: {f}")
 
 
 def main() -> None:
@@ -155,10 +210,13 @@ def main() -> None:
     parser.add_argument("--fire", choices=[*FIRES, "all"], default="all")
     parser.add_argument("--years", type=int, nargs="+", default=YEARS)
     parser.add_argument("--force", action="store_true", help="Overwrite existing a480 parquet files.")
+    parser.add_argument("--download", action="store_true", help="First copy the CSVs from Drive into data/raw/.")
     args = parser.parse_args()
 
     products = list(PRODUCTS) if args.product == "all" else [args.product]
     fires = list(FIRES) if args.fire == "all" else [args.fire]
+    if args.download:
+        download(products)
     ingest(products, fires, args.years, args.force)
 
 
