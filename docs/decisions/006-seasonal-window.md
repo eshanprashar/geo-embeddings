@@ -27,6 +27,16 @@ Measured at Dixie 2020 (`python src/data/export_a480.py --smoke-report --fire di
 - The flagged scenes cluster in **mid-August to late September** (18 Aug – 26 Sep: 16 scenes with 13–100% of clear pixels flagged), plus 13–15 June (3 scenes, 44–100%).
 - Tile NDVI changes little, because the median already rejects most smoky looks: median ΔNDVI +0.0001, 5th–95th percentile −0.006 to +0.009; 2.8% of tiles move by more than 0.02 and 1.3% by more than 0.05.
 
+**The flag is not smoke-specific.** `SR_QA_AEROSOL` level 3 is also set where the aerosol retrieval fails over water and bright, bare ground, in every scene. Measured on the full a480 run (2026-11-15), split by tile group (`--smoke-report`, clean burned = `frac_in_perimeter == 1`, clean control as in 001):
+
+| Fire-year | Group | Observations removed | Median tile ΔNDVI | Tiles with \|ΔNDVI\| > 0.02 | Tiles left with no observation |
+|---|---|---|---|---|---|
+| Dixie 2020 (pre-fire, smoke) | burned / control | 14.2% / 14.4% | +0.0002 / +0.0000 | 1.0% / 7.8% | 0 / 0 |
+| Dixie 2022 (post-fire) | burned / control | 4.0% / 8.1% | +0.0002 / +0.0005 | 0.0% / 4.5% | 0 / 33 |
+| Camp 2019 (post-fire) | burned / control | 1.5% / 4.0% | 0.0000 / 0.0000 | 0.0% / 0.8% | 0 / 0 |
+
+Freshly burned ground is **not** systematically masked. The fully masked tiles are 43 Dixie controls (10 in 2021, 33 in 2022) and 2 Creek controls, all 600–1,950 m outside the perimeter around reservoirs (Lake Almanor at Dixie); their unmasked NDVI was 0.05–0.11, i.e. drawdown lakebed.
+
 **Observation counts.** Landsat 9 data start in 2022, so the Jun–Sep window holds about twice as many scenes from 2022 on (Camp: 22–24 scenes a year in 2017–2021, 43–47 in 2022–2024; Dixie: 52–55 vs 102–110). Post-fire composites at Dixie, Marshall and Hermits Peak therefore rest on about twice the observations of their pre-fire composites.
 
 ## Decision
@@ -59,3 +69,4 @@ The same window and median apply to the Clay composites (#24). Sentinel-2 has no
 - #24 (Clay imagery) uses the same window and median and must define a Sentinel-2 smoke mask.
 - Analyses that compare pre- and post-fire NDVI should report `ndvi_n_obs`, especially across 2021 → 2022, where Landsat 9 roughly doubles the count.
 - Marshall's severity labels (March scenes) and our composites (Jun–Sep) describe different seasons; state this on the poster.
+- The aerosol flag also removes water and bright lakebed: 45 control tiles near reservoirs (Dixie, Creek) have `n_pixels == 0` in some years and fall out under the coverage filter. Burned tiles are unaffected (table above).
