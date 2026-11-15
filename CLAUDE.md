@@ -43,7 +43,8 @@ Durable state lives in GitHub and in repo files, never only in a chat.
 
 - **Plans** live in `docs/plans/`. The orchestrator session writes a plan and breaks it into GitHub issues and sub-issues. **Only the orchestrator edits `docs/plans/`.** Issue sessions never touch the plan: they report scope changes on their issue and decisions in decision records, and the orchestrator syncs the plan from those.
 - **One issue = one session = one worktree.** Each issue uses the template in `.github/ISSUE_TEMPLATE/task.md` (Context, Goal, Out of scope, Read first, Tasks, Definition of done, Decisions made, Scope changes). Start a session by reading the issue with its comments (`gh issue view N --comments`), including any `Handoff from #N` section, then everything under "Read first".
-- **Worktrees:** branch from `main` as `<type>/<issue>-<slug>` (e.g. `feat/18-canonical-grid`) in a sibling directory:
+- **Start an issue:** `start-issue N` (`scripts/start-issue`, symlinked onto PATH) creates or reuses the worktree `../geo-embeddings-N` on `<type>/<N>-<slug>`, opens it in a new VS Code window, and starts Claude there with a prompt to read the issue and its Read-first list (a git-excluded `.vscode/tasks.json` folder-open task; reopening the folder runs `claude --continue`). `--no-open` creates the worktree only.
+- **Worktrees by hand:** branch from `main` as `<type>/<issue>-<slug>` (e.g. `feat/18-canonical-grid`) in a sibling directory:
   ```shell
   git fetch && git worktree add ../geo-embeddings-18 -b feat/18-canonical-grid origin/main
   cd ../geo-embeddings-18 && poetry install
@@ -73,6 +74,7 @@ geo-embeddings/
 ├── LICENSE                          # MIT License
 ├── pyproject.toml / poetry.lock     # Poetry dependencies
 ├── .github/ISSUE_TEMPLATE/task.md   # Issue template (one issue = one session)
+├── scripts/start-issue              # Worktree + VS Code window + primed Claude for one issue
 ├── assets/                          # Committed figures (README)
 │
 ├── docs/
