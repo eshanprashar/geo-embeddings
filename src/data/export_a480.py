@@ -1,0 +1,544 @@
+"""
+export_a480.py — AlphaEarth embeddings and Landsat NDVI on the canonical a480 grid (#20).
+
+Decision 001 (docs/decisions/001-canonical-grid.md) fixes the grid and the
+output contract. This script launches the Earth Engine exports;
+ingest_a480.py turns the Drive CSVs into
+data/processed/{product}/{fire}_{year}_a480.parquet.
+
+For each (product, fire, year):
+  1. Tiles come from grid.load_grid(fire) (EPSG:5070). Each tile becomes an
+     ee.Geometry.Rectangle in EPSG:5070 with geodesic=False, so its edges stay
+     straight lines in Albers. The Python list of features is sliced into
+     chunks of GEE_CHUNK_SIZE before any FeatureCollection is built (see
+     docs/gotchas.md, "GEE 10 MB request payload limit").
+  2. The image is reduced with an unweighted mean, population std (decision 005,
+     #38) and count: only pixels whose centres fall in the tile are used, each
+     with weight 1. The count is n_pixels.
+  3. The reduction runs in the source pixels' own projection, passed
+     explicitly as crs + crsTransform. A mosaic or median of an
+     ImageCollection otherwise defaults to EPSG:4326 at 1 degree.
+       alphaearth  GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL, 64 bands, 10 m UTM
+       ndvi        Landsat 8/9 C2 L2, Jun 1 – Sep 30 (decision 006), 30 m UTM.
+                   Pixels masked by the QA_PIXEL cloud/shadow/snow bits
+                   (export_ndvi.compute_landsat_ndvi) and by high aerosol
+                   (SR_QA_AEROSOL bits 6–7 == 3: smoke). Bands: NDVI (median of
+                   the clear observations) and n_obs (number of clear
+                   observations per pixel, 0 if none).
+  4. Each chunk is exported to Drive as CSV, without geometry:
+       Drive folder {product}_a480/, file {fire}_{product}_{year}_a480_chunk{NNN}.csv
+     Launched task IDs are appended to data/raw/gee_tasks/a480_tasks.jsonl.
+
+Usage (from the project root):
+    python src/data/export_a480.py --verify --product alphaearth --fire camp_fire --years 2019
+    python src/data/export_a480.py --dry-run          # projections + chunk plan, nothing launched
+    python src/data/export_a480.py                    # launch all products, fires, years
+    python src/data/export_a480.py --status           # state of the a480 tasks
+    python src/data/export_a480.py --smoke-report --fire dixie_fire --years 2020
+"""
+
+import argparse
+import json
+import logging
+import math
+import os
+import sys
+from collections import Counter
+from datetime import datetime, timezone
+
+import ee
+import geopandas as gpd
+import numpy as np
+from pyproj import Transformer
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from constants import (
+    COLLECTION_ID,
+    DATA_ROOT,
+    EMBEDDING_BANDS,
+    FIRES,
+    GEE_CHUNK_SIZE,
+    GEE_PROJECT,
+    GRID_CRS,
+    GRID_ORIGIN_M,
+    GRID_TILE_SIZE_M,
+    LANDSAT_8,
+    LANDSAT_9,
+)
+from grid import load_grid
+from export_ndvi import SEASON_END_MONTH, SEASON_START_MONTH, compute_landsat_ndvi  # same QA mask as the 500 m run
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+logger = logging.getLogger(__name__)
+
+# Issue #20 scope: 2017–2024 for every fire (FIRES' all_years runs to 2025 for four fires).
+YEARS = list(range(2017, 2025))
+
+# expected_pixels: native pixels in a full 480 m tile (decision 001).
+PRODUCTS = {
+    "alphaearth": {"scale": 10, "bands": EMBEDDING_BANDS, "proj_band": EMBEDDING_BANDS[0], "expected_pixels": 2304},
+    "ndvi": {"scale": 30, "bands": ["NDVI"], "proj_band": "SR_B4", "expected_pixels": 256},
+}
+# Extra bands reduced with the product but not part of its value/std/count:
+# their tile mean is written to the named column.
+EXTRA_BANDS = {"ndvi": {"n_obs": "ndvi_n_obs"}}
+
+# SR_QA_AEROSOL bits 6–7 are the aerosol level: 0 climatology, 1 low, 2 medium,
+# 3 high (Landsat 8/9 C2 L2; checked in the Earth Engine catalog 2026-11-15).
+AEROSOL_LEVEL_SHIFT = 6
+AEROSOL_HIGH = 3
+
+# reduceRegions splits each chunk into smaller pieces when tileScale > 1, which
+# avoids "Computed value is too large" for 64 bands x ~2,300 pixels x 5,000 tiles.
+TILE_SCALE = 2
+
+TASK_LOG = DATA_ROOT / "raw" / "gee_tasks" / "a480_tasks.jsonl"
+
+
+# ---------------------------------------------------------------------------
+# Names
+# ---------------------------------------------------------------------------
+def drive_folder(product: str) -> str:
+    return f"{product}_a480"
+
+
+def task_description(product: str, fire_key: str, year: int, chunk: int) -> str:
+    return f"{fire_key}_{product}_{year}_a480_chunk{chunk:03d}"
+
+
+def n_chunks(n_tiles: int) -> int:
+    return math.ceil(n_tiles / GEE_CHUNK_SIZE)
+
+
+# ---------------------------------------------------------------------------
+# Geometry
+# ---------------------------------------------------------------------------
+def tile_rectangle(x0: float, y0: float, x1: float, y1: float) -> ee.Geometry:
+    """A grid tile (or any box) in EPSG:5070 with planar edges."""
+    return ee.Geometry.Rectangle([float(x0), float(y0), float(x1), float(y1)], proj=GRID_CRS, geodesic=False)
+
+
+def tile_features(grid: gpd.GeoDataFrame) -> list[ee.Feature]:
+    """One ee.Feature per grid tile, as a Python list (slice it before wrapping)."""
+    bounds = grid.geometry.bounds.to_numpy()
+    return [ee.Feature(tile_rectangle(*b), {"tile_id": t}) for t, b in zip(grid["tile_id"], bounds)]
+
+
+def grid_region(grid: gpd.GeoDataFrame) -> ee.Geometry:
+    """The grid's own envelope in EPSG:5070 (not {fire}_bbox.geojson), for filterBounds."""
+    return tile_rectangle(*grid.total_bounds)
+
+
+# ---------------------------------------------------------------------------
+# Images
+# ---------------------------------------------------------------------------
+def source_image(product: str, year: int, region: ee.Geometry) -> tuple[ee.Image, ee.ImageCollection]:
+    """(image to reduce, source collection whose pixels define the native projection)."""
+    if product == "alphaearth":
+        col = (
+            ee.ImageCollection(COLLECTION_ID)
+            .filterDate(f"{year}-01-01", f"{year + 1}-01-01")
+            .filterBounds(region)
+        )
+        return col.mosaic().select(EMBEDDING_BANDS), col
+    if product == "ndvi":
+        col = landsat_collection(year, region)
+        clear = col.map(clear_ndvi)
+        return ndvi_bands(clear), col
+    raise ValueError(f"Unknown product '{product}'")
+
+
+def landsat_collection(year: int, region: ee.Geometry) -> ee.ImageCollection:
+    """Landsat 8/9 C2 L2 scenes over the region in the Jun 1 – Sep 30 window."""
+    start = ee.Date.fromYMD(year, SEASON_START_MONTH, 1)
+    end = ee.Date.fromYMD(year, SEASON_END_MONTH, 1).advance(1, "month")  # end is exclusive
+    return (
+        ee.ImageCollection(LANDSAT_8)
+        .merge(ee.ImageCollection(LANDSAT_9))
+        .filterDate(start, end)
+        .filterBounds(region)
+    )
+
+
+def not_high_aerosol(image: ee.Image) -> ee.Image:
+    level = image.select("SR_QA_AEROSOL").rightShift(AEROSOL_LEVEL_SHIFT).bitwiseAnd(3)
+    return level.neq(AEROSOL_HIGH)
+
+
+def clear_ndvi(image: ee.Image, smoke_mask: bool = True) -> ee.Image:
+    """NDVI with the 500 m run's QA_PIXEL mask, plus the high-aerosol (smoke) mask."""
+    ndvi = ee.Image(compute_landsat_ndvi(image))  # copyProperties returns an Element
+    return ndvi.updateMask(not_high_aerosol(image)) if smoke_mask else ndvi
+
+
+def ndvi_bands(clear: ee.ImageCollection) -> ee.Image:
+    """NDVI median of the clear observations + n_obs (clear observations per pixel, 0 if none)."""
+    return clear.median().addBands(clear.count().unmask(0).rename("n_obs"))
+
+
+def native_projection(col: ee.ImageCollection, product: str) -> dict:
+    """
+    The source pixel lattice: {'crs', 'crsTransform', 'counts', 'n_images'}.
+
+    Every source image is asked for its projection. The lattice used is the most
+    common (CRS, offset mod scale) among them. Images on another lattice (e.g. a
+    Landsat scene projected into the neighbouring UTM zone) are resampled
+    (nearest neighbour) into it; the counts are logged and recorded with the task.
+    """
+    spec = PRODUCTS[product]
+    scale, band = spec["scale"], spec["proj_band"]
+    projs = col.toList(5000).map(lambda im: ee.Image(im).select(band).projection()).getInfo()
+    if not projs:
+        raise RuntimeError("No source images over the grid")
+
+    counts: Counter = Counter()
+    for p in projs:
+        t = p["transform"]
+        # AlphaEarth tiles are stored south-up (y scale +10); the lattice is the same either way.
+        if not (math.isclose(t[0], scale) and math.isclose(abs(t[4]), scale) and t[1] == 0 and t[3] == 0):
+            raise RuntimeError(f"Unexpected source pixel geometry {p}")
+        counts[(p["crs"], round(t[2] % scale, 6), round(t[5] % scale, 6))] += 1
+
+    (crs, xoff, yoff), _ = counts.most_common(1)[0]
+    if len(counts) > 1:
+        logger.warning(f"    source images on {len(counts)} lattices, using {crs}: {dict(counts)}")
+    return {
+        "crs": crs,
+        "crsTransform": [scale, 0, xoff, 0, -scale, yoff],
+        "counts": {f"{c} +({x},{y})": n for (c, x, y), n in counts.items()},
+        "n_images": len(projs),
+    }
+
+
+STATS = ("mean", "stdDev", "count")  # Earth Engine output names
+
+
+def tile_reducer() -> ee.Reducer:
+    """
+    Unweighted mean, std (decision 005) and count over the pixels whose centres
+    fall in the tile, weight 1 each. Earth Engine's stdDev is the population std
+    (checked against numpy ddof=0 by --verify).
+    """
+    return (
+        ee.Reducer.mean()
+        .combine(ee.Reducer.stdDev(), sharedInputs=True)
+        .combine(ee.Reducer.count(), sharedInputs=True)
+        .unweighted()
+    )
+
+
+def reduce_tiles(image: ee.Image, features: list[ee.Feature], proj: dict) -> ee.FeatureCollection:
+    reduced = image.reduceRegions(
+        collection=ee.FeatureCollection(features),
+        reducer=tile_reducer(),
+        crs=proj["crs"],
+        crsTransform=proj["crsTransform"],
+        tileScale=TILE_SCALE,
+    )
+    # Drop geometry so the CSV holds only tile_id + reducer outputs.
+    return reduced.map(lambda f: ee.Feature(None, f.toDictionary()))
+
+
+def output_names(names, bands: list[str]) -> dict[str, list[str]]:
+    """Reducer output names per statistic: '{band}_{stat}', or bare '{stat}' for one band."""
+    if len(bands) == 1 and "mean" in names:
+        return {s: [s] for s in STATS}
+    return {s: [f"{b}_{s}" for b in bands] for s in STATS}
+
+
+def split_outputs(props: dict, bands: list[str]) -> dict[str, np.ndarray]:
+    """stat → per-band values from one reduceRegion result (missing stats are NaN)."""
+    return {
+        s: np.array([props.get(k) for k in keys], dtype=float)
+        for s, keys in output_names(props, bands).items()
+    }
+
+
+# ---------------------------------------------------------------------------
+# Launch
+# ---------------------------------------------------------------------------
+def active_tasks() -> dict[str, dict]:
+    """description → task for a480 tasks that are queued, running or completed."""
+    keep = {"READY", "RUNNING", "COMPLETED"}
+    tasks = {}
+    for t in ee.data.getTaskList():  # newest first
+        d = t.get("description", "")
+        if "_a480_chunk" in d and t.get("state") in keep and d not in tasks:
+            tasks[d] = t
+    return tasks
+
+
+def launch(products: list[str], fires: list[str], years: list[int], dry_run: bool, force: bool) -> None:
+    existing = {} if (force or dry_run) else active_tasks()
+    TASK_LOG.parent.mkdir(parents=True, exist_ok=True)
+    launched, skipped = [], 0
+
+    for fire_key in fires:
+        grid = load_grid(fire_key)
+        features = tile_features(grid)
+        region = grid_region(grid)
+        k = n_chunks(len(features))
+        logger.info(f"[{fire_key}] {len(features):,} tiles → {k} chunk(s) per year")
+
+        for product in products:
+            for year in years:
+                image, col = source_image(product, year, region)
+                proj = native_projection(col, product)
+                logger.info(
+                    f"  {product} {year}: {proj['n_images']} source image(s), "
+                    f"{proj['crs']} {proj['crsTransform']}"
+                )
+                for c in range(k):
+                    desc = task_description(product, fire_key, year, c)
+                    if desc in existing:
+                        logger.info(f"    skip {desc}: already {existing[desc]['state']} ({existing[desc]['id']})")
+                        skipped += 1
+                        continue
+                    if dry_run:
+                        continue
+                    chunk = features[c * GEE_CHUNK_SIZE:(c + 1) * GEE_CHUNK_SIZE]
+                    task = ee.batch.Export.table.toDrive(
+                        collection=reduce_tiles(image, chunk, proj),
+                        description=desc,
+                        folder=drive_folder(product),
+                        fileNamePrefix=desc,
+                        fileFormat="CSV",
+                    )
+                    task.start()
+                    record = {
+                        "launched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                        "task_id": task.id,
+                        "description": desc,
+                        "product": product,
+                        "fire_key": fire_key,
+                        "year": year,
+                        "chunk": c,
+                        "n_chunks": k,
+                        "n_tiles": len(chunk),
+                        "crs": proj["crs"],
+                        "crsTransform": proj["crsTransform"],
+                        "source_lattices": proj["counts"],
+                    }
+                    with open(TASK_LOG, "a") as f:
+                        f.write(json.dumps(record) + "\n")
+                    launched.append(record)
+                    logger.info(f"    started {desc}: {task.id}")
+
+    if dry_run:
+        logger.info("Dry run: nothing launched.")
+    logger.info(f"Launched {len(launched)} task(s), skipped {skipped} already active. Log: {TASK_LOG}")
+
+
+def status() -> None:
+    """Counts of a480 tasks by state (latest attempt per description), plus failures."""
+    latest = {}
+    for t in ee.data.getTaskList():  # newest first
+        d = t.get("description", "")
+        if "_a480_chunk" in d and d not in latest:
+            latest[d] = t
+    by_state = Counter(t["state"] for t in latest.values())
+    print(f"{len(latest)} a480 task(s): {dict(by_state)}")
+    for d, t in sorted(latest.items()):
+        if t["state"] in ("FAILED", "CANCELLED"):
+            print(f"  {t['state']:<9} {d} ({t['id']}): {t.get('error_message', '')}")
+
+
+# ---------------------------------------------------------------------------
+# Verify: one tile, Earth Engine reducer vs a local centre-in mean
+# ---------------------------------------------------------------------------
+def verify_tile(product: str, fire_key: str, year: int, tile_id: str | None = None) -> bool:
+    """
+    Reduce one tile on Earth Engine exactly as the export does, then download
+    the native pixels around it and compute the centre-in mean locally. Also
+    reports the default (weighted) reducer, to show what unweighted changes.
+    """
+    spec = PRODUCTS[product]
+    scale, bands = spec["scale"], spec["bands"]
+    grid = load_grid(fire_key)
+    if tile_id is None:
+        inside = grid[grid["frac_in_perimeter"] >= 1 - 1e-9]
+        tile_id = inside["tile_id"].iloc[len(inside) // 2]
+    row = grid.set_index("tile_id").loc[tile_id]
+    x0, y0, x1, y1 = row.geometry.bounds
+    logger.info(f"Verify {product} {fire_key} {year} tile {tile_id}")
+
+    image, col = source_image(product, year, grid_region(grid))
+    proj = native_projection(col, product)
+    geom = tile_rectangle(x0, y0, x1, y1)
+
+    def server(reducer: ee.Reducer) -> dict[str, np.ndarray]:
+        props = image.reduceRegion(
+            reducer=reducer, geometry=geom, crs=proj["crs"], crsTransform=proj["crsTransform"], maxPixels=1e8
+        ).getInfo()
+        return split_outputs(props, bands)
+
+    ee_out = server(tile_reducer())
+    w_out = server(ee.Reducer.mean().combine(ee.Reducer.count(), sharedInputs=True))
+    ee_mean, ee_std, ee_count = ee_out["mean"], ee_out["stdDev"], ee_out["count"]
+    w_mean, w_count = w_out["mean"], w_out["count"]
+
+    # Native pixels over the tile (+2 pixels margin), snapped to the source lattice.
+    _, _, xoff, _, _, yoff = proj["crsTransform"]
+    to_native = Transformer.from_crs(GRID_CRS, proj["crs"], always_xy=True)
+    cx, cy = to_native.transform([x0, x1, x1, x0], [y0, y0, y1, y1])
+    nx0 = math.floor((min(cx) - xoff) / scale - 2) * scale + xoff
+    nx1 = math.ceil((max(cx) - xoff) / scale + 2) * scale + xoff
+    ny0 = math.floor((min(cy) - yoff) / scale - 2) * scale + yoff
+    ny1 = math.ceil((max(cy) - yoff) / scale + 2) * scale + yoff
+    w, h = round((nx1 - nx0) / scale), round((ny1 - ny0) / scale)
+
+    stack = image.select(bands).addBands(image.select(bands[0]).mask().rename("valid_mask"))
+    arr = ee.data.computePixels({
+        "expression": stack,
+        "fileFormat": "NUMPY_NDARRAY",
+        "grid": {
+            "dimensions": {"width": w, "height": h},
+            "affineTransform": {
+                "scaleX": scale, "shearX": 0, "translateX": nx0,
+                "shearY": 0, "scaleY": -scale, "translateY": ny1,
+            },
+            "crsCode": proj["crs"],
+        },
+    })
+
+    cols, rows = np.meshgrid(np.arange(w), np.arange(h))
+    px = nx0 + (cols + 0.5) * scale
+    py = ny1 - (rows + 0.5) * scale
+    gx, gy = Transformer.from_crs(proj["crs"], GRID_CRS, always_xy=True).transform(px, py)
+    ix = np.floor((gx - GRID_ORIGIN_M) / GRID_TILE_SIZE_M)
+    iy = np.floor((gy - GRID_ORIGIN_M) / GRID_TILE_SIZE_M)
+    sel = (ix == row["ix"]) & (iy == row["iy"]) & (arr["valid_mask"] > 0)
+    local_count = int(sel.sum())
+    local_mean = np.array([arr[b][sel].astype(float).mean() if local_count else np.nan for b in bands])
+    local_std0 = np.array([arr[b][sel].astype(float).std(ddof=0) if local_count else np.nan for b in bands])
+    local_std1 = np.array([arr[b][sel].astype(float).std(ddof=1) if local_count > 1 else np.nan for b in bands])
+
+    diff = np.nanmax(np.abs(local_mean - ee_mean))
+    std_diff0 = np.nanmax(np.abs(local_std0 - ee_std))
+    std_diff1 = np.nanmax(np.abs(local_std1 - ee_std))
+    w_diff = np.nanmax(np.abs(local_mean - w_mean))
+    # Earth Engine may disagree on pixels whose centres sit millimetres from a tile
+    # edge (seen: one AlphaEarth pixel 2.7 mm inside, Camp 2019). Allow such ties.
+    ties = abs(local_count - ee_count[0])
+    ok = bool(ties <= 0.002 * local_count and np.all(ee_count == ee_count[0]) and diff < 1e-3
+              and std_diff0 < 1e-3)
+    print(f"\n  tile {tile_id} ({product} {fire_key} {year}), lattice {proj['crs']} {proj['crsTransform']}")
+    print(f"  n_pixels: local {local_count} | unweighted EE {int(ee_count[0])} | weighted EE {int(w_count[0])}")
+    print(f"  max |mean diff| vs local: unweighted EE {diff:.2e} | weighted EE {w_diff:.2e}")
+    print(f"  max |std diff| vs local: population (ddof=0) {std_diff0:.2e} | sample (ddof=1) {std_diff1:.2e}"
+          f" | median std {np.nanmedian(ee_std):.4f}")
+    print(f"  per-band counts equal: {bool(np.all(ee_count == ee_count[0]))}")
+    print(f"  {'PASS' if ok else 'FAIL'}\n")
+    return ok
+
+
+# ---------------------------------------------------------------------------
+# Smoke mask report (issue #20): effect of the high-aerosol mask on one fire-year
+# ---------------------------------------------------------------------------
+def smoke_report(fire_key: str, year: int, out_dir: str = "results/a480_checks") -> None:
+    """
+    Share of clear observations the high-aerosol mask removes, per scene and in
+    total, and tile NDVI with vs without it. Interactive (getInfo), chunked.
+    Writes {out_dir}/smoke_{fire}_{year}_tiles.csv and _scenes.csv.
+    """
+    import pandas as pd
+
+    grid = load_grid(fire_key)
+    region = grid_region(grid)
+    col = landsat_collection(year, region)
+    proj = native_projection(col, "ndvi")
+
+    # Per scene: share of cloud-clear pixels over the grid envelope flagged high aerosol (300 m sample).
+    def scene_stats(im):
+        clear = ee.Image(compute_landsat_ndvi(im)).mask().gt(0)
+        high = not_high_aerosol(im).Not().And(clear)
+        stats = ee.Image.cat(clear.rename("clear"), high.rename("high")).reduceRegion(
+            ee.Reducer.sum(), region, scale=300, crs=proj["crs"], maxPixels=1e9
+        )
+        return ee.Feature(None, stats).set({"date": im.date().format("YYYY-MM-dd"), "id": im.get("system:index")})
+
+    scenes = pd.DataFrame([f["properties"] for f in col.map(scene_stats).getInfo()["features"]])
+    scenes["high_share_of_clear"] = scenes["high"] / scenes["clear"].where(scenes["clear"] > 0)
+    scenes = scenes.sort_values("date")
+
+    without = col.map(lambda im: clear_ndvi(im, smoke_mask=False))
+    with_mask = col.map(clear_ndvi)
+    image = ndvi_bands(without).rename(["ndvi_nomask", "n_obs_nomask"]).addBands(
+        ndvi_bands(with_mask).rename(["ndvi", "n_obs"])
+    )
+    feats = tile_features(grid)
+    rows = []
+    for c in range(n_chunks(len(feats))):
+        fc = image.reduceRegions(
+            collection=ee.FeatureCollection(feats[c * GEE_CHUNK_SIZE:(c + 1) * GEE_CHUNK_SIZE]),
+            reducer=ee.Reducer.mean().unweighted(),
+            crs=proj["crs"], crsTransform=proj["crsTransform"], tileScale=TILE_SCALE,
+        ).map(lambda f: ee.Feature(None, f.toDictionary()))
+        rows += [f["properties"] for f in fc.getInfo()["features"]]
+        logger.info(f"  chunk {c}: {len(rows):,} tiles")
+    tiles = pd.DataFrame(rows)
+    for col_name in ("ndvi", "ndvi_nomask"):
+        if col_name not in tiles:
+            tiles[col_name] = np.nan
+    tiles["d_ndvi"] = tiles["ndvi"] - tiles["ndvi_nomask"]
+
+    os.makedirs(out_dir, exist_ok=True)
+    scenes.to_csv(f"{out_dir}/smoke_{fire_key}_{year}_scenes.csv", index=False)
+    tiles.to_csv(f"{out_dir}/smoke_{fire_key}_{year}_tiles.csv", index=False)
+
+    removed = 1 - tiles["n_obs"].sum() / tiles["n_obs_nomask"].sum()
+    d = tiles["d_ndvi"].dropna()
+    lost = int((tiles["ndvi"].isna() & tiles["ndvi_nomask"].notna()).sum())
+    print(f"\nSmoke mask, {fire_key} {year} ({len(scenes)} scenes, {len(tiles):,} tiles)")
+    print(f"  clear observations removed: {removed:.1%} "
+          f"(mean per pixel {tiles['n_obs_nomask'].mean():.2f} → {tiles['n_obs'].mean():.2f})")
+    print(f"  tiles that lose every observation: {lost}")
+    print(f"  tile ΔNDVI (with − without mask): mean {d.mean():+.4f}, median {d.median():+.4f}, "
+          f"p5 {d.quantile(0.05):+.4f}, p95 {d.quantile(0.95):+.4f}")
+    print(f"  tiles with |ΔNDVI| > 0.02: {(d.abs() > 0.02).mean():.1%}; > 0.05: {(d.abs() > 0.05).mean():.1%}")
+    print("  scenes with high aerosol (share of cloud-clear pixels over the grid envelope, 300 m sample):")
+    for _, r in scenes[scenes["high_share_of_clear"] > 0.01].iterrows():
+        print(f"    {r['date']}  {r['id']:<28} {r['high_share_of_clear']:.1%}")
+
+
+# ---------------------------------------------------------------------------
+# Entry point
+# ---------------------------------------------------------------------------
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Export AlphaEarth + NDVI on the a480 grid (decision 001).")
+    parser.add_argument("--product", choices=[*PRODUCTS, "all"], default="all")
+    parser.add_argument("--fire", choices=[*FIRES, "all"], default="all")
+    parser.add_argument("--years", type=int, nargs="+", default=YEARS)
+    parser.add_argument("--dry-run", action="store_true", help="Resolve projections and chunks; launch nothing.")
+    parser.add_argument("--force", action="store_true", help="Launch even if a task with the same name is active.")
+    parser.add_argument("--status", action="store_true", help="Show a480 task states and exit.")
+    parser.add_argument("--verify", action="store_true", help="Check one tile against a local calculation.")
+    parser.add_argument("--tile", default=None, help="Tile for --verify (default: a fully burned tile).")
+    parser.add_argument("--smoke-report", action="store_true", help="NDVI with vs without the aerosol mask.")
+    args = parser.parse_args()
+
+    ee.Initialize(project=GEE_PROJECT)
+
+    if args.status:
+        status()
+        return
+
+    products = list(PRODUCTS) if args.product == "all" else [args.product]
+    fires = list(FIRES) if args.fire == "all" else [args.fire]
+
+    if args.smoke_report:
+        for f in fires:
+            for y in args.years:
+                smoke_report(f, y)
+        return
+
+    if args.verify:
+        results = [verify_tile(p, f, args.years[0], args.tile) for f in fires for p in products]
+        sys.exit(0 if all(results) else 1)
+
+    launch(products, fires, args.years, dry_run=args.dry_run, force=args.force)
+
+
+if __name__ == "__main__":
+    main()
