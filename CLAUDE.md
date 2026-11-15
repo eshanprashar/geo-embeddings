@@ -6,20 +6,22 @@ Guidelines for AI assistants working on the **geo-embeddings** repository.
 
 ## Project Overview
 
-**geo-embeddings** is a Python research project studying whether foundation model embeddings (AlphaEarth, TESSERA) can serve as universal features for wildfire analysis. Licensed under MIT (Copyright 2026 Eshan Prashar).
+**geo-embeddings** is a Python research project benchmarking foundation-model embeddings of the land surface (AlphaEarth, TESSERA, Clay) as features for wildfire analysis, validated against MTBS. Licensed under MIT (Copyright 2026 Eshan Prashar).
+
+**Current focus:** the December 2026 conference (poster due 3 Dec, 5-minute Geoburst talk 10 Dec). The active workplan is `docs/plans/2026-12-conference.md`: read it before starting any issue. Work outside that plan's scope needs an explicit scope change (see Workflow).
 
 **Working title:** *Foundation Model Embeddings as Universal Features for Wildfire Burn Severity: Detection, Prediction, and Recovery*
 
 ### Research Design — Three Experiments
 
-**Experiment 1 — Severity Detection (post-fire)**
-Compare AlphaEarth vs. TESSERA for mapping burn severity using pre/post cosine distance. Validate against MTBS burn severity labels. Establishes the baseline and contribution is the cross-model comparison at matched spatial resolution (250m tiles).
+**Experiment 1 — Severity Detection (post-fire)** · *conference scope*
+Compare AlphaEarth, TESSERA and Clay for mapping burn extent and severity from pre/post embedding change (cosine distance; difference vector → PCA → linear model). Validate against MTBS extent and severity on one shared tile grid. Test whether embedding change adds information beyond ΔNDVI.
 
-**Experiment 2 — Severity Prediction (pre-fire)**
-Use pre-fire year embeddings as input features; MTBS burn severity as target. Train a simple model (linear probe or random forest) on Camp Fire. Test on Dixie Fire (temporal transfer) and one fire in a different ecosystem (spatial transfer). Benchmark against hand-engineered features from Klimas et al. 2025. Key claim: *foundation model embeddings are a drop-in replacement for bespoke feature engineering in severity prediction, enabling global-scale pre-fire risk assessment.*
+**Experiment 2 — Severity Prediction (pre-fire)** · *after the conference*
+Use pre-fire year embeddings as input features; MTBS burn severity as target. Train a simple model (linear probe or random forest) on Camp Fire. Test on Dixie Fire (temporal transfer) and one fire in a different ecosystem (spatial transfer). Benchmark against hand-engineered features from Klimas et al. 2025.
 
-**Experiment 3 — Recovery Trajectories**
-Track cosine similarity to pre-fire baseline annually from fire year through 2024. Characterize the recovery curve shape (linear, logarithmic, plateau, permanent transformation). Compare embedding-derived recovery rate against NDVI recovery for the same areas. Key claim: *embeddings capture recovery information NDVI alone misses (structure, phenology, moisture, not just greenness).*
+**Experiment 3 — Recovery Trajectories** · *Camp teaser only for the conference*
+Track cosine distance to the pre-fire baseline annually from the fire year through 2024. Characterise recovery curve shape and compare against NDVI recovery for the same areas.
 
 ### Fires of Interest
 
@@ -35,59 +37,81 @@ All years span 2017–2024 (full AlphaEarth embedding availability).
 
 ---
 
+## Workflow
+
+Durable state lives in GitHub and in repo files, never only in a chat.
+
+- **Plans** live in `docs/plans/`. The orchestrator session writes a plan and breaks it into GitHub issues and sub-issues.
+- **One issue = one session = one worktree.** Each issue uses the template in `.github/ISSUE_TEMPLATE/task.md` (Context, Goal, Out of scope, Read first, Tasks, Definition of done, Decisions made, Scope changes). Start a session by reading the issue, then everything under "Read first".
+- **Worktrees:** branch from `main` as `<type>/<issue>-<slug>` (e.g. `feat/18-canonical-grid`) in a sibling directory:
+  ```shell
+  git fetch && git worktree add ../geo-embeddings-18 -b feat/18-canonical-grid origin/main
+  cd ../geo-embeddings-18 && poetry install
+  ```
+  All worktrees share the same `data/` (see `docs/gotchas.md`). Remove a worktree after its PR merges: `git worktree remove ../geo-embeddings-18`.
+- **Scope changes:** if the work turns out bigger, smaller or different than the issue says, stop and agree the change with the user. Then (1) comment on the issue with what changed and why, (2) update the issue's "Scope changes" section, (3) open sub-issues for split-off work. The orchestrator picks scope changes up from the issue, so the issue must be accurate.
+- **Decisions** that shape results or are costly to reverse get a record in `docs/decisions/NNN-title.md` (format in `docs/decisions/README.md`), plus a line in the issue's "Decisions made".
+- **Gotchas:** when something non-obvious costs time, add it to `docs/gotchas.md` in the same PR.
+- **Finish:** every Definition-of-done box checked, PR opened against `main` with `Closes #N`. The user merges.
+
+### Git
+
+- Conventional commits: `feat:`, `fix:`, `refactor:`, `docs:`, `chore:`; reference the issue (`(#N)`).
+- Never push directly to `main`; all changes go through a PR.
+- Do not commit `.env` files, credentials, or API keys.
+
+---
+
 ## Repository Structure
 
 ```
 geo-embeddings/
 ├── CLAUDE.md                        # This file
-├── clauding.md                      # Log of Claude-assisted issue work
+├── README.md                        # Project overview, data flow, tile grid figure
 ├── LICENSE                          # MIT License
-├── README.md                        # Project documentation
-├── pyproject.toml                   # Poetry dependencies and project metadata
-├── poetry.lock                      # Locked dependency versions
-├── .gitignore                       # Python-focused gitignore
-│
-├── src/                             # Source scripts (run directly, not a package)
-│   ├── constants.py                 # All shared constants and FIRES dict
-│   ├── utils.py                     # Shared helpers (get_utm_epsg, pre/post years)
-│   ├── run_rq1.py                   # Orchestrator: runs Steps 1–4 for RQ1
-│   │
-│   ├── data/                        # Stage 0: Data acquisition & preparation
-│   │   ├── create_fire_geos.py      # MTBS → GeoJSON perimeters and bboxes
-│   │   ├── extract_ae_embeddings.py # AlphaEarth tile extraction via GEE → Drive
-│   │   ├── ingest_alphaearth.py     # GEE Drive exports → standardized parquet
-│   │   ├── download_tessera_tiles.py# Pre-download TESSERA tiles (local machine only)
-│   │   └── extract_tessera_embeddings.py # geotessera → local parquet (TESSERA)
-│   │
-│   └── analysis/                    # Stage 1+: Analysis pipeline
-│       ├── cosine_distance.py       # Step 1: Pre/post cosine distance per tile
-│       ├── zonal_severity.py        # Step 2: MTBS severity per tile (zonal stats)
-│       ├── correlate.py             # Step 3: Cosine distance vs severity correlation
-│       └── visualize.py             # Step 4: Maps, scatter plots, tables
+├── pyproject.toml / poetry.lock     # Poetry dependencies
+├── .github/ISSUE_TEMPLATE/task.md   # Issue template (one issue = one session)
+├── assets/                          # Committed figures (README)
 │
 ├── docs/
+│   ├── plans/                       # Workplans (active: 2026-12-conference.md)
+│   ├── decisions/                   # Decision records NNN-title.md
+│   ├── gotchas.md                   # Known pitfalls and fixes
 │   ├── glossary.md                  # Project jargon: fire science, data, engineering, modeling, business
-│   └── papers/                      # Reference papers
+│   └── papers/                      # Reference papers (gitignored)
 │
-├── notebooks/
-│   ├── 01_ingestion_AOIs.ipynb      # Exploratory AOI ingestion
-│   └── 01_ingestion_tessera.ipynb   # TESSERA mosaic exploration (Camp Fire)
+├── src/                             # Scripts (run directly, not a package)
+│   ├── constants.py                 # FIRES dict, paths, grid and model constants
+│   ├── utils.py                     # get_utm_epsg(), pre_years(), post_years()
+│   ├── run_rq1.py                   # Orchestrator: RQ1 Steps 1–4
+│   │
+│   ├── data/                        # Acquisition and ingest
+│   │   ├── create_fire_geos.py      # MTBS → perimeter and bbox GeoJSONs
+│   │   ├── extract_ae_embeddings.py # AlphaEarth tiles via GEE → Drive
+│   │   ├── ingest_alphaearth.py     # Drive exports → parquet
+│   │   ├── download_tessera_tiles.py# TESSERA tile download (local machine)
+│   │   ├── extract_tessera_embeddings.py # TESSERA tiles → parquet (VM)
+│   │   ├── export_ndvi.py           # Landsat 8/9 Jun–Sep median NDVI via GEE → Drive
+│   │   └── ingest_ndvi.py           # NDVI CSVs → parquet
+│   │
+│   └── analysis/
+│       ├── cosine_distance.py       # Step 1: pre/post cosine distance per tile
+│       ├── zonal_severity.py        # Step 2: MTBS severity per tile
+│       ├── correlate.py             # Step 3: cosine distance vs severity
+│       ├── visualize.py             # Step 4: maps, scatter plots, tables
+│       ├── recovery_trajectory.py   # RQ3: distance from baseline, every year
+│       ├── recovery_comparison.py   # RQ3: embedding vs NDVI recovery, by severity
+│       └── plot_tile_grid.py        # README figure: perimeter → tiles
 │
-└── data/                            # Gitignored
-    ├── raw/
-    │   ├── fire_perimeters/
-    │   │   ├── mtbs_perimeter_data/ # Source MTBS shapefile
-    │   │   ├── {fire}_perimeter.geojson
-    │   │   └── {fire}_bbox.geojson
-    │   └── tessera_tiles/           # Cached geotessera tile downloads (VM: /mnt/tessera-data)
-    ├── interim/                     # Per-step cache (cosine, severity parquets)
-    │   ├── alphaearth/              # {fire_key}_cosine.parquet
-    │   ├── tessera/                 # {fire_key}_cosine.parquet
-    │   └── mtbs/                    # {fire_key}_severity.parquet (model-independent)
-    └── processed/
-        ├── alphaearth/              # Downloaded from Drive after GEE export
-        └── tessera/                 # {fire_key}_{year}.parquet
+├── notebooks/                       # Exploration only
+│
+└── data/                            # Gitignored; shared by all worktrees
+    ├── raw/        (fire_perimeters/, mtbs_fire_severity/, tessera_tiles/, ndvi/)
+    ├── interim/    (per-step cache: {model}/{fire}_cosine.parquet, mtbs/{fire}_severity.parquet)
+    └── processed/  (alphaearth/, tessera/, ndvi/: one parquet per fire × year)
 ```
+
+Results (`src/analysis/results/`, `results/`) are gitignored; poster figures that must be versioned go in `assets/`.
 
 ---
 
@@ -117,20 +141,13 @@ poetry shell                # Activate the virtual environment
 Scripts use `sys.path.insert` to import from `src/constants.py` and `src/utils.py` — always run from the project root:
 
 ```shell
-# Generate GeoJSONs for all fires
-python src/data/create_fire_geos.py
-
-# Extract AlphaEarth embeddings for one fire (exports to Google Drive)
-python src/data/extract_ae_embeddings.py camp_fire
-
-# Ingest AlphaEarth Drive exports to parquet
+python src/data/create_fire_geos.py                                   # perimeters + bboxes
+python src/data/extract_ae_embeddings.py camp_fire                    # AlphaEarth → Drive
 python src/data/ingest_alphaearth.py --input-dir data/raw/alphaearth --output-dir data/processed/alphaearth
-
-# Extract TESSERA embeddings for one fire (saves locally as parquet)
 python src/data/extract_tessera_embeddings.py camp_fire --years 2017 2018
-
-# Run full RQ1 pipeline for a fire/model
-python src/run_rq1.py --fire camp_fire --model tessera
+python src/data/export_ndvi.py                                        # NDVI → Drive
+python src/data/ingest_ndvi.py --input-dir data/raw/ndvi --output-dir data/processed/ndvi
+python src/run_rq1.py --fire camp_fire --model tessera                # RQ1 Steps 1–4
 ```
 
 ### Code style
@@ -140,39 +157,32 @@ python src/run_rq1.py --fire camp_fire --model tessera
 - `snake_case` for functions and variables, `PascalCase` for classes
 - Keep modules focused and small — prefer editing existing files over creating new ones
 
-### Git
-
-- Use conventional commits: `feat:`, `fix:`, `refactor:`, `docs:`
-- Always branch from `main`; never push directly to `main`
-- Do not commit `.env` files, credentials, or API keys
-- Create a GitHub issue before starting work; reference it in the commit message
-- Log completed issues in `clauding.md`
-
 ---
 
 ## Key Files to Know
 
 | File | Purpose |
 |------|---------|
-| `src/constants.py` | `FIRES` dict, all path/model/grid constants (incl. `INTERIM_DIR`) |
+| `docs/plans/2026-12-conference.md` | Active workplan: scope, workstreams, timeline, pending decisions |
+| `docs/gotchas.md` | Known pitfalls (read before data work) |
+| `src/constants.py` | `FIRES` dict, all path/model/grid constants (incl. `DATA_ROOT`, `INTERIM_DIR`) |
 | `src/utils.py` | `get_utm_epsg()`, `pre_years()`, `post_years()` |
 | `src/run_rq1.py` | RQ1 orchestrator (Steps 1–4) |
-| `src/data/create_fire_geos.py` | MTBS → GeoJSON perimeters and bboxes |
 | `src/data/extract_ae_embeddings.py` | GEE tile grid + Drive export (AlphaEarth) |
-| `src/data/ingest_alphaearth.py` | GEE Drive exports → standardized parquet |
-| `src/data/download_tessera_tiles.py` | Pre-download TESSERA tiles (local machine only) |
-| `src/data/extract_tessera_embeddings.py` | geotessera → local parquet (TESSERA) |
-| `src/analysis/cosine_distance.py` | Pre/post cosine distance per tile |
-| `src/analysis/zonal_severity.py` | MTBS severity per tile via zonal stats |
-| `src/analysis/correlate.py` | Cosine distance vs severity correlation |
-| `src/analysis/visualize.py` | Maps, scatter plots, summary tables |
-| `clauding.md` | Log of Claude-assisted issues, commits, and token usage |
+| `src/data/extract_tessera_embeddings.py` | geotessera → local parquet (TESSERA, own UTM grid) |
+| `src/analysis/zonal_severity.py` | MTBS severity per tile (borrows the AlphaEarth grid) |
+
+---
+
+## Tile Grid
+
+Current grids (until the canonical grid lands, decision 001 in the plan): 500 m tiles (`TILE_SIZE_M`), `tile_id = {fire}_500_{col}_{row}` counted from each grid's own origin. AlphaEarth, NDVI and MTBS severity share one degree-based grid; TESSERA has its own per-fire UTM grid and is **misregistered** against the others (see `docs/gotchas.md`). Do not join products on `tile_id` across different grids.
 
 ---
 
 ## Temporal Alignment & Embedding Resolution
 
-Both models produce **annual** embeddings only. For fires that ignite mid-year, the fire-year embedding is a contaminated composite of pre- and post-fire conditions. We avoid the fire year in pre/post pairs where possible.
+AlphaEarth and TESSERA produce **annual** (calendar-year) embeddings. For fires that ignite mid-year, the fire-year (E0) embedding mixes pre- and post-fire conditions. The primary pairs avoid the fire year. The TESSERA paper (arXiv 2609.25731) finds E0 is the most informative year for TESSERA, so pairs that include E0 are run as a sensitivity condition (decision 002 in the plan); primary pairs stay the headline. Clay embeds a single image, so its "year" is a composite we define (decision 003).
 
 ### Primary Year Pairs
 
@@ -194,9 +204,9 @@ Both models produce **annual** embeddings only. For fires that ignite mid-year, 
 | Marshall | 2020 → 2022 | (2021→2022), (2020→2023) |
 | Hermits Peak | 2021 → 2023 | (2020→2023), (2021→2024) |
 
-### Camp Fire: Fire-Year Contamination Test
+### Camp Fire: late-season fire-year test
 
-Camp Fire (Nov 2018) is ~83% pre-fire in the 2018 annual composite. Comparing `cos_dist(2017→2018)`, `cos_dist(2017→2019)`, and `cos_dist(2018→2019)` tests how strongly a late-year fire event dominates an annual embedding.
+Camp Fire (Nov 2018) is ~83% pre-fire in the 2018 annual composite. Comparing `cos_dist(2017→2018)`, `cos_dist(2017→2019)`, and `cos_dist(2018→2019)` tests how strongly a late-year fire shows up in an annual embedding.
 
 ---
 
@@ -207,9 +217,8 @@ Camp Fire (Nov 2018) is ~83% pre-fire in the 2018 annual composite. Comparing `c
 - `FIRES` in `constants.py` is the single source of truth for fire metadata. Do not hardcode fire names or years in scripts — look them up from `FIRES`.
 - `pre_years()` and `post_years()` in `utils.py` derive year lists on demand from `fire['all_years']` and `fire['fire_year']` — do not store them as separate fields.
 - `event_id` in each `FIRES` entry starts as `None` and is populated by `create_fire_geos.py` after the first MTBS lookup. Downstream scripts should use the saved GeoJSON, not re-filter MTBS.
-- AlphaEarth exports go to Google Drive via GEE batch tasks; ingest with `ingest_alphaearth.py`. TESSERA extractions save locally as parquet via `extract_tessera_embeddings.py`. Keep these patterns consistent.
-- On the VM, TESSERA tiles are stored at `/mnt/tessera-data` (mounted HDD). `TESSERA_DIR` in constants resolves this automatically per environment.
-- Analysis steps write intermediate outputs to `data/interim/` (cached per step). If a file exists, the step skips recomputation — use `--force` to override.
+- AlphaEarth and NDVI exports go to Google Drive via GEE batch tasks (they can queue for hours); ingest with the matching `ingest_*.py`. TESSERA extractions save locally as parquet.
+- On the VM, TESSERA tiles are stored at `/mnt/tessera-data` (mounted HDD). `TESSERA_ROOT` in constants resolves this per environment.
+- Analysis steps write intermediate outputs to `data/interim/` (cached per step). If a file exists, the step skips recomputation — use `--force` to override. `data/` is shared across worktrees, so do not overwrite outputs another issue depends on.
 - Before creating new files, check if an existing module can be extended.
-- Update `clauding.md` at the end of each session with issues closed, commits, and token usage.
-- Update this `CLAUDE.md` whenever the repo structure, tooling, or research design changes.
+- Update this `CLAUDE.md` whenever the repo structure, tooling, workflow or research design changes.

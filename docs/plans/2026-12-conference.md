@@ -1,0 +1,104 @@
+# Workplan: December 2026 conference
+
+**Status:** draft for review · **Owner:** Eshan · **Last updated:** 2026-11-14
+
+## Goal
+
+Present the benchmark promised in the submitted abstract: an open, reproducible comparison of AlphaEarth, TESSERA and Clay embeddings for wildfire disturbance, evaluated against MTBS extent and severity, with an explicit test of whether embeddings add information beyond NDVI.
+
+## Deliverables
+
+| Deliverable | Due | Notes |
+|---|---|---|
+| Poster | **3 Dec** (print deadline); results frozen 30 Nov | Main results, figures, QR code to repo |
+| Geoburst talk | 10 Dec | 5 minutes, ~4–5 slides: question → method → headline result → caveat → link. Format rules parked until after the poster |
+| Open benchmark repo | 10 Dec | `main` reproduces every poster number from documented commands |
+
+## Scope
+
+The abstract sets the scope. Each claim maps to work:
+
+| Abstract claim | Work needed | Status |
+|---|---|---|
+| Three products: AlphaEarth, TESSERA, Clay | Clay pipeline from zero; TESSERA re-extracted on the shared grid | AE, TESSERA done (TESSERA misregistered) |
+| Evaluate against MTBS **extent** and severity | Extent needs unburned tiles outside the perimeter | Severity done at 500 m; extent missing |
+| Year-over-year change between pre- and post-fire epochs | Exists; add fire-year pairs for fairness to TESSERA | Primary + sensitivity pairs done |
+| PCA, spatial block cross-validation | New analysis code | Missing |
+| Q1: do embedding deltas track NDVI? | Correlate embedding change with ΔNDVI | NDVI exported; analysis missing |
+| Q2: do embeddings predict severity beyond NDVI? | Compare severity ~ ΔNDVI vs severity ~ ΔNDVI + embedding PCs, block CV | Missing |
+| Open, reproducible benchmark | Documented commands, pinned environment, results regenerate | Partial |
+
+### Must (poster fails without these)
+
+1. **Canonical grid** shared by every product; covers the bounding box with an `inside_perimeter` flag, so unburned controls come for free.
+2. **Re-extract** AlphaEarth, NDVI, TESSERA and MTBS severity on that grid.
+3. **Clay** embeddings for all five fires, primary pair years only.
+4. **Extent and severity metrics** for all three products.
+5. **PCA + spatial block CV**, and the **beyond-NDVI test**.
+6. **Fire-year condition** (pairs including E0) as a sensitivity result.
+
+### Should (if time allows)
+
+- Multi-scale panel: the same metric at 30 / 90 / 240 / 480 m.
+- Clay for extra years (sensitivity pairs).
+- Recovery teaser for Camp (not in the abstract).
+
+### Won't (for December)
+
+- Pre-fire severity prediction (Experiment 2).
+- Timing / day-of-burn prediction.
+- Small fires, burned-area mapping beyond our five fires.
+- Python library (post-conference, December 2026).
+
+## Workstreams and issues
+
+Dependencies flow downward; items at the same level can run in parallel sessions.
+
+```
+0. Process housekeeping ─────────────────────────────── (no deps)
+1. Canonical grid  [pilot issue] ──┬── 1a. Re-extract AE + NDVI (Earth Engine queue: start early)
+                                   ├── 1b. Re-extract TESSERA (local)
+                                   └── 1c. Recompute MTBS severity on grid
+2. Clay pipeline (needs only the grid spec, not 1a–1c)
+   ├── 2a. Imagery: Sentinel-2 Jun–Sep composite per fire × primary year
+   ├── 2b. Inference: Clay embeddings (GPU)
+   └── 2c. Aggregate to grid tiles
+3. Analysis (needs 1; Clay rows need 2)
+   ├── 3a. Extent metrics (burned vs unburned, inside vs outside perimeter)
+   ├── 3b. Severity metrics (refresh correlations on the shared grid)
+   ├── 3c. PCA + spatial block CV framework
+   ├── 3d. Beyond-NDVI test
+   └── 3e. Fire-year condition
+4. Deliverables
+   ├── 4a. Poster figures + layout
+   ├── 4b. Geoburst slides
+   └── 4c. Reproducibility pass (fresh clone → numbers)
+```
+
+Analysis code (3c, 3d) can be developed on the existing AlphaEarth data while 1 and 2 run, then re-run on the new grid.
+
+## Timeline
+
+| Week | Dates | Focus | Checkpoint |
+|---|---|---|---|
+| 1 | 13–19 Nov | 0; 1 (grid spec + implementation); launch 1a exports; 2a imagery spike | Grid decision record written; Earth Engine exports queued |
+| 2 | 20–26 Nov | 1b, 1c; 2b on Camp; 3c, 3d on existing data | **24 Nov Clay go/no-go:** Camp Clay change vs MTBS on the grid |
+| 3 | 27 Nov–3 Dec | Finish full runs; 3a–3e; 4a | **30 Nov results frozen; 3 Dec poster submitted for print** |
+| 4 | 4–10 Dec | 4b; 4c; rehearse | Talk rehearsed |
+
+**25–29 Nov is a full-time work block** (7–8 h/day over Thanksgiving). Plan it as the crunch: Clay on all fires (2b, 2c), then the full analysis runs (3a–3e), so results can freeze on 30 Nov.
+
+## Decisions (to record in `docs/decisions/`)
+
+| # | Decision | Status |
+|---|---|---|
+| 001 | Canonical grid. Proposed: MTBS's own lattice (CONUS Albers, ESRI:102039, 30 m pixels with corners at 15 m mod 30), 480 m tiles = 16 × 16 MTBS pixels, over the bounding box with an `inside_perimeter` flag. Scales 30 / 90 / 240 / 480 m nest exactly. Embeddings (10 m UTM) are area-averaged into it. Alternative: UTM per fire aligned to the 10 m embedding pixels (labels resampled instead) | To decide in issue 1 |
+| 002 | Fire-year condition: add E−1→E0 and E0→E+1 pairs as sensitivity results for AlphaEarth and TESSERA; primary pairs stay the headline; all pairs reported. Not applied to Clay (its fire-year composite would be a median across the fire) | Agreed in principle |
+| 003 | Clay input: one cloud-free Sentinel-2 Jun–Sep median composite per primary year (same window as NDVI); Clay v1.5; patch-level embeddings averaged into tiles; one fixed chip grid reused every year, ideally overlapping windows. First check whether a precomputed Clay corpus (Source Cooperative `geospatialml/terrabit`) covers our fires and years. The recipe is part of the result: fix it before seeing results and state it on the poster ("Clay v1.5 on a Jun–Sep Sentinel-2 median") | To decide in issue 2 |
+| 004 | Change readouts: keep cosine distance (training-free); add the difference vector (post − pre) → PCA → linear model under spatial block CV, which also puts 64-, 128- and 1024-d products on equal footing | Proposed |
+
+## Open questions
+
+- Poster size? (Print deadline answered: 3 Dec.)
+- Geoburst slide template or format rules? Parked until after 3 Dec.
+- ~~GPU access for Clay~~ Answered: a Google Cloud GPU VM, paid by Eshan. Issue 2b should estimate hours and cost before launching and shut the VM down after each run.

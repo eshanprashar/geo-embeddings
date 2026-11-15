@@ -1,0 +1,96 @@
+# Gotchas
+
+Things that cost time once and will again. Each entry: what bites, why, and what to do. Add an entry whenever a session loses more than a few minutes to something non-obvious.
+
+---
+
+## Grids and labels
+
+### TESSERA tiles are misregistered against MTBS labels
+AlphaEarth, NDVI and MTBS severity share one degree-based grid (`zonal_severity.py` borrows the AlphaEarth grid). TESSERA tiles are built on a separate per-fire UTM grid, so the same `tile_id` refers to different ground in the two grids. The offset comes from a different origin, UTM grid-convergence rotation and a ~0.3% scale error between degree and metre cells.
+
+Measured against the MTBS dNBR actually under each TESSERA cell (2026-11-13):
+
+| Fire | Median offset | Median shared ground | Ceiling on r (labels vs true dNBR) |
+|---|---|---|---|
+| Camp | 161 m | 62% | 0.93 |
+| Creek | 436 m | 13% | 0.82 |
+| Dixie | 658 m | 0% | 0.63 |
+| Marshall | 9 m | 98% | 1.00 |
+| Hermits Peak | 140 m | 70% | 0.94 |
+
+So TESSERA correlations before the canonical grid (see `docs/plans/2026-12-conference.md`, decision 001) understate TESSERA, badly at Dixie. Never join two products on `tile_id` unless they were built on the same grid.
+
+### MTBS rasters are CONUS Albers, not UTM or WGS84
+MTBS dNBR / RdNBR / dnbr6 GeoTIFFs are in ESRI:102039 (USA Contiguous Albers Equal Area, USGS) with 30 m pixels whose corners sit at 15 m mod 30 (e.g. x = −2,000,015). A tile nests exactly on MTBS pixels only if its size is a multiple of 30 m **and** its corners are at 15 m mod 30 in that CRS. 500 m tiles split MTBS pixels (16.67 per side).
+
+---
+
+## Google Earth Engine
+
+### GEE export fails at 250 m tile size — use 500 m (or chunk)
+AlphaEarth extraction at 250 m generates ~9,900 tiles for Camp Fire, exceeding GEE limits on two fronts:
+(1) client-side `ee.FeatureCollection` uploads have a practical cap of ~5,000 features;
+(2) `reduceRegions` memory scales with `n_tiles × pixels_per_tile × n_bands`; at 250 m that's ~9,900 × 625 × 64 ≈ 396M pixel-band ops per year, hitting "Computed value is too large".
+At 500 m (~2,475 tiles, 2,500 pixels per tile) both limits are comfortably avoided. Dixie at 250 m would be ~25,000 tiles. If smaller tiles are ever needed, split the AOI into quadrants and run separate exports. See #11.
+
+### GEE 10 MB request payload limit — chunk the Python list, not the GEE collection
+`ee.batch.Export.table.toDrive(...).start()` serialises the whole computation graph into the HTTP request body. For Dixie (~17,000 tiles at 500 m) this exceeds GEE's 10 MB cap before anything is computed.
+
+**Wrong:** `tile_grid.toList(n_tiles).slice(start, end)` still serialises all N features in every chunk, because the full `ee.FeatureCollection` is a node in each chunk's graph.
+
+**Right:** slice the **Python list** of `ee.Feature` objects before building any `ee.FeatureCollection`. `ee.FeatureCollection(features[start:end])` is an independent object. `create_tile_grid()` returns `(features: list[ee.Feature], n_tiles: int)` and the caller wraps per chunk. Chunked exports use CSV. See #13.
+
+### Earth Engine exports queue for hours
+Batch exports can sit in the queue for hours before running. Launch them early and do other work meanwhile; never put an export on a critical path the day it is needed.
+
+---
+
+## TESSERA
+
+### Storage: 200 GB+ of raw tiles, vs AlphaEarth living on GEE
+AlphaEarth never leaves Google's infrastructure until the final export (a few MB per fire-year). TESSERA tiles must be downloaded (~50 MB per 0.1° tile), stored, and moved to the VM before extraction. Dixie alone is ~50 tiles × 8 years × 50 MB ≈ 20 GB; all fires 200 GB+. On the VM, tiles live on the mounted disk at `/mnt/tessera-data` (`TESSERA_ROOT` in `constants.py`).
+
+Transfer from the local machine after `download_tessera_tiles.py`:
+```bash
+gcloud compute scp --recurse \
+    "<repo>/data/raw/tessera_tiles" \
+    tessera-workstation:~/geo-embeddings/data/raw/tessera_tiles/ \
+    --zone=us-west1-c
+```
+
+### `fetch_mosaic_for_region` is too heavy — use `iter_tiles_in_region` + `fetch_embeddings`
+`fetch_mosaic_for_region` merges all tiles into one (H, W, 128) array in memory: impractical for large fires, and it mixes download with processing. Use geotessera's lower-level API instead: `iter_tiles_in_region` (registry lookup) + `fetch_embeddings` (one ~50 MB tile at a time). This gives the Mac/VM split:
+- Mac runs `download_tessera_tiles.py`: queries the registry, downloads raw tiles, prints the scp command.
+- VM runs `extract_tessera_embeddings.py` offline (`auto_download=False`), one tile at a time, tracking processed grid cells to avoid double counting at tile boundaries.
+See #12.
+
+---
+
+## Data schemas
+
+### AlphaEarth vs TESSERA embedding schema mismatch
+AlphaEarth parquet has 64 **separate columns** (`A00`…`A63`), because GEE `reduceRegions` names each output column after its band. TESSERA has a single `embedding` **list column** (128 floats). The metadata columns (`fire_key`, `year`, `tile_id`, `grid_col`, `grid_row`, `centroid_lon`, `centroid_lat`) match. Reshape at load time:
+```python
+ae_df["embedding"] = ae_df[[f"A{i:02d}" for i in range(64)]].values.tolist()
+```
+
+---
+
+## Python libraries
+
+### geopandas 1.x: `unary_union` → `union_all()`
+`GeoSeries.unary_union` is deprecated in geopandas 1.0. Writing `aoi.geometry.union_all` without parentheses silently returns the bound method, and you get `AttributeError: 'function' object has no attribute 'bounds'` later. Always call `union_all()` with parentheses.
+
+### geopandas centroid warning on geographic CRS
+`.centroid` on an EPSG:4326 GeoDataFrame raises a `UserWarning` (planar centroid on a sphere). For UTM zone inference, use the midpoint of `total_bounds` instead; it is accurate enough for 6° zones. See `utils.get_utm_epsg()`.
+
+---
+
+## Workflow
+
+### Git worktrees share `data/`
+`DATA_ROOT` in `constants.py` is an absolute path to the main checkout's `data/`. Every worktree therefore reads and writes the same data directory. Two sessions writing the same interim file (e.g. `interim/mtbs/{fire}_severity.parquet`) will overwrite each other. Issues that write data must name their output paths, and new outputs from a changed method should go to a new path (e.g. a grid-version suffix) rather than overwrite the old one.
+
+### Poetry makes a separate venv per worktree
+Poetry keys virtualenvs on the project path, so each new worktree needs `poetry install` (a few minutes) before scripts run.
