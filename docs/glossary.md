@@ -168,6 +168,10 @@ Project jargon, grouped by domain. Each entry says what the term means, and wher
 
 **Zonal statistics** — Summarising raster pixels inside each polygon (here: median dNBR per tile).
 
+**Pooling** — Reducing a tile's many pixel vectors to one fixed-length vector, per dimension. The mean keeps the centre of the pixel distribution; std, min and max add its spread and extremes, so a patchy tile and a uniform tile with the same mean can be told apart. "Stats pooling" (min/max/mean/std) is what we store (decision 005).
+
+**Mergeable statistic** — One whose partial results from separate pieces of data combine exactly into the result for the whole (mean, std, min, max via count, Σx, Σx², min, max). Lets extraction stream one source tile at a time, run in parallel, and build coarser tiles from finer ones. The median is not mergeable.
+
 **E−1, E0, E+1** — Embedding years relative to the fire year: the year before, the fire year, the year after.
 
 **Primary pair / sensitivity pair** — The main pre→post year pair per fire, and alternatives tested to check robustness (see CLAUDE.md).

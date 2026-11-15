@@ -1,6 +1,6 @@
 # 001: Canonical 480 m grid on the MTBS lattice
 
-**Status:** Accepted (2026-11-15)
+**Status:** Accepted (2026-11-15) · **Amended by:** [005](005-tile-pooling-stats.md) (output contract: adds std, min and max)
 **Date:** 2026-11-14 · **Issue:** #19
 
 ## Context
@@ -64,6 +64,8 @@ Code: `src/grid.py` (`make_grid`, `load_grid`, `grid_to_crs`, `parent_index`, `c
 **Nesting.** Levels nest when one size divides the other: 30 → 60 → 120 → 240 → 480. Parent index is `(ix // r, iy // r)` (`parent_index`). This was checked: each 480 m tile at Marshall has exactly four 240 m children that tile it exactly. **The plan's 30 / 90 / 240 / 480 does not nest**, because 90 divides neither 240 nor 480. For the multi-scale panel, use 30 / 120 / 240 / 480, or 30 / 60 / 120 / 240 / 480. A 90 m grid is still a valid lattice level, but it is not a subdivision of the 480 m tiles. The ring is computed per level, so for a multi-scale panel subdivide the 480 m grid rather than building separate rings.
 
 ### Output contract (#20 AlphaEarth + NDVI, #21 TESSERA, #26 Clay)
+
+> **Amended by [005](005-tile-pooling-stats.md):** each product also stores per-dimension std, min and max of the same pixels (`embedding_std`, `embedding_min`, `embedding_max`; `ndvi_std`, `ndvi_min`, `ndvi_max`). Read 005 with this section.
 
 | Item | Rule |
 |---|---|

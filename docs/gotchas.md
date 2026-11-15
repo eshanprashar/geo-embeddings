@@ -47,6 +47,9 @@ At 500 m (~2,475 tiles, 2,500 pixels per tile) both limits are comfortably avoid
 
 **Right:** slice the **Python list** of `ee.Feature` objects before building any `ee.FeatureCollection`. `ee.FeatureCollection(features[start:end])` is an independent object. `create_tile_grid()` returns `(features: list[ee.Feature], n_tiles: int)` and the caller wraps per chunk. Chunked exports use CSV. See #13.
 
+### Earth Engine `stdDev` is the population std; pandas `.std()` is not
+`ee.Reducer.stdDev()` returns the population std (`ddof=0`). On an NDVI tile #20 matched numpy `ddof=0` to 5e-16 and differed from `ddof=1` by 2e-4. numpy's `np.std` defaults to `ddof=0`, but pandas `Series.std()` / `DataFrame.std()` default to `ddof=1`. Pass `ddof=0` explicitly when checking Earth Engine output or computing TESSERA/Clay std (decision 005). Earth Engine also returns std 0 for a one-pixel region; the contract stores null there.
+
 ### Earth Engine exports queue for hours
 Batch exports can sit in the queue for hours before running. Launch them early and do other work meanwhile; never put an export on a critical path the day it is needed.
 
@@ -76,7 +79,7 @@ See #12.
 ## Data schemas
 
 ### Canonical-grid outputs share one contract
-Per-tile products on the a480 grid are `data/processed/{product}/{fire}_{year}_a480.parquet` with `fire_key, year, tile_id, n_pixels` + values (`embedding` list column for embeddings), one row per grid tile, unweighted mean of native pixels whose centres fall in the tile. Full spec in `docs/decisions/001-canonical-grid.md`. The AlphaEarth `A00`…`A63` layout below is legacy.
+Per-tile products on the a480 grid are `data/processed/{product}/{fire}_{year}_a480.parquet` with `fire_key, year, tile_id, n_pixels` + values (`embedding` list column for embeddings), one row per grid tile, unweighted mean of native pixels whose centres fall in the tile. Decision 005 adds per-dimension `embedding_std`, `embedding_min`, `embedding_max` (and `ndvi_std`, `ndvi_min`, `ndvi_max`) over the same pixels; std is null when `n_pixels < 2`. Full spec in `docs/decisions/001-canonical-grid.md` and `docs/decisions/005-tile-pooling-stats.md`. Select `embedding` by name; it is no longer the only list column. The AlphaEarth `A00`…`A63` layout below is legacy.
 
 ### AlphaEarth vs TESSERA embedding schema mismatch
 AlphaEarth parquet has 64 **separate columns** (`A00`…`A63`), because GEE `reduceRegions` names each output column after its band. TESSERA has a single `embedding` **list column** (128 floats). The metadata columns (`fire_key`, `year`, `tile_id`, `grid_col`, `grid_row`, `centroid_lon`, `centroid_lat`) match. Reshape at load time:
