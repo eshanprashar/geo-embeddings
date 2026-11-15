@@ -107,7 +107,8 @@ geo-embeddings/
 │       ├── recovery_trajectory.py   # RQ3: distance from baseline, every year
 │       ├── recovery_comparison.py   # RQ3: embedding vs NDVI recovery, by severity
 │       ├── plot_tile_grid.py        # README figure: perimeter → tiles
-│       └── plot_canonical_grid.py   # Decision 001 figure: a480 grid over MTBS
+│       ├── plot_canonical_grid.py   # Decision 001 figure: a480 grid over MTBS
+│       └── plot_extraction_paths.py # How AE / TESSERA / Clay pixels reach the grid
 │
 ├── notebooks/                       # Exploration only
 │
