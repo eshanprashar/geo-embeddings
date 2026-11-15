@@ -1,6 +1,6 @@
 # 001: Canonical 480 m grid on the MTBS lattice
 
-**Status:** Proposed
+**Status:** Accepted (2026-11-15)
 **Date:** 2026-11-14 · **Issue:** #19
 
 ## Context
@@ -14,6 +14,24 @@ Measured for this decision (2026-11-14):
 - **MTBS outside the perimeter.** Continuous dNBR and RdNBR have values across the whole raster footprint, which covers every grid tile at every fire. dnbr6 is 0 (unclassified) outside the perimeter, apart from 0.3–0.5% of pixels at the edge.
 
 ## Decision
+
+### Rules at a glance
+
+Every rule below is agreed. Details follow in the sections after this table.
+
+| Rule | Value | Used by |
+|---|---|---|
+| Grid | EPSG:5070, corners at `15 + 480·k`, 480 m = 16 × 16 MTBS pixels | all |
+| Tile ID | `a480_{ix}_{iy}` from the global lattice | all |
+| Extent | 2 km ring: every tile within 2 km of the perimeter | all |
+| `inside_perimeter` | ≥ 50% of the tile's area inside the perimeter | #22, #28, #29 |
+| Clean control | `frac_in_perimeter == 0` and `dist_to_perimeter_m >= 480` | #28 |
+| Burned label for extent | Defined in #28 from #22's `burned_frac` (planned: `burned_frac >= 0.5`); `frac_in_perimeter == 1` is the perimeter-only fallback | #28 |
+| Aggregation | Unweighted mean of valid native pixels whose centres fall in the tile (the old pipeline used the median) | #20, #21, #26 |
+| Output file | `data/processed/{product}/{fire}_{year}_a480.parquet`, one row per grid tile (`n_pixels = 0` if empty) | #20, #21, #26 |
+| Coverage filter (default) | Use a tile when every compared product has `n_pixels >= 0.9 ×` expected | #28, #29, #30, #31 |
+| Extent metric | AUC or balanced accuracy, never accuracy or F1 | #28, #30 |
+| Multi-scale levels | 30 / 120 / 240 / 480 m (90 m does not nest) | Should-scope panel |
 
 ### Grid
 
@@ -39,7 +57,7 @@ Code: `src/grid.py` (`make_grid`, `load_grid`, `grid_to_crs`, `parent_index`, `c
 | Marshall | 471 | 108 | 363 | 63 | 225 |
 | Hermits Peak | 9,346 | 6,191 | 3,155 | 5,578 | 1,836 |
 
-¹ `frac_in_perimeter == 1` (to 1e-9; it is a float area ratio). ² `frac_in_perimeter == 0` and `dist_to_perimeter_m >= 480`.
+¹ `frac_in_perimeter == 1` (to 1e-9; it is a float area ratio). Perimeter-only count; #28's `burned_frac` rule will differ slightly. ² `frac_in_perimeter == 0` and `dist_to_perimeter_m >= 480`.
 
 **Check:** `python src/grid.py --check-only` asserts, for every fire and all three MTBS rasters, that each raster is EPSG:5070 with 30 m unrotated pixels, that every tile's corner offsets are whole pixels, and that every tile window is exactly 16 × 16 pixels. It passes for all five fires; every tile lies inside the MTBS raster footprint.
 
@@ -88,7 +106,8 @@ Suggested analysis default: use a tile when every product in the comparison has 
 ### Extent analysis rules (for #28)
 
 - **Report AUC (or balanced accuracy), not accuracy or F1.** The burned share of tiles depends on how much surrounding ground the grid includes: 23–70% across fires in the ring. Scores that depend on that share would partly measure the extent choice.
-- **Headline groups:** clean burned (`frac_in_perimeter == 1`) vs clean control (`frac_in_perimeter == 0` and `dist_to_perimeter_m >= 480`). Report edge tiles separately. About 20% of ring controls are partly inside the perimeter, and the band just outside can carry spot fires, scorch and suppression lines.
+- **Headline groups:** burned vs clean control (`frac_in_perimeter == 0` and `dist_to_perimeter_m >= 480`). Report everything in between separately. About 20% of ring controls are partly inside the perimeter, and the band just outside can carry spot fires, scorch and suppression lines.
+- **Burned** is defined in #28. Its planned rule (`burned_frac >= 0.5` from #22's dnbr6 classes 2–4) is preferred because it drops unburned islands inside the perimeter. `frac_in_perimeter == 1` is the fallback if MTBS labels are unavailable.
 
 ## Alternatives considered
 

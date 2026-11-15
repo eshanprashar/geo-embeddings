@@ -4,6 +4,18 @@ One file per decision that shapes results or is costly to reverse: `NNN-short-ti
 
 Records are not edited after they are accepted. A later decision that overturns one gets a new record with `Supersedes: NNN`, and the old record's status becomes `Superseded by NNN`.
 
+## Index
+
+Keep this table current: add a row when a record is written, and update the status when it changes. Sessions read this to see what is settled.
+
+| # | Decision | Status | Issue | Downstream handoff |
+|---|---|---|---|---|
+| [001](001-canonical-grid.md) | Canonical 480 m grid on the MTBS lattice, 2 km ring, output contract | Accepted 2026-11-15 | #19 | #20, #21, #22, #26, #28, #29, #30 |
+
+## Handoff to downstream issues
+
+When a decision is accepted, add a `## Handoff from #N` section to the **body** of every issue that depends on it. `gh issue view` does not show comments by default, so a comment alone can be missed. The section should list only the rules that issue needs, each pointing back to the record, and the issue should list the record under "Read first".
+
 ## Template
 
 ```markdown

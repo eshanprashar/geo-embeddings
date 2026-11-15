@@ -42,7 +42,7 @@ All years span 2017–2024 (full AlphaEarth embedding availability).
 Durable state lives in GitHub and in repo files, never only in a chat.
 
 - **Plans** live in `docs/plans/`. The orchestrator session writes a plan and breaks it into GitHub issues and sub-issues.
-- **One issue = one session = one worktree.** Each issue uses the template in `.github/ISSUE_TEMPLATE/task.md` (Context, Goal, Out of scope, Read first, Tasks, Definition of done, Decisions made, Scope changes). Start a session by reading the issue, then everything under "Read first".
+- **One issue = one session = one worktree.** Each issue uses the template in `.github/ISSUE_TEMPLATE/task.md` (Context, Goal, Out of scope, Read first, Tasks, Definition of done, Decisions made, Scope changes). Start a session by reading the issue with its comments (`gh issue view N --comments`), including any `Handoff from #N` section, then everything under "Read first".
 - **Worktrees:** branch from `main` as `<type>/<issue>-<slug>` (e.g. `feat/18-canonical-grid`) in a sibling directory:
   ```shell
   git fetch && git worktree add ../geo-embeddings-18 -b feat/18-canonical-grid origin/main
@@ -50,7 +50,7 @@ Durable state lives in GitHub and in repo files, never only in a chat.
   ```
   All worktrees share the same `data/` (see `docs/gotchas.md`). Remove a worktree after its PR merges: `git worktree remove ../geo-embeddings-18`.
 - **Scope changes:** if the work turns out bigger, smaller or different than the issue says, stop and agree the change with the user. Then (1) comment on the issue with what changed and why, (2) update the issue's "Scope changes" section, (3) open sub-issues for split-off work. The orchestrator picks scope changes up from the issue, so the issue must be accurate.
-- **Decisions** that shape results or are costly to reverse get a record in `docs/decisions/NNN-title.md` (format in `docs/decisions/README.md`), plus a line in the issue's "Decisions made".
+- **Decisions** that shape results or are costly to reverse get a record in `docs/decisions/NNN-title.md` (format in `docs/decisions/README.md`), plus a line in the issue's "Decisions made" and a row in the index in `docs/decisions/README.md`. When a decision is accepted, add a `## Handoff from #N` section to the body of each downstream issue (see the README).
 - **Gotchas:** when something non-obvious costs time, add it to `docs/gotchas.md` in the same PR.
 - **Finish:** every Definition-of-done box checked, PR opened against `main` with `Closes #N`. The user merges.
 
