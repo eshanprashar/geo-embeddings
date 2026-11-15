@@ -47,6 +47,9 @@ At 500 m (~2,475 tiles, 2,500 pixels per tile) both limits are comfortably avoid
 
 **Right:** slice the **Python list** of `ee.Feature` objects before building any `ee.FeatureCollection`. `ee.FeatureCollection(features[start:end])` is an independent object. `create_tile_grid()` returns `(features: list[ee.Feature], n_tiles: int)` and the caller wraps per chunk. Chunked exports use CSV. See #13.
 
+### Earth Engine `stdDev` is the population std; pandas `.std()` is not
+`ee.Reducer.stdDev()` returns the population std (`ddof=0`). On an NDVI tile #20 matched numpy `ddof=0` to 5e-16 and differed from `ddof=1` by 2e-4. numpy's `np.std` defaults to `ddof=0`, but pandas `Series.std()` / `DataFrame.std()` default to `ddof=1`. Pass `ddof=0` explicitly when checking Earth Engine output or computing TESSERA/Clay std (decision 005). Earth Engine also returns std 0 for a one-pixel region; the contract stores null there.
+
 ### Earth Engine exports queue for hours
 Batch exports can sit in the queue for hours before running. Launch them early and do other work meanwhile; never put an export on a critical path the day it is needed.
 
@@ -59,7 +62,6 @@ Batch exports can sit in the queue for hours before running. Launch them early a
 - **Use `.unweighted()`** for the centre-in rule. On a 480 m tile the default weighted reducer takes ~2,410 AlphaEarth pixels (every pixel touching the tile) instead of ~2,304, and ~290 Landsat pixels instead of 256.
 - **`export_ndvi.compute_landsat_ndvi` returns an `ee.Element`**, not an `ee.Image` (it ends in `copyProperties`). Inside `ImageCollection.map` that is cast back silently; called directly, wrap it in `ee.Image(...)` before `.updateMask` or `.mask`.
 - **QA_PIXEL does not flag smoke.** Landsat C2 L2 `SR_QA_AEROSOL` bits 6–7 are the aerosol level (3 = high). At Dixie 2020 the high-aerosol mask removes 14% of clear observations, mostly 18 Aug – 26 Sep (decision 006).
-- **`ee.Reducer.stdDev()` is the population std** (numpy `ddof=0`), as decision 005 asks: on a tile with identical pixel sets it matched `ddof=0` to 5e-16 and differed from `ddof=1` by 2e-4.
 - **Edge ties:** Earth Engine's unweighted count differs from an exact local centre-in count by 1–2 AlphaEarth pixels per tile (~0.1%), for centres millimetres from a tile edge; Landsat matched exactly. `export_a480.py --verify` allows this.
 - **Landsat scenes at Creek and Dixie come in two UTM zones** (10 and 11): about a third of Creek scenes and 15% of Dixie scenes. They are resampled (nearest neighbour) into the majority zone before the median. Camp, Marshall and Hermits Peak are single-zone.
 
@@ -89,7 +91,7 @@ See #12.
 ## Data schemas
 
 ### Canonical-grid outputs share one contract
-Per-tile products on the a480 grid are `data/processed/{product}/{fire}_{year}_a480.parquet` with `fire_key, year, tile_id, n_pixels` + values (`embedding` list column for embeddings), one row per grid tile, unweighted mean of native pixels whose centres fall in the tile. Full spec in `docs/decisions/001-canonical-grid.md`. The AlphaEarth `A00`…`A63` layout below is legacy.
+Per-tile products on the a480 grid are `data/processed/{product}/{fire}_{year}_a480.parquet` with `fire_key, year, tile_id, n_pixels` + values (`embedding` list column for embeddings), one row per grid tile, unweighted mean of native pixels whose centres fall in the tile. Decision 005 adds per-dimension `embedding_std`, `embedding_min`, `embedding_max` (and `ndvi_std`, `ndvi_min`, `ndvi_max`) over the same pixels; std is null when `n_pixels < 2`. Full spec in `docs/decisions/001-canonical-grid.md` and `docs/decisions/005-tile-pooling-stats.md`. Select `embedding` by name; it is no longer the only list column. The AlphaEarth `A00`…`A63` layout below is legacy.
 
 ### AlphaEarth vs TESSERA embedding schema mismatch
 AlphaEarth parquet has 64 **separate columns** (`A00`…`A63`), because GEE `reduceRegions` names each output column after its band. TESSERA has a single `embedding` **list column** (128 floats). The metadata columns (`fire_key`, `year`, `tile_id`, `grid_col`, `grid_row`, `centroid_lon`, `centroid_lat`) match. Reshape at load time:

@@ -1,6 +1,6 @@
 # Workplan: December 2026 conference
 
-**Status:** draft for review · **Owner:** Eshan · **Last updated:** 2026-11-14
+**Status:** draft for review · **Owner:** Eshan · **Last updated:** 2026-11-15
 
 ## Goal
 
@@ -55,24 +55,24 @@ The abstract sets the scope. Each claim maps to work:
 Dependencies flow downward; items at the same level can run in parallel sessions.
 
 ```
-0. Process housekeeping ─────────────────────────────── (no deps)
-1. Canonical grid  [pilot issue] ──┬── 1a. Re-extract AE + NDVI (Earth Engine queue: start early)
-                                   ├── 1b. Re-extract TESSERA (local)
-                                   └── 1c. Recompute MTBS severity on grid
-2. Clay pipeline (needs only the grid spec, not 1a–1c)
-   ├── 2a. Imagery: Sentinel-2 Jun–Sep composite per fire × primary year
-   ├── 2b. Inference: Clay embeddings (GPU)
-   └── 2c. Aggregate to grid tiles
-3. Analysis (needs 1; Clay rows need 2)
-   ├── 3a. Extent metrics (burned vs unburned, inside vs outside perimeter)
-   ├── 3b. Severity metrics (refresh correlations on the shared grid)
-   ├── 3c. PCA + spatial block CV framework
-   ├── 3d. Beyond-NDVI test
-   └── 3e. Fire-year condition
-4. Deliverables
-   ├── 4a. Poster figures + layout
-   ├── 4b. Geoburst slides
-   └── 4c. Reproducibility pass (fresh clone → numbers)
+0. Process housekeeping #17 ✓ · workflow rules #40 ─── (no deps)
+1. Canonical grid [pilot] #19 ✓ ──┬── 1a. Re-extract AE + NDVI #20 (Earth Engine queue: start early)
+   tile pooling std #38 ──────────┼── 1b. Re-extract TESSERA #21 (VM)
+   (before 1a, 1b, 2c run)        └── 1c. MTBS labels on grid #22
+2. Clay pipeline #23 (needs only the grid, not 1a–1c)
+   ├── 2a. Imagery: Sentinel-2 Jun–Sep composites #24
+   ├── 2b. Inference: Clay v1.5 on GPU VM #25
+   └── 2c. Aggregate to grid tiles + Camp go/no-go #26
+3. Analysis #27 (needs 1; Clay rows need 2)
+   ├── 3a. Extent metrics #28
+   ├── 3b. Severity metrics #29
+   ├── 3c. PCA + spatial block CV framework #30
+   ├── 3d. Beyond-NDVI test #31
+   └── 3e. Fire-year condition #32
+4. Deliverables #33
+   ├── 4a. Poster #34
+   ├── 4b. Geoburst slides #35
+   └── 4c. Reproducibility pass #36
 ```
 
 Analysis code (3c, 3d) can be developed on the existing AlphaEarth data while 1 and 2 run, then re-run on the new grid.
@@ -92,10 +92,12 @@ Analysis code (3c, 3d) can be developed on the existing AlphaEarth data while 1 
 
 | # | Decision | Status |
 |---|---|---|
-| 001 | Canonical grid. Proposed: MTBS's own lattice (CONUS Albers, ESRI:102039, 30 m pixels with corners at 15 m mod 30), 480 m tiles = 16 × 16 MTBS pixels, over the bounding box with an `inside_perimeter` flag. Scales 30 / 90 / 240 / 480 m nest exactly. Embeddings (10 m UTM) are area-averaged into it. Alternative: UTM per fire aligned to the 10 m embedding pixels (labels resampled instead) | Proposed in `docs/decisions/001-canonical-grid.md` (#19): as proposed, but EPSG:5070, a 2 km ring instead of the bbox, and 90 m does not nest (use 30 / 120 / 240 / 480) |
+| 001 | Canonical grid. Proposed: MTBS's own lattice (CONUS Albers, ESRI:102039, 30 m pixels with corners at 15 m mod 30), 480 m tiles = 16 × 16 MTBS pixels, over the bounding box with an `inside_perimeter` flag. Scales 30 / 90 / 240 / 480 m nest exactly. Embeddings (10 m UTM) are area-averaged into it. Alternative: UTM per fire aligned to the 10 m embedding pixels (labels resampled instead) | **Accepted 2026-11-15** (`docs/decisions/001-canonical-grid.md`, #19): as proposed, but EPSG:5070, a 2 km ring instead of the bbox, unweighted centre-in mean, and 90 m does not nest (use 30 / 120 / 240 / 480) |
 | 002 | Fire-year condition: add E−1→E0 and E0→E+1 pairs as sensitivity results for AlphaEarth and TESSERA; primary pairs stay the headline; all pairs reported. Not applied to Clay (its fire-year composite would be a median across the fire) | Agreed in principle |
-| 003 | Clay input: one cloud-free Sentinel-2 Jun–Sep median composite per primary year (same window as NDVI); Clay v1.5; patch-level embeddings averaged into tiles; one fixed chip grid reused every year, ideally overlapping windows. First check whether a precomputed Clay corpus (Source Cooperative `geospatialml/terrabit`) covers our fires and years. The recipe is part of the result: fix it before seeing results and state it on the poster ("Clay v1.5 on a Jun–Sep Sentinel-2 median") | To decide in issue 2 |
+| 003 | Clay input: one cloud-free Sentinel-2 Jun–Sep median composite per primary year (same window as NDVI); Clay v1.5; patch-level embeddings averaged into tiles; one fixed chip grid reused every year, ideally overlapping windows. Precomputed Clay is effectively ruled out: published Clay products are 2.56–5.12 km patches or 2024+ only (Stewart et al., arXiv 2608.03410, Table 2; comment on #24); #24 does a 15-minute confirmation. The recipe is part of the result: fix it before seeing results and state it on the poster ("Clay v1.5 on a Jun–Sep Sentinel-2 median") | To decide in issue 2 |
 | 004 | Change readouts: keep cosine distance (training-free); add the difference vector (post − pre) → PCA → linear model under spatial block CV, which also puts 64-, 128- and 1024-d products on equal footing | Proposed |
+| 005 | Tile pooling stores a per-dimension std (`embedding_std`, `ndvi_std`) alongside the mean; amends 001's output contract. Cheap now, a full re-export later. Using it in analysis is optional (pooling result: Corley, Robinson et al., arXiv 2603.02080) | Proposed (#38) |
+| 006 | Seasonal window for NDVI and Clay: Jun 1 – Sep 30 median, with a high-aerosol (smoke) mask and a per-tile clear-observation count. Brackets MTBS's own pre/post scene dates for 4 of 5 fires; Marshall (MTBS used March scenes) is a stated limitation | Proposed (#20) |
 
 ## Open questions
 

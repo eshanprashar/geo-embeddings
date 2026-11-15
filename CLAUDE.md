@@ -41,9 +41,10 @@ All years span 2017–2024 (full AlphaEarth embedding availability).
 
 Durable state lives in GitHub and in repo files, never only in a chat.
 
-- **Plans** live in `docs/plans/`. The orchestrator session writes a plan and breaks it into GitHub issues and sub-issues.
+- **Plans** live in `docs/plans/`. The orchestrator session writes a plan and breaks it into GitHub issues and sub-issues. **Only the orchestrator edits `docs/plans/`.** Issue sessions never touch the plan: they report scope changes on their issue and decisions in decision records, and the orchestrator syncs the plan from those.
 - **One issue = one session = one worktree.** Each issue uses the template in `.github/ISSUE_TEMPLATE/task.md` (Context, Goal, Out of scope, Read first, Tasks, Definition of done, Decisions made, Scope changes). Start a session by reading the issue with its comments (`gh issue view N --comments`), including any `Handoff from #N` section, then everything under "Read first".
-- **Worktrees:** branch from `main` as `<type>/<issue>-<slug>` (e.g. `feat/18-canonical-grid`) in a sibling directory:
+- **Start an issue:** `start-issue N` (`scripts/start-issue`, symlinked onto PATH) creates or reuses the worktree `../geo-embeddings-N` on `<type>/<N>-<slug>`, opens it in a new VS Code window, and starts Claude there with a prompt to read the issue and its Read-first list (a git-excluded `.vscode/tasks.json` folder-open task; reopening the folder runs `claude --continue`). `--no-open` creates the worktree only.
+- **Worktrees by hand:** branch from `main` as `<type>/<issue>-<slug>` (e.g. `feat/18-canonical-grid`) in a sibling directory:
   ```shell
   git fetch && git worktree add ../geo-embeddings-18 -b feat/18-canonical-grid origin/main
   cd ../geo-embeddings-18 && poetry install
@@ -51,6 +52,8 @@ Durable state lives in GitHub and in repo files, never only in a chat.
   All worktrees share the same `data/` (see `docs/gotchas.md`). Remove a worktree after its PR merges: `git worktree remove ../geo-embeddings-18`.
 - **Scope changes:** if the work turns out bigger, smaller or different than the issue says, stop and agree the change with the user. Then (1) comment on the issue with what changed and why, (2) update the issue's "Scope changes" section, (3) open sub-issues for split-off work. The orchestrator picks scope changes up from the issue, so the issue must be accurate.
 - **Decisions** that shape results or are costly to reverse get a record in `docs/decisions/NNN-title.md` (format in `docs/decisions/README.md`), plus a line in the issue's "Decisions made" and a row in the index in `docs/decisions/README.md`. When a decision is accepted, add a `## Handoff from #N` section to the body of each downstream issue (see the README).
+- **Accepting a decision** happens on the PR: the user writes `accept NNN` in a PR comment or review, and the session sets the record's status to `Accepted (YYYY-MM-DD)` and updates the index in `docs/decisions/README.md` in the same PR, before merge. Without that, the record stays `Proposed`.
+- **When an issue closes,** the orchestrator re-reads its decision records and scope changes, checks that every downstream issue has a current Handoff section, refreshes stale tasks, and updates the plan.
 - **Gotchas:** when something non-obvious costs time, add it to `docs/gotchas.md` in the same PR.
 - **Finish:** every Definition-of-done box checked, PR opened against `main` with `Closes #N`. The user merges.
 
@@ -71,6 +74,7 @@ geo-embeddings/
 ├── LICENSE                          # MIT License
 ├── pyproject.toml / poetry.lock     # Poetry dependencies
 ├── .github/ISSUE_TEMPLATE/task.md   # Issue template (one issue = one session)
+├── scripts/start-issue              # Worktree + VS Code window + primed Claude for one issue
 ├── assets/                          # Committed figures (README)
 │
 ├── docs/
@@ -106,7 +110,8 @@ geo-embeddings/
 │       ├── recovery_comparison.py   # RQ3: embedding vs NDVI recovery, by severity
 │       ├── plot_tile_grid.py        # README figure: perimeter → tiles
 │       ├── plot_canonical_grid.py   # Decision 001 figure: a480 grid over MTBS
-│       └── check_a480.py            # a480 AE/NDVI coverage, n_pixels, Camp burn-scar map
+│       ├── check_a480.py            # a480 AE/NDVI coverage, n_pixels, Camp burn-scar map
+│       └── plot_extraction_paths.py # How AE / TESSERA / Clay pixels reach the grid
 │
 ├── notebooks/                       # Exploration only
 │
@@ -185,7 +190,7 @@ python src/analysis/check_a480.py                                     # coverage
 
 ## Tile Grid
 
-**Canonical grid** (`docs/decisions/001-canonical-grid.md`, `src/grid.py`): 480 m tiles on the MTBS pixel lattice in EPSG:5070, corners at `15 + 480·k`, `tile_id = a480_{ix}_{iy}` from the global lattice, covering every tile within 2 km of the perimeter. Grid files: `data/processed/grid/{fire}_a480.parquet`. New per-tile outputs follow the output contract in decision 001 (`{product}/{fire}_{year}_a480.parquet`, one row per grid tile, `n_pixels`, unweighted centre-in mean). Load the grid with `grid.load_grid(fire)`; never build a grid inside an extractor.
+**Canonical grid** (`docs/decisions/001-canonical-grid.md`, `src/grid.py`): 480 m tiles on the MTBS pixel lattice in EPSG:5070, corners at `15 + 480·k`, `tile_id = a480_{ix}_{iy}` from the global lattice, covering every tile within 2 km of the perimeter. Grid files: `data/processed/grid/{fire}_a480.parquet`. New per-tile outputs follow the output contract in decision 001 (`{product}/{fire}_{year}_a480.parquet`, one row per grid tile, `n_pixels`, unweighted centre-in mean), plus per-dimension std, min and max of the same pixels (decision 005). Load the grid with `grid.load_grid(fire)`; never build a grid inside an extractor.
 
 **Legacy grids** (the 500 m outputs, kept for comparison): `tile_id = {fire}_500_{col}_{row}` counted from each grid's own origin. AlphaEarth, NDVI and MTBS severity share one degree-based grid; TESSERA has its own per-fire UTM grid and is **misregistered** against the others (see `docs/gotchas.md`). Do not join products on `tile_id` across different grids.
 
