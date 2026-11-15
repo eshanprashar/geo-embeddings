@@ -1,6 +1,6 @@
 # 005: Tile pooling statistics: std, min and max alongside the mean
 
-**Status:** Proposed
+**Status:** Accepted (2026-11-15)
 **Date:** 2026-11-15 · **Issue:** #38 · **Amends:** 001 (output contract). Does not supersede it.
 
 ## Context

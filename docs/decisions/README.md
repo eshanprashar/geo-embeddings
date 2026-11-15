@@ -11,7 +11,7 @@ Keep this table current: add a row when a record is written, and update the stat
 | # | Decision | Status | Issue | Downstream handoff |
 |---|---|---|---|---|
 | [001](001-canonical-grid.md) | Canonical 480 m grid on the MTBS lattice, 2 km ring, output contract (amended by 005) | Accepted 2026-11-15 | #19 | #20, #21, #22, #26, #28, #29, #30 |
-| [005](005-tile-pooling-stats.md) | Tile pooling stores per-dimension std, min and max alongside the mean (amends 001) | Proposed | #38 | #20, #21, #26 |
+| [005](005-tile-pooling-stats.md) | Tile pooling stores per-dimension std, min and max alongside the mean (amends 001) | Accepted 2026-11-15 | #38 | #20, #21, #26 |
 
 ## Handoff to downstream issues
 
