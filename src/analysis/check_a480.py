@@ -35,7 +35,15 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 from constants import FIRE_PERIMETERS_DIR, FIRES, GRID_CRS
 from grid import load_grid
 from export_a480 import PRODUCTS, YEARS
-from ingest_a480 import output_path
+from constants import PROCESSED_DIR
+from ingest_a480 import STAGING_DIR
+from ingest_a480 import output_path as _output_path
+
+ROOT = PROCESSED_DIR  # set to STAGING_DIR by --staging
+
+
+def output_path(product: str, fire_key: str, year: int) -> Path:
+    return _output_path(product, fire_key, year, ROOT)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
@@ -132,7 +140,13 @@ def cosine_map(fire_key: str, pre: int, post: int, path: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Sanity checks for the a480 AlphaEarth + NDVI outputs.")
     parser.add_argument("--out-dir", type=Path, default=OUT_DIR)
+    parser.add_argument("--staging", action="store_true", help=f"Check the staged run in {STAGING_DIR}.")
     args = parser.parse_args()
+    global ROOT
+    if args.staging:
+        ROOT = STAGING_DIR
+        args.out_dir = args.out_dir / "staging"
+    print(f"Checking {ROOT}")
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
     cov = coverage()

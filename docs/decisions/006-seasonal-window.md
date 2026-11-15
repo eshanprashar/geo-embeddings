@@ -1,6 +1,6 @@
 # 006: Seasonal window and smoke mask for annual composites
 
-**Status:** Proposed (to be accepted on the #20 PR)
+**Status:** Accepted (2026-11-15)
 **Date:** 2026-11-15 · **Issue:** #20
 
 ## Context
@@ -40,7 +40,7 @@ Measured at Dixie 2020 (`python src/data/export_a480.py --smoke-report --fire di
 | Sensors | Landsat 8 and 9 together, Collection 2 Level 2 |
 | Observation count | Record `ndvi_n_obs`: per tile, the mean over its pixels of the number of clear observations in the window (0 for pixels with none) |
 
-The same window and median apply to the Clay composites (#24). Sentinel-2 has no `SR_QA_AEROSOL`, so #24 defines its own equivalent of the smoke mask (e.g. from the L2A aerosol optical thickness band) and records it in decision 003.
+The same window and median apply to the Clay composites (#24). Sentinel-2 has no `SR_QA_AEROSOL`, so #24 defines its own equivalent of the smoke mask (SCL does not flag smoke well; e.g. Cloud Score+, or the L2A aerosol optical thickness band) and records it in decision 003.
 
 **Marshall** keeps the same window. Its MTBS labels compare March scenes, so a Jun–Sep composite sees the landscape in a different phenological state from the labels. That is a known limitation and a poster caveat, not a reason to give one fire its own window.
 
