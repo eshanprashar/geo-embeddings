@@ -12,9 +12,9 @@ For each (product, fire, year):
      straight lines in Albers. The Python list of features is sliced into
      chunks of GEE_CHUNK_SIZE before any FeatureCollection is built (see
      docs/gotchas.md, "GEE 10 MB request payload limit").
-  2. The image is reduced with an unweighted mean combined with a count: only
-     pixels whose centres fall in the tile are used, each with weight 1. The
-     count is n_pixels.
+  2. The image is reduced with an unweighted mean, population std (decision 005,
+     #38) and count: only pixels whose centres fall in the tile are used, each
+     with weight 1. The count is n_pixels.
   3. The reduction runs in the source pixels' own projection, passed
      explicitly as crs + crsTransform. A mosaic or median of an
      ImageCollection otherwise defaults to EPSG:4326 at 1 degree.
@@ -176,9 +176,21 @@ def native_projection(col: ee.ImageCollection, product: str) -> dict:
     }
 
 
+STATS = ("mean", "stdDev", "count")  # Earth Engine output names
+
+
 def tile_reducer() -> ee.Reducer:
-    """Unweighted mean + count: pixels whose centres fall in the tile, weight 1 each."""
-    return ee.Reducer.mean().combine(ee.Reducer.count(), sharedInputs=True).unweighted()
+    """
+    Unweighted mean, std (decision 005) and count over the pixels whose centres
+    fall in the tile, weight 1 each. Earth Engine's stdDev is the population std
+    (checked against numpy ddof=0 by --verify).
+    """
+    return (
+        ee.Reducer.mean()
+        .combine(ee.Reducer.stdDev(), sharedInputs=True)
+        .combine(ee.Reducer.count(), sharedInputs=True)
+        .unweighted()
+    )
 
 
 def reduce_tiles(image: ee.Image, features: list[ee.Feature], proj: dict) -> ee.FeatureCollection:
@@ -193,11 +205,19 @@ def reduce_tiles(image: ee.Image, features: list[ee.Feature], proj: dict) -> ee.
     return reduced.map(lambda f: ee.Feature(None, f.toDictionary()))
 
 
-def split_outputs(props: dict, bands: list[str]) -> tuple[list, list]:
-    """(means, counts) per band from reducer output names ('{band}_mean' or bare 'mean')."""
-    if len(bands) == 1 and "mean" in props:
-        return [props.get("mean")], [props.get("count")]
-    return [props.get(f"{b}_mean") for b in bands], [props.get(f"{b}_count") for b in bands]
+def output_names(names, bands: list[str]) -> dict[str, list[str]]:
+    """Reducer output names per statistic: '{band}_{stat}', or bare '{stat}' for one band."""
+    if len(bands) == 1 and "mean" in names:
+        return {s: [s] for s in STATS}
+    return {s: [f"{b}_{s}" for b in bands] for s in STATS}
+
+
+def split_outputs(props: dict, bands: list[str]) -> dict[str, np.ndarray]:
+    """stat → per-band values from one reduceRegion result (missing stats are NaN)."""
+    return {
+        s: np.array([props.get(k) for k in keys], dtype=float)
+        for s, keys in output_names(props, bands).items()
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -312,15 +332,16 @@ def verify_tile(product: str, fire_key: str, year: int, tile_id: str | None = No
     proj = native_projection(col, product)
     geom = tile_rectangle(x0, y0, x1, y1)
 
-    def server(reducer: ee.Reducer) -> tuple[np.ndarray, np.ndarray]:
+    def server(reducer: ee.Reducer) -> dict[str, np.ndarray]:
         props = image.reduceRegion(
             reducer=reducer, geometry=geom, crs=proj["crs"], crsTransform=proj["crsTransform"], maxPixels=1e8
         ).getInfo()
-        means, counts = split_outputs(props, bands)
-        return np.array(means, dtype=float), np.array(counts, dtype=float)
+        return split_outputs(props, bands)
 
-    ee_mean, ee_count = server(tile_reducer())
-    w_mean, w_count = server(ee.Reducer.mean().combine(ee.Reducer.count(), sharedInputs=True))
+    ee_out = server(tile_reducer())
+    w_out = server(ee.Reducer.mean().combine(ee.Reducer.count(), sharedInputs=True))
+    ee_mean, ee_std, ee_count = ee_out["mean"], ee_out["stdDev"], ee_out["count"]
+    w_mean, w_count = w_out["mean"], w_out["count"]
 
     # Native pixels over the tile (+2 pixels margin), snapped to the source lattice.
     _, _, xoff, _, _, yoff = proj["crsTransform"]
@@ -355,16 +376,23 @@ def verify_tile(product: str, fire_key: str, year: int, tile_id: str | None = No
     sel = (ix == row["ix"]) & (iy == row["iy"]) & (arr["valid_mask"] > 0)
     local_count = int(sel.sum())
     local_mean = np.array([arr[b][sel].astype(float).mean() if local_count else np.nan for b in bands])
+    local_std0 = np.array([arr[b][sel].astype(float).std(ddof=0) if local_count else np.nan for b in bands])
+    local_std1 = np.array([arr[b][sel].astype(float).std(ddof=1) if local_count > 1 else np.nan for b in bands])
 
     diff = np.nanmax(np.abs(local_mean - ee_mean))
+    std_diff0 = np.nanmax(np.abs(local_std0 - ee_std))
+    std_diff1 = np.nanmax(np.abs(local_std1 - ee_std))
     w_diff = np.nanmax(np.abs(local_mean - w_mean))
     # Earth Engine may disagree on pixels whose centres sit millimetres from a tile
     # edge (seen: one AlphaEarth pixel 2.7 mm inside, Camp 2019). Allow such ties.
     ties = abs(local_count - ee_count[0])
-    ok = bool(ties <= 0.002 * local_count and np.all(ee_count == ee_count[0]) and diff < 1e-3)
+    ok = bool(ties <= 0.002 * local_count and np.all(ee_count == ee_count[0]) and diff < 1e-3
+              and std_diff0 < 1e-3)
     print(f"\n  tile {tile_id} ({product} {fire_key} {year}), lattice {proj['crs']} {proj['crsTransform']}")
     print(f"  n_pixels: local {local_count} | unweighted EE {int(ee_count[0])} | weighted EE {int(w_count[0])}")
     print(f"  max |mean diff| vs local: unweighted EE {diff:.2e} | weighted EE {w_diff:.2e}")
+    print(f"  max |std diff| vs local: population (ddof=0) {std_diff0:.2e} | sample (ddof=1) {std_diff1:.2e}"
+          f" | median std {np.nanmedian(ee_std):.4f}")
     print(f"  per-band counts equal: {bool(np.all(ee_count == ee_count[0]))}")
     print(f"  {'PASS' if ok else 'FAIL'}\n")
     return ok

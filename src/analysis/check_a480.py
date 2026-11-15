@@ -54,13 +54,15 @@ def coverage() -> pd.DataFrame:
                 if not path.exists():
                     rows.append({"product": product, "fire": fire_key, "year": year, "present": False})
                     continue
-                df = pd.read_parquet(path, columns=["tile_id", "n_pixels"])
+                std_col = "embedding_std" if product == "alphaearth" else "ndvi_std"
+                df = pd.read_parquet(path, columns=["tile_id", "n_pixels", std_col])
                 n = df["n_pixels"].to_numpy()
                 rows.append({
                     "product": product, "fire": fire_key, "year": year, "present": True,
                     "tiles": len(df),
                     "matches_grid": len(df) == len(grid_ids) and bool((df["tile_id"].to_numpy() == grid_ids).all()),
                     "empty": int((n == 0).sum()),
+                    "std_null": int(df[std_col].isna().sum()),  # decision 005: null iff n_pixels < 2
                     "full": int((n >= FULL * spec["expected_pixels"]).sum()),
                     "full_share": float((n >= FULL * spec["expected_pixels"]).mean()),
                     "n_pixels_p5": float(np.percentile(n, 5)),
@@ -139,6 +141,7 @@ def main() -> None:
     if len(present):
         print("\nShare of tiles ≥ 90% full (mean over years):")
         print(present.pivot_table(index="fire", columns="product", values="full_share").round(3).to_string())
+        print(f"\nTiles with null std (sum): {int(present['std_null'].sum())}")
         print("\nEmpty tiles (sum over years):")
         print(present.pivot_table(index="fire", columns="product", values="empty", aggfunc="sum").to_string())
         plot_n_pixels(args.out_dir / "n_pixels_hist.png")

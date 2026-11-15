@@ -3,14 +3,17 @@ ingest_a480.py — Earth Engine CSVs from export_a480.py → per-tile parquet (#
 
 Input:  data/raw/{product}_a480/{fire}_{product}_{year}_a480_chunk{NNN}.csv
         (--download copies them from the Drive folder {product}_a480/)
-Output: data/processed/{product}/{fire}_{year}_a480.parquet, the decision 001 contract:
-        one row per grid tile, in grid order
-          fire_key   str
-          year       int
-          tile_id    str
-          n_pixels   int     native pixels averaged (0 if none)
-          embedding  list<float32>[64]   (alphaearth; null if n_pixels == 0)
-          ndvi       float               (ndvi; null if n_pixels == 0)
+Output: data/processed/{product}/{fire}_{year}_a480.parquet, the decision 001
+        contract plus the std columns of decision 005 (#38); one row per grid
+        tile, in grid order
+          fire_key       str
+          year           int
+          tile_id        str
+          n_pixels       int                 native pixels averaged (0 if none)
+          embedding      list<float32>[64]   alphaearth; null if n_pixels == 0
+          embedding_std  list<float32>[64]   alphaearth; population std; null if n_pixels < 2
+          ndvi           float               ndvi; null if n_pixels == 0
+          ndvi_std       float               ndvi; population std; null if n_pixels < 2
 
 A fire-year is ingested only when every chunk is present. Existing outputs are
 kept unless --force. The 500 m files ({fire}_alphaearth_{year}_500.parquet,
@@ -36,7 +39,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from constants import DATA_ROOT, FIRES, PROCESSED_DIR
 from grid import load_grid
-from export_a480 import PRODUCTS, YEARS, n_chunks, task_description
+from export_a480 import PRODUCTS, YEARS, n_chunks, output_names, task_description
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
@@ -48,13 +51,6 @@ def raw_dir(product: str) -> Path:
 
 def output_path(product: str, fire_key: str, year: int) -> Path:
     return PROCESSED_DIR / product / f"{fire_key}_{year}_a480.parquet"
-
-
-def value_columns(columns: pd.Index, bands: list[str]) -> tuple[list[str], list[str]]:
-    """(mean columns, count columns) as Earth Engine names combined-reducer outputs."""
-    if len(bands) == 1 and "mean" in columns:
-        return ["mean"], ["count"]
-    return [f"{b}_mean" for b in bands], [f"{b}_count" for b in bands]
 
 
 def download(products: list[str]) -> None:
@@ -124,8 +120,9 @@ def read_chunks(product: str, fire_key: str, year: int, n_tiles: int, input_dir:
 def to_contract(raw: pd.DataFrame, grid_ids: pd.Series, product: str, fire_key: str, year: int) -> pa.Table:
     """Validate an export and shape it into one row per grid tile."""
     bands = PRODUCTS[product]["bands"]
-    mean_cols, count_cols = value_columns(raw.columns, bands)
-    absent = [c for c in ["tile_id", *mean_cols, *count_cols] if c not in raw.columns]
+    names = output_names(raw.columns, bands)
+    mean_cols, std_cols, count_cols = names["mean"], names["stdDev"], names["count"]
+    absent = [c for c in ["tile_id", *mean_cols, *std_cols, *count_cols] if c not in raw.columns]
     if absent:
         raise ValueError(f"columns missing from export: {absent[:5]}…")
 
@@ -152,6 +149,11 @@ def to_contract(raw: pd.DataFrame, grid_ids: pd.Series, product: str, fire_key: 
     bad = has & np.isnan(values).any(axis=1)
     if bad.any():
         raise ValueError(f"{bad.sum()} tiles have n_pixels > 0 but a null mean")
+    stds = df[std_cols].to_numpy(dtype="float64")
+    has_std = n_pixels >= 2  # decision 005: null when n_pixels < 2
+    bad = has_std & np.isnan(stds).any(axis=1)
+    if bad.any():
+        raise ValueError(f"{bad.sum()} tiles have n_pixels >= 2 but a null std")
 
     columns = {
         "fire_key": pa.array([fire_key] * len(df), pa.string()),
@@ -160,12 +162,16 @@ def to_contract(raw: pd.DataFrame, grid_ids: pd.Series, product: str, fire_key: 
         "n_pixels": pa.array(n_pixels),
     }
     if product == "alphaearth":
-        emb = values.astype("float32")
+        list_f32 = pa.list_(pa.float32())
         columns["embedding"] = pa.array(
-            [row if ok else None for row, ok in zip(emb, has)], type=pa.list_(pa.float32())
+            [r if ok else None for r, ok in zip(values.astype("float32"), has)], type=list_f32
+        )
+        columns["embedding_std"] = pa.array(
+            [r if ok else None for r, ok in zip(stds.astype("float32"), has_std)], type=list_f32
         )
     else:
         columns["ndvi"] = pa.array(np.where(has, values[:, 0], np.nan), from_pandas=True)
+        columns["ndvi_std"] = pa.array(np.where(has_std, stds[:, 0], np.nan), from_pandas=True)
     return pa.table(columns)
 
 

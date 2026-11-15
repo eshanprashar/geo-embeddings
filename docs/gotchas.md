@@ -57,6 +57,7 @@ Batch exports can sit in the queue for hours before running. Launch them early a
 - **Pass the source projection explicitly.** `reduceRegions(..., crs=..., crsTransform=...)` on a mosaic or median; otherwise Earth Engine works in EPSG:4326. `export_a480.native_projection()` reads it from the source images.
 - **AlphaEarth tiles are stored south-up**: their transform is `[10, 0, x, 0, +10, y]`. Same lattice as a north-up 10 m grid; just do not assert a negative y scale.
 - **Use `.unweighted()`** for the centre-in rule. On a 480 m tile the default weighted reducer takes ~2,410 AlphaEarth pixels (every pixel touching the tile) instead of ~2,304, and ~290 Landsat pixels instead of 256.
+- **`ee.Reducer.stdDev()` is the population std** (numpy `ddof=0`), as decision 005 asks: on a tile with identical pixel sets it matched `ddof=0` to 5e-16 and differed from `ddof=1` by 2e-4.
 - **Edge ties:** Earth Engine's unweighted count differs from an exact local centre-in count by 1–2 AlphaEarth pixels per tile (~0.1%), for centres millimetres from a tile edge; Landsat matched exactly. `export_a480.py --verify` allows this.
 - **Landsat scenes at Creek and Dixie come in two UTM zones** (10 and 11): about a third of Creek scenes and 15% of Dixie scenes. They are resampled (nearest neighbour) into the majority zone before the median. Camp, Marshall and Hermits Peak are single-zone.
 
