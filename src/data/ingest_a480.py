@@ -14,6 +14,8 @@ Output: data/processed/{product}/{fire}_{year}_a480.parquet, the decision 001
           embedding_std  list<float32>[64]   alphaearth; population std; null if n_pixels < 2
           ndvi           float               ndvi; null if n_pixels == 0
           ndvi_std       float               ndvi; population std; null if n_pixels < 2
+          ndvi_n_obs     float               ndvi; mean over the tile's pixels of the number of
+                                             clear Jun–Sep observations (0 for pixels with none)
 
 A fire-year is ingested only when every chunk is present. Existing outputs are
 kept unless --force. The 500 m files ({fire}_alphaearth_{year}_500.parquet,
@@ -39,7 +41,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from constants import DATA_ROOT, FIRES, PROCESSED_DIR
 from grid import load_grid
-from export_a480 import PRODUCTS, YEARS, n_chunks, output_names, task_description
+from export_a480 import EXTRA_BANDS, PRODUCTS, YEARS, n_chunks, output_names, task_description
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
@@ -122,7 +124,8 @@ def to_contract(raw: pd.DataFrame, grid_ids: pd.Series, product: str, fire_key: 
     bands = PRODUCTS[product]["bands"]
     names = output_names(raw.columns, bands)
     mean_cols, std_cols, count_cols = names["mean"], names["stdDev"], names["count"]
-    absent = [c for c in ["tile_id", *mean_cols, *std_cols, *count_cols] if c not in raw.columns]
+    extra_cols = {f"{band}_mean": out for band, out in EXTRA_BANDS.get(product, {}).items()}
+    absent = [c for c in ["tile_id", *mean_cols, *std_cols, *count_cols, *extra_cols] if c not in raw.columns]
     if absent:
         raise ValueError(f"columns missing from export: {absent[:5]}…")
 
@@ -172,6 +175,8 @@ def to_contract(raw: pd.DataFrame, grid_ids: pd.Series, product: str, fire_key: 
     else:
         columns["ndvi"] = pa.array(np.where(has, values[:, 0], np.nan), from_pandas=True)
         columns["ndvi_std"] = pa.array(np.where(has_std, stds[:, 0], np.nan), from_pandas=True)
+    for src, out in extra_cols.items():
+        columns[out] = pa.array(df[src].to_numpy(dtype="float64"), from_pandas=True)
     return pa.table(columns)
 
 

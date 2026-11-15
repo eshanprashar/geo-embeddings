@@ -55,7 +55,8 @@ def coverage() -> pd.DataFrame:
                     rows.append({"product": product, "fire": fire_key, "year": year, "present": False})
                     continue
                 std_col = "embedding_std" if product == "alphaearth" else "ndvi_std"
-                df = pd.read_parquet(path, columns=["tile_id", "n_pixels", std_col])
+                extra = ["ndvi_n_obs"] if product == "ndvi" else []
+                df = pd.read_parquet(path, columns=["tile_id", "n_pixels", std_col, *extra])
                 n = df["n_pixels"].to_numpy()
                 rows.append({
                     "product": product, "fire": fire_key, "year": year, "present": True,
@@ -68,6 +69,7 @@ def coverage() -> pd.DataFrame:
                     "n_pixels_p5": float(np.percentile(n, 5)),
                     "n_pixels_median": float(np.median(n)),
                     "n_pixels_p95": float(np.percentile(n, 95)),
+                    "n_obs_mean": float(df["ndvi_n_obs"].mean()) if extra else np.nan,
                 })
     return pd.DataFrame(rows)
 
@@ -142,6 +144,10 @@ def main() -> None:
         print("\nShare of tiles ≥ 90% full (mean over years):")
         print(present.pivot_table(index="fire", columns="product", values="full_share").round(3).to_string())
         print(f"\nTiles with null std (sum): {int(present['std_null'].sum())}")
+        ndvi = present[present["product"] == "ndvi"]
+        if len(ndvi):
+            print("\nNDVI clear observations per pixel, Jun–Sep (Landsat 9 from 2022):")
+            print(ndvi.pivot_table(index="fire", columns="year", values="n_obs_mean").round(1).to_string())
         print("\nEmpty tiles (sum over years):")
         print(present.pivot_table(index="fire", columns="product", values="empty", aggfunc="sum").to_string())
         plot_n_pixels(args.out_dir / "n_pixels_hist.png")

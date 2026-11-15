@@ -19,8 +19,12 @@ For each (product, fire, year):
      explicitly as crs + crsTransform. A mosaic or median of an
      ImageCollection otherwise defaults to EPSG:4326 at 1 degree.
        alphaearth  GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL, 64 bands, 10 m UTM
-       ndvi        Landsat 8/9 C2 L2, Jun 1 – Sep 30 median NDVI, QA mask from
-                   export_ndvi.compute_landsat_ndvi, 30 m UTM
+       ndvi        Landsat 8/9 C2 L2, Jun 1 – Sep 30 (decision 006), 30 m UTM.
+                   Pixels masked by the QA_PIXEL cloud/shadow/snow bits
+                   (export_ndvi.compute_landsat_ndvi) and by high aerosol
+                   (SR_QA_AEROSOL bits 6–7 == 3: smoke). Bands: NDVI (median of
+                   the clear observations) and n_obs (number of clear
+                   observations per pixel, 0 if none).
   4. Each chunk is exported to Drive as CSV, without geometry:
        Drive folder {product}_a480/, file {fire}_{product}_{year}_a480_chunk{NNN}.csv
      Launched task IDs are appended to data/raw/gee_tasks/a480_tasks.jsonl.
@@ -30,6 +34,7 @@ Usage (from the project root):
     python src/data/export_a480.py --dry-run          # projections + chunk plan, nothing launched
     python src/data/export_a480.py                    # launch all products, fires, years
     python src/data/export_a480.py --status           # state of the a480 tasks
+    python src/data/export_a480.py --smoke-report --fire dixie_fire --years 2020
 """
 
 import argparse
@@ -75,6 +80,14 @@ PRODUCTS = {
     "alphaearth": {"scale": 10, "bands": EMBEDDING_BANDS, "proj_band": EMBEDDING_BANDS[0], "expected_pixels": 2304},
     "ndvi": {"scale": 30, "bands": ["NDVI"], "proj_band": "SR_B4", "expected_pixels": 256},
 }
+# Extra bands reduced with the product but not part of its value/std/count:
+# their tile mean is written to the named column.
+EXTRA_BANDS = {"ndvi": {"n_obs": "ndvi_n_obs"}}
+
+# SR_QA_AEROSOL bits 6–7 are the aerosol level: 0 climatology, 1 low, 2 medium,
+# 3 high (Landsat 8/9 C2 L2; checked in the Earth Engine catalog 2026-11-15).
+AEROSOL_LEVEL_SHIFT = 6
+AEROSOL_HIGH = 3
 
 # reduceRegions splits each chunk into smaller pieces when tileScale > 1, which
 # avoids "Computed value is too large" for 64 bands x ~2,300 pixels x 5,000 tiles.
@@ -130,16 +143,38 @@ def source_image(product: str, year: int, region: ee.Geometry) -> tuple[ee.Image
         )
         return col.mosaic().select(EMBEDDING_BANDS), col
     if product == "ndvi":
-        start = ee.Date.fromYMD(year, SEASON_START_MONTH, 1)
-        end = ee.Date.fromYMD(year, SEASON_END_MONTH, 1).advance(1, "month")  # end is exclusive
-        col = (
-            ee.ImageCollection(LANDSAT_8)
-            .merge(ee.ImageCollection(LANDSAT_9))
-            .filterDate(start, end)
-            .filterBounds(region)
-        )
-        return col.map(compute_landsat_ndvi).median(), col
+        col = landsat_collection(year, region)
+        clear = col.map(clear_ndvi)
+        return ndvi_bands(clear), col
     raise ValueError(f"Unknown product '{product}'")
+
+
+def landsat_collection(year: int, region: ee.Geometry) -> ee.ImageCollection:
+    """Landsat 8/9 C2 L2 scenes over the region in the Jun 1 – Sep 30 window."""
+    start = ee.Date.fromYMD(year, SEASON_START_MONTH, 1)
+    end = ee.Date.fromYMD(year, SEASON_END_MONTH, 1).advance(1, "month")  # end is exclusive
+    return (
+        ee.ImageCollection(LANDSAT_8)
+        .merge(ee.ImageCollection(LANDSAT_9))
+        .filterDate(start, end)
+        .filterBounds(region)
+    )
+
+
+def not_high_aerosol(image: ee.Image) -> ee.Image:
+    level = image.select("SR_QA_AEROSOL").rightShift(AEROSOL_LEVEL_SHIFT).bitwiseAnd(3)
+    return level.neq(AEROSOL_HIGH)
+
+
+def clear_ndvi(image: ee.Image, smoke_mask: bool = True) -> ee.Image:
+    """NDVI with the 500 m run's QA_PIXEL mask, plus the high-aerosol (smoke) mask."""
+    ndvi = ee.Image(compute_landsat_ndvi(image))  # copyProperties returns an Element
+    return ndvi.updateMask(not_high_aerosol(image)) if smoke_mask else ndvi
+
+
+def ndvi_bands(clear: ee.ImageCollection) -> ee.Image:
+    """NDVI median of the clear observations + n_obs (clear observations per pixel, 0 if none)."""
+    return clear.median().addBands(clear.count().unmask(0).rename("n_obs"))
 
 
 def native_projection(col: ee.ImageCollection, product: str) -> dict:
@@ -399,6 +434,75 @@ def verify_tile(product: str, fire_key: str, year: int, tile_id: str | None = No
 
 
 # ---------------------------------------------------------------------------
+# Smoke mask report (issue #20): effect of the high-aerosol mask on one fire-year
+# ---------------------------------------------------------------------------
+def smoke_report(fire_key: str, year: int, out_dir: str = "results/a480_checks") -> None:
+    """
+    Share of clear observations the high-aerosol mask removes, per scene and in
+    total, and tile NDVI with vs without it. Interactive (getInfo), chunked.
+    Writes {out_dir}/smoke_{fire}_{year}_tiles.csv and _scenes.csv.
+    """
+    import pandas as pd
+
+    grid = load_grid(fire_key)
+    region = grid_region(grid)
+    col = landsat_collection(year, region)
+    proj = native_projection(col, "ndvi")
+
+    # Per scene: share of cloud-clear pixels over the grid envelope flagged high aerosol (300 m sample).
+    def scene_stats(im):
+        clear = ee.Image(compute_landsat_ndvi(im)).mask().gt(0)
+        high = not_high_aerosol(im).Not().And(clear)
+        stats = ee.Image.cat(clear.rename("clear"), high.rename("high")).reduceRegion(
+            ee.Reducer.sum(), region, scale=300, crs=proj["crs"], maxPixels=1e9
+        )
+        return ee.Feature(None, stats).set({"date": im.date().format("YYYY-MM-dd"), "id": im.get("system:index")})
+
+    scenes = pd.DataFrame([f["properties"] for f in col.map(scene_stats).getInfo()["features"]])
+    scenes["high_share_of_clear"] = scenes["high"] / scenes["clear"].where(scenes["clear"] > 0)
+    scenes = scenes.sort_values("date")
+
+    without = col.map(lambda im: clear_ndvi(im, smoke_mask=False))
+    with_mask = col.map(clear_ndvi)
+    image = ndvi_bands(without).rename(["ndvi_nomask", "n_obs_nomask"]).addBands(
+        ndvi_bands(with_mask).rename(["ndvi", "n_obs"])
+    )
+    feats = tile_features(grid)
+    rows = []
+    for c in range(n_chunks(len(feats))):
+        fc = image.reduceRegions(
+            collection=ee.FeatureCollection(feats[c * GEE_CHUNK_SIZE:(c + 1) * GEE_CHUNK_SIZE]),
+            reducer=ee.Reducer.mean().unweighted(),
+            crs=proj["crs"], crsTransform=proj["crsTransform"], tileScale=TILE_SCALE,
+        ).map(lambda f: ee.Feature(None, f.toDictionary()))
+        rows += [f["properties"] for f in fc.getInfo()["features"]]
+        logger.info(f"  chunk {c}: {len(rows):,} tiles")
+    tiles = pd.DataFrame(rows)
+    for col_name in ("ndvi", "ndvi_nomask"):
+        if col_name not in tiles:
+            tiles[col_name] = np.nan
+    tiles["d_ndvi"] = tiles["ndvi"] - tiles["ndvi_nomask"]
+
+    os.makedirs(out_dir, exist_ok=True)
+    scenes.to_csv(f"{out_dir}/smoke_{fire_key}_{year}_scenes.csv", index=False)
+    tiles.to_csv(f"{out_dir}/smoke_{fire_key}_{year}_tiles.csv", index=False)
+
+    removed = 1 - tiles["n_obs"].sum() / tiles["n_obs_nomask"].sum()
+    d = tiles["d_ndvi"].dropna()
+    lost = int((tiles["ndvi"].isna() & tiles["ndvi_nomask"].notna()).sum())
+    print(f"\nSmoke mask, {fire_key} {year} ({len(scenes)} scenes, {len(tiles):,} tiles)")
+    print(f"  clear observations removed: {removed:.1%} "
+          f"(mean per pixel {tiles['n_obs_nomask'].mean():.2f} → {tiles['n_obs'].mean():.2f})")
+    print(f"  tiles that lose every observation: {lost}")
+    print(f"  tile ΔNDVI (with − without mask): mean {d.mean():+.4f}, median {d.median():+.4f}, "
+          f"p5 {d.quantile(0.05):+.4f}, p95 {d.quantile(0.95):+.4f}")
+    print(f"  tiles with |ΔNDVI| > 0.02: {(d.abs() > 0.02).mean():.1%}; > 0.05: {(d.abs() > 0.05).mean():.1%}")
+    print("  scenes with high aerosol (share of cloud-clear pixels over the grid envelope, 300 m sample):")
+    for _, r in scenes[scenes["high_share_of_clear"] > 0.01].iterrows():
+        print(f"    {r['date']}  {r['id']:<28} {r['high_share_of_clear']:.1%}")
+
+
+# ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
 def main() -> None:
@@ -411,6 +515,7 @@ def main() -> None:
     parser.add_argument("--status", action="store_true", help="Show a480 task states and exit.")
     parser.add_argument("--verify", action="store_true", help="Check one tile against a local calculation.")
     parser.add_argument("--tile", default=None, help="Tile for --verify (default: a fully burned tile).")
+    parser.add_argument("--smoke-report", action="store_true", help="NDVI with vs without the aerosol mask.")
     args = parser.parse_args()
 
     ee.Initialize(project=GEE_PROJECT)
@@ -421,6 +526,12 @@ def main() -> None:
 
     products = list(PRODUCTS) if args.product == "all" else [args.product]
     fires = list(FIRES) if args.fire == "all" else [args.fire]
+
+    if args.smoke_report:
+        for f in fires:
+            for y in args.years:
+                smoke_report(f, y)
+        return
 
     if args.verify:
         results = [verify_tile(p, f, args.years[0], args.tile) for f in fires for p in products]

@@ -11,6 +11,7 @@ Keep this table current: add a row when a record is written, and update the stat
 | # | Decision | Status | Issue | Downstream handoff |
 |---|---|---|---|---|
 | [001](001-canonical-grid.md) | Canonical 480 m grid on the MTBS lattice, 2 km ring, output contract | Accepted 2026-11-15 | #19 | #20, #21, #22, #26, #28, #29, #30 |
+| [006](006-seasonal-window.md) | Jun 1 – Sep 30 median composites, high-aerosol (smoke) mask, `ndvi_n_obs` | Proposed 2026-11-15 | #20 | #24 |
 
 ## Handoff to downstream issues
 
