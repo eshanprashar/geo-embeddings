@@ -1,6 +1,6 @@
 # Workplan: December 2026 conference
 
-**Status:** draft for review · **Owner:** Eshan · **Last updated:** 2026-11-15
+**Status:** draft for review · **Owner:** Eshan · **Last updated:** 2026-11-15 (pm)
 
 ## Goal
 
@@ -41,6 +41,7 @@ The abstract sets the scope. Each claim maps to work:
 
 - Multi-scale panel: the same metric at 30 / 120 / 240 / 480 m (90 m does not nest in 480; decision 001).
 - Clay for extra years (sensitivity pairs).
+- Event-timed Clay pair for Camp (#45): just before ignition vs just after containment, next to the summer pair. Shows what timing the input buys, which only Clay can do. 25–29 Nov block, only if the 24 Nov go/no-go is a go.
 - Recovery teaser for Camp (not in the abstract).
 
 ### Won't (for December)
@@ -62,7 +63,8 @@ Dependencies flow downward; items at the same level can run in parallel sessions
 2. Clay pipeline #23 (needs only the grid, not 1a–1c)
    ├── 2a. Imagery: Sentinel-2 Jun–Sep composites #24
    ├── 2b. Inference: Clay v1.5 on GPU VM #25
-   └── 2c. Aggregate to grid tiles + Camp go/no-go #26
+   ├── 2c. Aggregate to grid tiles + Camp go/no-go #26
+   └── 2d. Event-timed Clay pair, Camp (Should) #45
 3. Analysis #27 (needs 1; Clay rows need 2)
    ├── 3a. Extent metrics #28
    ├── 3b. Severity metrics #29
@@ -96,8 +98,8 @@ Analysis code (3c, 3d) can be developed on the existing AlphaEarth data while 1 
 | 002 | Fire-year condition: add E−1→E0 and E0→E+1 pairs as sensitivity results for AlphaEarth and TESSERA; primary pairs stay the headline; all pairs reported. Not applied to Clay (its fire-year composite would be a median across the fire) | Agreed in principle |
 | 003 | Clay input: one cloud-free Sentinel-2 Jun–Sep median composite per primary year (same window as NDVI); Clay v1.5; patch-level embeddings averaged into tiles; one fixed chip grid reused every year, ideally overlapping windows. Precomputed Clay is effectively ruled out: published Clay products are 2.56–5.12 km patches or 2024+ only (Stewart et al., arXiv 2608.03410, Table 2; comment on #24); #24 does a 15-minute confirmation. The recipe is part of the result: fix it before seeing results and state it on the poster ("Clay v1.5 on a Jun–Sep Sentinel-2 median") | To decide in issue 2 |
 | 004 | Change readouts: keep cosine distance (training-free); add the difference vector (post − pre) → PCA → linear model under spatial block CV, which also puts 64-, 128- and 1024-d products on equal footing | Proposed |
-| 005 | Tile pooling stores a per-dimension std (`embedding_std`, `ndvi_std`) alongside the mean; amends 001's output contract. Cheap now, a full re-export later. Using it in analysis is optional (pooling result: Corley, Robinson et al., arXiv 2603.02080) | Proposed (#38) |
-| 006 | Seasonal window for NDVI and Clay: Jun 1 – Sep 30 median, with a high-aerosol (smoke) mask and a per-tile clear-observation count. Brackets MTBS's own pre/post scene dates for 4 of 5 fires; Marshall (MTBS used March scenes) is a stated limitation | Proposed (#20) |
+| 005 | Tile pooling stores per-dimension **std, min and max** alongside the mean (`embedding_std/_min/_max`, `ndvi_std/_min/_max`); population std; all four are mergeable across source tiles and grid levels; median rejected (not mergeable). Amends 001's output contract. Use in analysis is optional (mean-only vs mean + stats under block CV) | **Accepted 2026-11-15** (`docs/decisions/005-tile-pooling-stats.md`, #38) |
+| 006 | Seasonal window for NDVI and Clay: Jun 1 – Sep 30 median, high-aerosol (smoke) mask, per-tile clear-observation count. **The window follows the evaluation target:** MTBS used an *extended assessment* (same-season scenes about a year apart, including delayed mortality) at Camp, Creek, Dixie and Hermits Peak, and a Jun–Sep composite a year after the fire measures the same thing. Also gives the same season pre/post, the same window as NDVI and the most clear scenes. Marshall (MTBS *initial* assessment, March scenes) is a stated limitation. Event-timed windows answer a different question (rapid assessment), tracked as #45 | Proposed (`docs/decisions/006-seasonal-window.md`, #20; accept on #20's PR) |
 
 ## Open questions
 
