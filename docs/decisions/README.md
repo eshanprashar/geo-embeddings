@@ -2,7 +2,7 @@
 
 One file per decision that shapes results or is costly to reverse: `NNN-short-title.md`, numbered in order. Proposed decisions are listed in the active plan (`docs/plans/`); a record is written when the decision is made, usually inside the issue that makes it.
 
-Records are not edited after they are accepted. A later decision that overturns one gets a new record with `Supersedes: NNN`, and the old record's status becomes `Superseded by NNN`.
+Records are not edited after they are accepted. A later decision that overturns one gets a new record with `Supersedes: NNN`, and the old record's status becomes `Superseded by NNN`. A decision that only adds to one gets a new record with `Amends: NNN`. The old record stays in force and gets one-line `Amended by NNN` pointers (in its header and the amended section), and nothing else in it changes.
 
 ## Index
 
@@ -10,7 +10,8 @@ Keep this table current: add a row when a record is written, and update the stat
 
 | # | Decision | Status | Issue | Downstream handoff |
 |---|---|---|---|---|
-| [001](001-canonical-grid.md) | Canonical 480 m grid on the MTBS lattice, 2 km ring, output contract | Accepted 2026-11-15 | #19 | #20, #21, #22, #26, #28, #29, #30 |
+| [001](001-canonical-grid.md) | Canonical 480 m grid on the MTBS lattice, 2 km ring, output contract (amended by 005) | Accepted 2026-11-15 | #19 | #20, #21, #22, #26, #28, #29, #30 |
+| [005](005-tile-pooling-stats.md) | Tile pooling stores per-dimension std, min and max alongside the mean (amends 001) | Accepted 2026-11-15 | #38 | #20, #21, #26 |
 
 ## Handoff to downstream issues
 
@@ -22,7 +23,7 @@ When a decision is accepted, add a `## Handoff from #N` section to the **body** 
 # NNN: Title
 
 **Status:** Proposed | Accepted | Superseded by NNN
-**Date:** YYYY-MM-DD · **Issue:** #N
+**Date:** YYYY-MM-DD · **Issue:** #N · (optional) **Supersedes:** / **Amends:** NNN
 
 ## Context
 What forces the decision; what we measured.

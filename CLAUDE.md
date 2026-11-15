@@ -107,7 +107,8 @@ geo-embeddings/
 │       ├── recovery_trajectory.py   # RQ3: distance from baseline, every year
 │       ├── recovery_comparison.py   # RQ3: embedding vs NDVI recovery, by severity
 │       ├── plot_tile_grid.py        # README figure: perimeter → tiles
-│       └── plot_canonical_grid.py   # Decision 001 figure: a480 grid over MTBS
+│       ├── plot_canonical_grid.py   # Decision 001 figure: a480 grid over MTBS
+│       └── plot_extraction_paths.py # How AE / TESSERA / Clay pixels reach the grid
 │
 ├── notebooks/                       # Exploration only
 │
@@ -183,7 +184,7 @@ python src/run_rq1.py --fire camp_fire --model tessera                # RQ1 Step
 
 ## Tile Grid
 
-**Canonical grid** (`docs/decisions/001-canonical-grid.md`, `src/grid.py`): 480 m tiles on the MTBS pixel lattice in EPSG:5070, corners at `15 + 480·k`, `tile_id = a480_{ix}_{iy}` from the global lattice, covering every tile within 2 km of the perimeter. Grid files: `data/processed/grid/{fire}_a480.parquet`. New per-tile outputs follow the output contract in decision 001 (`{product}/{fire}_{year}_a480.parquet`, one row per grid tile, `n_pixels`, unweighted centre-in mean). Load the grid with `grid.load_grid(fire)`; never build a grid inside an extractor.
+**Canonical grid** (`docs/decisions/001-canonical-grid.md`, `src/grid.py`): 480 m tiles on the MTBS pixel lattice in EPSG:5070, corners at `15 + 480·k`, `tile_id = a480_{ix}_{iy}` from the global lattice, covering every tile within 2 km of the perimeter. Grid files: `data/processed/grid/{fire}_a480.parquet`. New per-tile outputs follow the output contract in decision 001 (`{product}/{fire}_{year}_a480.parquet`, one row per grid tile, `n_pixels`, unweighted centre-in mean), plus per-dimension std, min and max of the same pixels (decision 005). Load the grid with `grid.load_grid(fire)`; never build a grid inside an extractor.
 
 **Legacy grids** (the 500 m outputs, kept for comparison): `tile_id = {fire}_500_{col}_{row}` counted from each grid's own origin. AlphaEarth, NDVI and MTBS severity share one degree-based grid; TESSERA has its own per-fire UTM grid and is **misregistered** against the others (see `docs/gotchas.md`). Do not join products on `tile_id` across different grids.
 
