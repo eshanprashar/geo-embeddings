@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# start-issue: open a GitHub issue in its own git worktree and VS Code window,
+# with Claude Code started in that window's terminal and primed to read the issue.
+#
+#   start-issue 38          # or: start-issue '#38'
+#   start-issue 38 --no-open      # create/reuse the worktree only
+#   start-issue 38 --no-install   # skip `poetry install` on first open
+#   start-issue 38 --force        # allow a closed issue
+#
+# What it does
+#   1. Reads the issue title with `gh` and derives the branch `<type>/<N>-<slug>`
+#      (type from the conventional-commit prefix of the title).
+#   2. Creates ../<repo>-<N> as a worktree on that branch from origin/main
+#      (no upstream, so a bare `git push` can never target main). Reuses an
+#      existing worktree or branch for the issue if there is one.
+#   3. Writes .vscode/tasks.json with a folder-open task. The `code` CLI cannot
+#      run commands in a window's terminal, so VS Code itself starts Claude:
+#      first open: `poetry install`, then `claude "<prompt>"`;
+#      later opens: `claude --continue`.
+#      These helper files are git-excluded (shared .git/info/exclude).
+#   4. Opens the worktree in a new VS Code window.
+#
+# Clean up after the PR merges:  git worktree remove ../<repo>-<N>
+
+set -euo pipefail
+
+usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; }
+
+num=""; open=1; install=1; force=0
+for arg in "$@"; do
+  case "$arg" in
+    -h|--help) usage; exit 0 ;;
+    --no-open) open=0 ;;
+    --no-install) install=0 ;;
+    --force) force=1 ;;
+    *) num="${arg#\#}" ;;
+  esac
+done
+[[ "$num" =~ ^[0-9]+$ ]] || { usage; exit 1; }
+
+die() { echo "start-issue: $*" >&2; exit 1; }
+
+# --- Locate the main checkout (works from any worktree and through a symlink) --
+script_path="$(readlink -f "${BASH_SOURCE[0]}")"
+common_dir="$(git -C "$(dirname "$script_path")" rev-parse --path-format=absolute --git-common-dir)"
+main_dir="$(dirname "$common_dir")"
+repo_name="$(basename "$main_dir")"
+wt="$(dirname "$main_dir")/${repo_name}-${num}"
+cd "$main_dir"
+
+# --- Issue -------------------------------------------------------------------
+command -v gh >/dev/null || die "gh (GitHub CLI) not found"
+info="$(gh issue view "$num" --json state,title -q '.state + "\t" + .title')" \
+  || die "could not read issue #$num"
+state="${info%%$'\t'*}"; title="${info#*$'\t'}"
+echo "Issue #$num: $title [$state]"
+
+[[ "$state" == "OPEN" || $force -eq 1 ]] || die "issue #$num is $state (use --force to open it anyway)"
+
+type="task"; rest="$title"
+if [[ "$title" =~ ^([a-z]+)(\([^\)]*\))?:[[:space:]]*(.*)$ ]]; then
+  type="${BASH_REMATCH[1]}"; rest="${BASH_REMATCH[3]}"
+fi
+[[ "$type" == "epic" ]] && die "#$num is an epic (a tracker); start one of its sub-issues instead"
+
+slug="$(printf '%s' "$rest" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' \
+        | cut -d- -f1-5 | cut -c1-40 | sed -E 's/-+$//')"
+branch="${type}/${num}-${slug}"
+
+# --- Worktree ----------------------------------------------------------------
+git fetch --quiet origin
+
+existing_wt="$(git worktree list --porcelain | awk -v p="$wt" '$1=="worktree" && substr($0,10)==p {print "yes"}')"
+if [[ -n "$existing_wt" ]]; then
+  branch="$(git -C "$wt" branch --show-current)"
+  echo "Reusing worktree $wt ($branch)"
+else
+  [[ -e "$wt" ]] && die "$wt exists but is not a worktree of this repo"
+  # An existing branch for this issue (local or on origin) wins over a new name.
+  found="$(git for-each-ref --format='%(refname:short)' "refs/heads/*/${num}-*" | head -1)"
+  if [[ -z "$found" ]]; then
+    found="$(git for-each-ref --format='%(refname:short)' "refs/remotes/origin/*/${num}-*" | head -1)"
+    found="${found#origin/}"
+  fi
+  if [[ -n "$found" ]]; then
+    branch="$found"
+    echo "Creating worktree $wt on existing branch $branch"
+    git worktree add --quiet "$wt" "$branch"
+  else
+    echo "Creating worktree $wt on new branch $branch (from origin/main)"
+    git worktree add --quiet --no-track -b "$branch" "$wt" origin/main
+  fi
+fi
+
+# --- Folder-open task that starts Claude --------------------------------------
+exclude="$common_dir/info/exclude"
+mkdir -p "$(dirname "$exclude")"; touch "$exclude"
+for pat in /.vscode/tasks.json /.vscode/claude-issue.sh /.vscode/claude-issue-prompt.md /.vscode/.claude-issue-started; do
+  grep -qxF "$pat" "$exclude" || echo "$pat" >> "$exclude"
+done
+
+vs="$wt/.vscode"; mkdir -p "$vs"
+if [[ -f "$vs/tasks.json" ]] && ! grep -q '"Claude: issue' "$vs/tasks.json"; then
+  echo "Note: $vs/tasks.json already exists and is not ours; not overwriting it."
+  echo "      Start Claude yourself in the new window: claude --continue || claude"
+else
+  cat > "$vs/claude-issue-prompt.md" <<EOF
+You are working on GitHub issue #${num} ("${title}") in this git worktree, on branch \`${branch}\`.
+
+1. Run \`gh issue view ${num} --comments\` and read the whole issue, including any "Handoff from #…" section.
+2. Read every file listed under "Read first", and the Workflow section of CLAUDE.md.
+3. Summarise the goal, what is out of scope and the Definition of done, then propose a plan. Wait for my go-ahead before changing files.
+EOF
+
+  path_dirs="$(dirname "$(command -v claude || echo /usr/local/bin/claude)")"
+  command -v poetry >/dev/null && path_dirs="$path_dirs:$(dirname "$(command -v poetry)")"
+  cat > "$vs/claude-issue.sh" <<EOF
+#!/usr/bin/env bash
+# Started by the "Claude: issue #${num}" folder-open task (see scripts/start-issue).
+cd "\$(dirname "\$0")/.."
+export PATH="${path_dirs}:\$PATH"
+if [[ ! -f .vscode/.claude-issue-started ]]; then
+  if [[ ${install} -eq 1 ]] && command -v poetry >/dev/null; then
+    echo "poetry install (first open of this worktree)…"
+    poetry install --no-interaction --quiet || echo "poetry install failed; continuing"
+  fi
+  touch .vscode/.claude-issue-started
+  exec claude "\$(cat .vscode/claude-issue-prompt.md)"
+else
+  claude --continue || exec claude
+fi
+EOF
+  chmod +x "$vs/claude-issue.sh"
+
+  cat > "$vs/tasks.json" <<EOF
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Claude: issue #${num}",
+      "type": "process",
+      "command": "/bin/bash",
+      "args": ["\${workspaceFolder}/.vscode/claude-issue.sh"],
+      "runOptions": { "runOn": "folderOpen" },
+      "presentation": { "reveal": "always", "panel": "dedicated", "focus": true, "clear": true },
+      "problemMatcher": []
+    }
+  ]
+}
+EOF
+fi
+
+# --- Open VS Code ------------------------------------------------------------
+if [[ $open -eq 1 ]]; then
+  code_bin="$(command -v code || true)"
+  [[ -z "$code_bin" ]] && code_bin="/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code"
+  [[ -x "$code_bin" ]] || die "VS Code CLI not found; open $wt yourself"
+  "$code_bin" -n "$wt"
+  echo "Opened $wt in a new VS Code window; Claude starts in its terminal."
+  echo "(If VS Code asks whether to allow automatic tasks in this folder, choose Allow.)"
+else
+  echo "Worktree ready: $wt"
+fi
