@@ -24,6 +24,12 @@ So TESSERA correlations before the canonical grid (see `docs/plans/2026-12-confe
 ### MTBS rasters are CONUS Albers, not UTM or WGS84
 MTBS dNBR / RdNBR / dnbr6 GeoTIFFs are in ESRI:102039 (USA Contiguous Albers Equal Area, USGS) with 30 m pixels whose corners sit at 15 m mod 30 (e.g. x = −2,000,015). A tile nests exactly on MTBS pixels only if its size is a multiple of 30 m **and** its corners are at 15 m mod 30 in that CRS. 500 m tiles split MTBS pixels (16.67 per side).
 
+### A rectangle in Albers is not a rectangle in lat/lon or UTM
+CONUS Albers (EPSG:5070) is rotated against lat/lon and UTM by the grid convergence, about 15° at the California fires (they sit ~25° west of Albers' central meridian). An Albers-aligned box around a fire has much larger lat/lon bounds than the UTM box in `{fire}_bbox.geojson`: at Dixie, the bbox + 2 km in Albers was 59,768 tiles and stuck out past the downloaded TESSERA tiles. That is why the canonical grid is a 2 km ring around the perimeter (decision 001). When choosing a download or export region for a grid, transform the grid's own geometry, not a box drawn in another CRS.
+
+### MTBS: 0 is a valid dNBR, and dnbr6 is blank outside the perimeter
+Camp and Creek dNBR/RdNBR rasters declare no nodata value, and `zonal_severity.py` then treats 0 as nodata. 0 is a legitimate dNBR (no change), so that rule drops real pixels. Continuous dNBR/RdNBR have values across the whole raster footprint, including outside the perimeter; dnbr6 is 0 (unclassified) outside it. Use dNBR for unburned controls, not dnbr6.
+
 ---
 
 ## Google Earth Engine
@@ -68,6 +74,9 @@ See #12.
 ---
 
 ## Data schemas
+
+### Canonical-grid outputs share one contract
+Per-tile products on the a480 grid are `data/processed/{product}/{fire}_{year}_a480.parquet` with `fire_key, year, tile_id, n_pixels` + values (`embedding` list column for embeddings), one row per grid tile, unweighted mean of native pixels whose centres fall in the tile. Full spec in `docs/decisions/001-canonical-grid.md`. The AlphaEarth `A00`…`A63` layout below is legacy.
 
 ### AlphaEarth vs TESSERA embedding schema mismatch
 AlphaEarth parquet has 64 **separate columns** (`A00`…`A63`), because GEE `reduceRegions` names each output column after its band. TESSERA has a single `embedding` **list column** (128 floats). The metadata columns (`fire_key`, `year`, `tile_id`, `grid_col`, `grid_row`, `centroid_lon`, `centroid_lat`) match. Reshape at load time:

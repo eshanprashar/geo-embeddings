@@ -83,6 +83,7 @@ geo-embeddings/
 ├── src/                             # Scripts (run directly, not a package)
 │   ├── constants.py                 # FIRES dict, paths, grid and model constants
 │   ├── utils.py                     # get_utm_epsg(), pre_years(), post_years()
+│   ├── grid.py                      # Canonical a480 grid (decision 001): make/load/check
 │   ├── run_rq1.py                   # Orchestrator: RQ1 Steps 1–4
 │   │
 │   ├── data/                        # Acquisition and ingest
@@ -101,14 +102,15 @@ geo-embeddings/
 │       ├── visualize.py             # Step 4: maps, scatter plots, tables
 │       ├── recovery_trajectory.py   # RQ3: distance from baseline, every year
 │       ├── recovery_comparison.py   # RQ3: embedding vs NDVI recovery, by severity
-│       └── plot_tile_grid.py        # README figure: perimeter → tiles
+│       ├── plot_tile_grid.py        # README figure: perimeter → tiles
+│       └── plot_canonical_grid.py   # Decision 001 figure: a480 grid over MTBS
 │
 ├── notebooks/                       # Exploration only
 │
 └── data/                            # Gitignored; shared by all worktrees
     ├── raw/        (fire_perimeters/, mtbs_fire_severity/, tessera_tiles/, ndvi/)
     ├── interim/    (per-step cache: {model}/{fire}_cosine.parquet, mtbs/{fire}_severity.parquet)
-    └── processed/  (alphaearth/, tessera/, ndvi/: one parquet per fire × year)
+    └── processed/  (grid/{fire}_a480.parquet; alphaearth/, tessera/, ndvi/: one parquet per fire × year)
 ```
 
 Results (`src/analysis/results/`, `results/`) are gitignored; poster figures that must be versioned go in `assets/`.
@@ -167,6 +169,7 @@ python src/run_rq1.py --fire camp_fire --model tessera                # RQ1 Step
 | `docs/gotchas.md` | Known pitfalls (read before data work) |
 | `src/constants.py` | `FIRES` dict, all path/model/grid constants (incl. `DATA_ROOT`, `INTERIM_DIR`) |
 | `src/utils.py` | `get_utm_epsg()`, `pre_years()`, `post_years()` |
+| `src/grid.py` | Canonical grid: `make_grid()`, `load_grid()`, `grid_to_crs()`, MTBS alignment check |
 | `src/run_rq1.py` | RQ1 orchestrator (Steps 1–4) |
 | `src/data/extract_ae_embeddings.py` | GEE tile grid + Drive export (AlphaEarth) |
 | `src/data/extract_tessera_embeddings.py` | geotessera → local parquet (TESSERA, own UTM grid) |
@@ -176,7 +179,9 @@ python src/run_rq1.py --fire camp_fire --model tessera                # RQ1 Step
 
 ## Tile Grid
 
-Current grids (until the canonical grid lands, decision 001 in the plan): 500 m tiles (`TILE_SIZE_M`), `tile_id = {fire}_500_{col}_{row}` counted from each grid's own origin. AlphaEarth, NDVI and MTBS severity share one degree-based grid; TESSERA has its own per-fire UTM grid and is **misregistered** against the others (see `docs/gotchas.md`). Do not join products on `tile_id` across different grids.
+**Canonical grid** (`docs/decisions/001-canonical-grid.md`, `src/grid.py`): 480 m tiles on the MTBS pixel lattice in EPSG:5070, corners at `15 + 480·k`, `tile_id = a480_{ix}_{iy}` from the global lattice, covering every tile within 2 km of the perimeter. Grid files: `data/processed/grid/{fire}_a480.parquet`. New per-tile outputs follow the output contract in decision 001 (`{product}/{fire}_{year}_a480.parquet`, one row per grid tile, `n_pixels`, unweighted centre-in mean). Load the grid with `grid.load_grid(fire)`; never build a grid inside an extractor.
+
+**Legacy grids** (the 500 m outputs, kept for comparison): `tile_id = {fire}_500_{col}_{row}` counted from each grid's own origin. AlphaEarth, NDVI and MTBS severity share one degree-based grid; TESSERA has its own per-fire UTM grid and is **misregistered** against the others (see `docs/gotchas.md`). Do not join products on `tile_id` across different grids.
 
 ---
 
