@@ -30,6 +30,12 @@ CONUS Albers (EPSG:5070) is rotated against lat/lon and UTM by the grid converge
 ### MTBS: 0 is a valid dNBR, and dnbr6 is blank outside the perimeter
 Camp and Creek dNBR/RdNBR rasters declare no nodata value, and `zonal_severity.py` then treats 0 as nodata. 0 is a legitimate dNBR (no change), so that rule drops real pixels. Continuous dNBR/RdNBR have values across the whole raster footprint, including outside the perimeter; dnbr6 is 0 (unclassified) outside it. Use dNBR for unburned controls, not dnbr6.
 
+### MTBS: −32768 is fill in dNBR at every fire, and no file says so
+dNBR declares **no** nodata at any fire, yet every dNBR raster contains −32768 (int16 minimum, MTBS's fill code): 17,828 pixels inside Dixie's grid, three quarters of them at Lake Almanor. RdNBR declares it only at Dixie, Marshall and Hermits Peak. Reading `src.nodata` is therefore not enough: mask −32768 explicitly (`MTBS_FILL`). One fill pixel in a 256-pixel tile moves the mean by 128. dnbr6 class 6 (cloud, shadow, missing data) still carries dNBR values, biased in no consistent direction; decision 007 excludes them (`DNBR6_NON_PROCESSING`).
+
+### Dixie's "clean controls" include other fires
+367 of Dixie's 4,513 clean control tiles overlap other MTBS fires from 2020–2021 (Sugar, Sheep, North Complex, Hog), and 420 have `dnbr_mean >= 200`. Embeddings see real change there. Before scoring extent, drop controls that overlap other MTBS perimeters in the pre-to-post window (`MTBS_PERIMETERS`). Camp, Creek, Marshall and Hermits Peak have ≤ 18 such tiles each (decision 007).
+
 ---
 
 ## Google Earth Engine
