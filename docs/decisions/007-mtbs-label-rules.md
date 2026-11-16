@@ -1,6 +1,6 @@
 # 007: MTBS label rules on the canonical grid: fill values, class 6 and `burned_frac`
 
-**Status:** Proposed
+**Status:** Accepted (2026-11-16)
 **Date:** 2026-11-15 · **Issue:** #22 · **Builds on:** 001 (grid; MTBS labels in `data/interim/mtbs/{fire}_severity_a480.parquet`)
 
 ## Context
