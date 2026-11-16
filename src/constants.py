@@ -207,6 +207,11 @@ DNBR6_CLASSES = {
     6: "Non-Processing Area",
 }
 
+# MTBS label rules on the canonical grid (decision 007, src/analysis/zonal_severity_a480.py)
+MTBS_FILL = -32768                 # dNBR/RdNBR fill value at every fire, declared or not
+DNBR6_NON_PROCESSING = 6           # cloud, shadow or missing data: excluded from every label
+DNBR6_BURNED_CLASSES = (2, 3, 4)   # Low, Moderate, High: the TESSERA paper's refined mask
+
 # MTBS Event IDs for each fire — used to locate folder names
 FIRE_EVENT_IDS = {
     "camp_fire": "ca3982012144020181108",

@@ -96,7 +96,8 @@ Project jargon, grouped by domain. Each entry says what the term means, and wher
   | 5 | Increased Greenness | unburned |
   | 6 | Non-processing mask (cloud, missing data) | excluded |
 
-- *How we use it:* perimeters define the study area; `dnbr_median`, `rdnbr_median` and `dnbr6_mode` per tile are the targets for Experiment 1 (`zonal_severity.py`).
+- *How we use it:* perimeters define the study area. On the canonical grid, `zonal_severity_a480.py` gives each 480 m tile its dNBR/RdNBR mean and median, class fractions `frac_c0`…`frac_c6`, `dnbr6_mode` and `burned_frac` (classes 2–4), the targets for Experiment 1 (decision 007). The legacy 500 m labels come from `zonal_severity.py`.
+- *Fill and class 6:* −32768 in dNBR/RdNBR means no value (often water). Class 6 marks cloud or missing data; its pixels are left out of every label (decision 007).
 - *Caveats:*
   - It is a spectral index plus human judgement, not field-measured damage. A spectral-index baseline has a built-in advantage against it.
   - Thresholds vary by fire, so classes are not perfectly comparable across fires.
