@@ -12,9 +12,9 @@ For each (product, fire, year):
      straight lines in Albers. The Python list of features is sliced into
      chunks of GEE_CHUNK_SIZE before any FeatureCollection is built (see
      docs/gotchas.md, "GEE 10 MB request payload limit").
-  2. The image is reduced with an unweighted mean, population std (decision 005,
-     #38) and count: only pixels whose centres fall in the tile are used, each
-     with weight 1. The count is n_pixels.
+  2. The image is reduced with an unweighted mean, population std, min, max
+     (decision 005) and count: only pixels whose centres fall in the tile are
+     used, each with weight 1. The count is n_pixels.
   3. The reduction runs in the source pixels' own projection, passed
      explicitly as crs + crsTransform. A mosaic or median of an
      ImageCollection otherwise defaults to EPSG:4326 at 1 degree.
@@ -211,18 +211,20 @@ def native_projection(col: ee.ImageCollection, product: str) -> dict:
     }
 
 
-STATS = ("mean", "stdDev", "count")  # Earth Engine output names
+STATS = ("mean", "stdDev", "min", "max", "count")  # Earth Engine output names (decision 005)
 
 
 def tile_reducer() -> ee.Reducer:
     """
-    Unweighted mean, std (decision 005) and count over the pixels whose centres
-    fall in the tile, weight 1 each. Earth Engine's stdDev is the population std
+    Decision 005: unweighted mean, std, min, max and count over the pixels whose
+    centres fall in the tile, weight 1 each (unweighted as a whole, so min and max
+    see the same pixels as the mean). Earth Engine's stdDev is the population std
     (checked against numpy ddof=0 by --verify).
     """
     return (
         ee.Reducer.mean()
         .combine(ee.Reducer.stdDev(), sharedInputs=True)
+        .combine(ee.Reducer.minMax(), sharedInputs=True)
         .combine(ee.Reducer.count(), sharedInputs=True)
         .unweighted()
     )
@@ -269,7 +271,8 @@ def active_tasks() -> dict[str, dict]:
     return tasks
 
 
-def launch(products: list[str], fires: list[str], years: list[int], dry_run: bool, force: bool) -> None:
+def launch(products: list[str], fires: list[str], years: list[int], dry_run: bool, force: bool,
+           chunks: list[int] | None = None) -> None:
     existing = {} if (force or dry_run) else active_tasks()
     TASK_LOG.parent.mkdir(parents=True, exist_ok=True)
     launched, skipped = [], 0
@@ -290,6 +293,8 @@ def launch(products: list[str], fires: list[str], years: list[int], dry_run: boo
                     f"{proj['crs']} {proj['crsTransform']}"
                 )
                 for c in range(k):
+                    if chunks is not None and c not in chunks:
+                        continue
                     desc = task_description(product, fire_key, year, c)
                     if desc in existing:
                         logger.info(f"    skip {desc}: already {existing[desc]['state']} ({existing[desc]['id']})")
@@ -345,13 +350,39 @@ def status() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Verify: one tile, Earth Engine reducer vs a local centre-in mean
+# Verify: one tile, Earth Engine reducer vs numpy on the same native pixels
 # ---------------------------------------------------------------------------
+def _native_window(bounds, proj: dict, scale: int, margin_px: int = 2):
+    """Native-lattice window (x0, y1, width, height) covering an EPSG:5070 box plus a margin."""
+    x0, y0, x1, y1 = bounds
+    _, _, xoff, _, _, yoff = proj["crsTransform"]
+    cx, cy = Transformer.from_crs(GRID_CRS, proj["crs"], always_xy=True).transform([x0, x1, x1, x0], [y0, y0, y1, y1])
+    nx0 = math.floor((min(cx) - xoff) / scale - margin_px) * scale + xoff
+    nx1 = math.ceil((max(cx) - xoff) / scale + margin_px) * scale + xoff
+    ny0 = math.floor((min(cy) - yoff) / scale - margin_px) * scale + yoff
+    ny1 = math.ceil((max(cy) - yoff) / scale + margin_px) * scale + yoff
+    return nx0, ny1, round((nx1 - nx0) / scale), round((ny1 - ny0) / scale)
+
+
+def _pixel_centres_in_grid(nx0: float, ny1: float, w: int, h: int, scale: int, crs: str):
+    """EPSG:5070 coordinates of the native pixel centres of a window."""
+    cols, rows = np.meshgrid(np.arange(w), np.arange(h))
+    px = nx0 + (cols + 0.5) * scale
+    py = ny1 - (rows + 0.5) * scale
+    return Transformer.from_crs(crs, GRID_CRS, always_xy=True).transform(px, py)
+
+
 def verify_tile(product: str, fire_key: str, year: int, tile_id: str | None = None) -> bool:
     """
-    Reduce one tile on Earth Engine exactly as the export does, then download
-    the native pixels around it and compute the centre-in mean locally. Also
-    reports the default (weighted) reducer, to show what unweighted changes.
+    Decision 005 check on one fully burned tile: reduce it on Earth Engine exactly
+    as the export does, download the native pixels around it, and compare mean,
+    std (ddof=0), min and max with numpy on the same pixels (relative 1e-6).
+
+    "The same pixels" is the set Earth Engine used, listed with pixelCoordinates.
+    Earth Engine's tile boundary in the native CRS differs from the exact Albers
+    boundary by a few centimetres, so its set can differ from an exact centre-in
+    test by 1–2 pixels whose centres sit within ~0.1 m of an edge (10 m only;
+    docs/gotchas.md). Those pixels are reported with their distance to the edge.
     """
     spec = PRODUCTS[product]
     scale, bands = spec["scale"], spec["bands"]
@@ -360,34 +391,30 @@ def verify_tile(product: str, fire_key: str, year: int, tile_id: str | None = No
         inside = grid[grid["frac_in_perimeter"] >= 1 - 1e-9]
         tile_id = inside["tile_id"].iloc[len(inside) // 2]
     row = grid.set_index("tile_id").loc[tile_id]
-    x0, y0, x1, y1 = row.geometry.bounds
+    bounds = row.geometry.bounds
     logger.info(f"Verify {product} {fire_key} {year} tile {tile_id}")
 
     image, col = source_image(product, year, grid_region(grid))
     proj = native_projection(col, product)
-    geom = tile_rectangle(x0, y0, x1, y1)
+    region = tile_rectangle(*bounds)
+    ee_proj = dict(crs=proj["crs"], crsTransform=proj["crsTransform"], maxPixels=1e8)
 
     def server(reducer: ee.Reducer) -> dict[str, np.ndarray]:
-        props = image.reduceRegion(
-            reducer=reducer, geometry=geom, crs=proj["crs"], crsTransform=proj["crsTransform"], maxPixels=1e8
-        ).getInfo()
-        return split_outputs(props, bands)
+        return split_outputs(image.reduceRegion(reducer=reducer, geometry=region, **ee_proj).getInfo(), bands)
 
     ee_out = server(tile_reducer())
     w_out = server(ee.Reducer.mean().combine(ee.Reducer.count(), sharedInputs=True))
-    ee_mean, ee_std, ee_count = ee_out["mean"], ee_out["stdDev"], ee_out["count"]
-    w_mean, w_count = w_out["mean"], w_out["count"]
 
-    # Native pixels over the tile (+2 pixels margin), snapped to the source lattice.
-    _, _, xoff, _, _, yoff = proj["crsTransform"]
-    to_native = Transformer.from_crs(GRID_CRS, proj["crs"], always_xy=True)
-    cx, cy = to_native.transform([x0, x1, x1, x0], [y0, y0, y1, y1])
-    nx0 = math.floor((min(cx) - xoff) / scale - 2) * scale + xoff
-    nx1 = math.ceil((max(cx) - xoff) / scale + 2) * scale + xoff
-    ny0 = math.floor((min(cy) - yoff) / scale - 2) * scale + yoff
-    ny1 = math.ceil((max(cy) - yoff) / scale + 2) * scale + yoff
-    w, h = round((nx1 - nx0) / scale), round((ny1 - ny0) / scale)
+    # The pixels Earth Engine used. pixelCoordinates is in the projection's pixel
+    # units, i.e. (X - c) / a and (Y - f) / e for crsTransform [a, 0, c, 0, e, f].
+    coords = ee.Image.pixelCoordinates(ee.Projection(proj["crs"], proj["crsTransform"])).updateMask(
+        image.select(bands[0]).mask()
+    )
+    listed = coords.reduceRegion(ee.Reducer.toList(2), region, **ee_proj).getInfo()
+    a, _, c, _, e, f = proj["crsTransform"]
+    ee_set = {(round(a * x + c, 3), round(e * y + f, 3)) for x, y in next(iter(listed.values()))}
 
+    nx0, ny1, w, h = _native_window(bounds, proj, scale)
     stack = image.select(bands).addBands(image.select(bands[0]).mask().rename("valid_mask"))
     arr = ee.data.computePixels({
         "expression": stack,
@@ -401,34 +428,39 @@ def verify_tile(product: str, fire_key: str, year: int, tile_id: str | None = No
             "crsCode": proj["crs"],
         },
     })
-
     cols, rows = np.meshgrid(np.arange(w), np.arange(h))
-    px = nx0 + (cols + 0.5) * scale
-    py = ny1 - (rows + 0.5) * scale
-    gx, gy = Transformer.from_crs(proj["crs"], GRID_CRS, always_xy=True).transform(px, py)
-    ix = np.floor((gx - GRID_ORIGIN_M) / GRID_TILE_SIZE_M)
-    iy = np.floor((gy - GRID_ORIGIN_M) / GRID_TILE_SIZE_M)
-    sel = (ix == row["ix"]) & (iy == row["iy"]) & (arr["valid_mask"] > 0)
-    local_count = int(sel.sum())
-    local_mean = np.array([arr[b][sel].astype(float).mean() if local_count else np.nan for b in bands])
-    local_std0 = np.array([arr[b][sel].astype(float).std(ddof=0) if local_count else np.nan for b in bands])
-    local_std1 = np.array([arr[b][sel].astype(float).std(ddof=1) if local_count > 1 else np.nan for b in bands])
+    px = np.round(nx0 + (cols + 0.5) * scale, 3)
+    py = np.round(ny1 - (rows + 0.5) * scale, 3)
+    gx, gy = _pixel_centres_in_grid(nx0, ny1, w, h, scale, proj["crs"])
+    valid = arr["valid_mask"] > 0
+    centre_in = (np.floor((gx - GRID_ORIGIN_M) / GRID_TILE_SIZE_M) == row["ix"]) & (
+        np.floor((gy - GRID_ORIGIN_M) / GRID_TILE_SIZE_M) == row["iy"]) & valid
+    used = np.array([(x, y) in ee_set for x, y in zip(px.ravel(), py.ravel())]).reshape(px.shape) & valid
 
-    diff = np.nanmax(np.abs(local_mean - ee_mean))
-    std_diff0 = np.nanmax(np.abs(local_std0 - ee_std))
-    std_diff1 = np.nanmax(np.abs(local_std1 - ee_std))
-    w_diff = np.nanmax(np.abs(local_mean - w_mean))
-    # Earth Engine may disagree on pixels whose centres sit millimetres from a tile
-    # edge (seen: one AlphaEarth pixel 2.7 mm inside, Camp 2019). Allow such ties.
-    ties = abs(local_count - ee_count[0])
-    ok = bool(ties <= 0.002 * local_count and np.all(ee_count == ee_count[0]) and diff < 1e-3
-              and std_diff0 < 1e-3)
+    vals = np.stack([arr[b][used].astype("float64") for b in bands])  # bands x pixels
+    local = {"mean": vals.mean(axis=1), "stdDev": vals.std(axis=1, ddof=0),
+             "min": vals.min(axis=1), "max": vals.max(axis=1)}
+
+    x0, y0, x1, y1 = bounds
+    edge = np.minimum.reduce([gx - x0, x1 - gx, gy - y0, y1 - gy])  # signed: < 0 outside
+    disputed = edge[used ^ centre_in]
+    counts_equal = bool(np.all(ee_out["count"] == ee_out["count"][0]))
+
     print(f"\n  tile {tile_id} ({product} {fire_key} {year}), lattice {proj['crs']} {proj['crsTransform']}")
-    print(f"  n_pixels: local {local_count} | unweighted EE {int(ee_count[0])} | weighted EE {int(w_count[0])}")
-    print(f"  max |mean diff| vs local: unweighted EE {diff:.2e} | weighted EE {w_diff:.2e}")
-    print(f"  max |std diff| vs local: population (ddof=0) {std_diff0:.2e} | sample (ddof=1) {std_diff1:.2e}"
-          f" | median std {np.nanmedian(ee_std):.4f}")
-    print(f"  per-band counts equal: {bool(np.all(ee_count == ee_count[0]))}")
+    print(f"  n_pixels: Earth Engine {int(ee_out['count'][0])} (listed {len(ee_set)}, found locally {int(used.sum())}) | "
+          f"exact centre-in {int(centre_in.sum())} | default weighted {int(w_out['count'][0])}")
+    print(f"  per-band counts equal: {counts_equal}; pixels differing from exact centre-in: {len(disputed)}"
+          + (f", signed distance to edge {np.round(np.sort(disputed), 3).tolist()} m" if len(disputed) else ""))
+    ok = counts_equal and int(used.sum()) == int(ee_out["count"][0]) == len(ee_set)
+    for stat, ref in local.items():
+        got = ee_out[stat]
+        rel = np.max(np.abs(got - ref) / np.maximum(np.abs(ref), 1e-12))
+        close = bool(np.allclose(got, ref, rtol=1e-6, atol=1e-9))
+        ok &= close
+        print(f"  {stat:<6} vs numpy on the same pixels: max |diff| {np.max(np.abs(got - ref)):.2e}, "
+              f"max relative {rel:.2e}  {'ok' if close else 'MISMATCH'}")
+    print(f"  (stdDev vs numpy ddof=1: max |diff| {np.max(np.abs(ee_out['stdDev'] - vals.std(axis=1, ddof=1))):.2e})")
+    ok &= bool(len(disputed) <= 0.002 * centre_in.sum() and (np.abs(disputed) < 0.5).all())
     print(f"  {'PASS' if ok else 'FAIL'}\n")
     return ok
 
@@ -511,6 +543,7 @@ def main() -> None:
     parser.add_argument("--fire", choices=[*FIRES, "all"], default="all")
     parser.add_argument("--years", type=int, nargs="+", default=YEARS)
     parser.add_argument("--dry-run", action="store_true", help="Resolve projections and chunks; launch nothing.")
+    parser.add_argument("--chunks", type=int, nargs="+", default=None, help="Launch only these chunk indices.")
     parser.add_argument("--force", action="store_true", help="Launch even if a task with the same name is active.")
     parser.add_argument("--status", action="store_true", help="Show a480 task states and exit.")
     parser.add_argument("--verify", action="store_true", help="Check one tile against a local calculation.")
@@ -537,7 +570,7 @@ def main() -> None:
         results = [verify_tile(p, f, args.years[0], args.tile) for f in fires for p in products]
         sys.exit(0 if all(results) else 1)
 
-    launch(products, fires, args.years, dry_run=args.dry_run, force=args.force)
+    launch(products, fires, args.years, dry_run=args.dry_run, force=args.force, chunks=args.chunks)
 
 
 if __name__ == "__main__":

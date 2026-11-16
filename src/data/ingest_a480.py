@@ -3,26 +3,32 @@ ingest_a480.py — Earth Engine CSVs from export_a480.py → per-tile parquet (#
 
 Input:  data/raw/{product}_a480/{fire}_{product}_{year}_a480_chunk{NNN}.csv
         (--download copies them from the Drive folder {product}_a480/)
-Output: data/processed/{product}/{fire}_{year}_a480.parquet, the decision 001
-        contract plus the std columns of decision 005 (#38); one row per grid
-        tile, in grid order
+Output: data/processed/{product}/{fire}_{year}_a480.parquet (or, with --staging,
+        data/interim/a480_staging/{product}/...), the decision 001 contract plus
+        the statistics of decision 005; one row per grid tile, in grid order
           fire_key       str
           year           int
           tile_id        str
-          n_pixels       int                 native pixels averaged (0 if none)
-          embedding      list<float32>[64]   alphaearth; null if n_pixels == 0
-          embedding_std  list<float32>[64]   alphaearth; population std; null if n_pixels < 2
-          ndvi           float               ndvi; null if n_pixels == 0
-          ndvi_std       float               ndvi; population std; null if n_pixels < 2
-          ndvi_n_obs     float               ndvi; mean over the tile's pixels of the number of
-                                             clear Jun–Sep observations (0 for pixels with none)
+          n_pixels       int                 native pixels used (0 if none)
+          embedding      list<float32>[64]   alphaearth mean; null if n_pixels == 0
+          embedding_std  list<float32>[64]   population std; null if n_pixels < 2
+          embedding_min  list<float32>[64]   null if n_pixels == 0
+          embedding_max  list<float32>[64]   null if n_pixels == 0
+          ndvi           float               ndvi mean; null if n_pixels == 0
+          ndvi_std       float               population std; null if n_pixels < 2
+          ndvi_min       float               null if n_pixels == 0
+          ndvi_max       float               null if n_pixels == 0
+          ndvi_n_obs     float               mean over the tile's pixels of the number of clear
+                                             Jun–Sep observations (decision 006; 0 for pixels with none)
 
 A fire-year is ingested only when every chunk is present. Existing outputs are
 kept unless --force. The 500 m files ({fire}_alphaearth_{year}_500.parquet,
 {fire}_{year}.parquet) are never touched.
 
 Usage (from the project root):
-    python src/data/ingest_a480.py --download     # Drive → data/raw/{product}_a480/, then ingest
+    python src/data/ingest_a480.py --download --staging   # Drive → data/raw/{product}_a480/ → staging
+    python src/analysis/check_a480.py --staging            # check the staged run
+    python src/data/ingest_a480.py --force                 # then replace data/processed
     python src/data/ingest_a480.py --product ndvi --fire camp_fire --years 2018 2019
 """
 
@@ -51,8 +57,11 @@ def raw_dir(product: str) -> Path:
     return DATA_ROOT / "raw" / f"{product}_a480"
 
 
-def output_path(product: str, fire_key: str, year: int) -> Path:
-    return PROCESSED_DIR / product / f"{fire_key}_{year}_a480.parquet"
+STAGING_DIR = DATA_ROOT / "interim" / "a480_staging"
+
+
+def output_path(product: str, fire_key: str, year: int, root: Path = PROCESSED_DIR) -> Path:
+    return root / product / f"{fire_key}_{year}_a480.parquet"
 
 
 def download(products: list[str]) -> None:
@@ -123,9 +132,9 @@ def to_contract(raw: pd.DataFrame, grid_ids: pd.Series, product: str, fire_key: 
     """Validate an export and shape it into one row per grid tile."""
     bands = PRODUCTS[product]["bands"]
     names = output_names(raw.columns, bands)
-    mean_cols, std_cols, count_cols = names["mean"], names["stdDev"], names["count"]
     extra_cols = {f"{band}_mean": out for band, out in EXTRA_BANDS.get(product, {}).items()}
-    absent = [c for c in ["tile_id", *mean_cols, *std_cols, *count_cols, *extra_cols] if c not in raw.columns]
+    absent = [c for c in ["tile_id", *(c for cols in names.values() for c in cols), *extra_cols]
+              if c not in raw.columns]
     if absent:
         raise ValueError(f"columns missing from export: {absent[:5]}…")
 
@@ -141,22 +150,24 @@ def to_contract(raw: pd.DataFrame, grid_ids: pd.Series, product: str, fire_key: 
         raise ValueError(f"{absent_tiles.sum()} grid tiles absent from export")
     df = pd.DataFrame({"tile_id": grid_ids}).merge(raw, on="tile_id", how="left", validate="1:1")
 
-    counts = df[count_cols].fillna(0).to_numpy()
-    if not (counts == counts[:, :1]).all():
+    counts = df[names["count"]].fillna(0).to_numpy()
+    if not (counts == counts[:, :1]).all():  # decision 005: every band's count must agree
         n_bad = int((~(counts == counts[:, :1]).all(axis=1)).sum())
-        logger.warning(f"  {n_bad} tile(s) have different pixel counts across bands; n_pixels = minimum")
-    n_pixels = counts.min(axis=1).astype("int64")
+        raise ValueError(f"{n_bad} tile(s) have different pixel counts across bands")
+    n_pixels = counts[:, 0].astype("int64")
 
-    values = df[mean_cols].to_numpy(dtype="float64")
     has = n_pixels > 0
-    bad = has & np.isnan(values).any(axis=1)
-    if bad.any():
-        raise ValueError(f"{bad.sum()} tiles have n_pixels > 0 but a null mean")
-    stds = df[std_cols].to_numpy(dtype="float64")
-    has_std = n_pixels >= 2  # decision 005: null when n_pixels < 2
-    bad = has_std & np.isnan(stds).any(axis=1)
-    if bad.any():
-        raise ValueError(f"{bad.sum()} tiles have n_pixels >= 2 but a null std")
+    has_std = n_pixels >= 2  # decision 005: std null when n_pixels < 2 (Earth Engine returns 0)
+    stats = {}
+    for stat, need in (("mean", has), ("stdDev", has_std), ("min", has), ("max", has)):
+        v = df[names[stat]].to_numpy(dtype="float64")
+        bad = need & np.isnan(v).any(axis=1)
+        if bad.any():
+            raise ValueError(f"{bad.sum()} tiles have n_pixels {'>= 2' if stat == 'stdDev' else '> 0'} but a null {stat}")
+        stats[stat] = (v, need)
+    lo, hi, mu = stats["min"][0][has], stats["max"][0][has], stats["mean"][0][has]
+    if not ((lo <= mu + 1e-9) & (mu <= hi + 1e-9)).all():
+        raise ValueError("min <= mean <= max violated")
 
     columns = {
         "fire_key": pa.array([fire_key] * len(df), pa.string()),
@@ -164,30 +175,27 @@ def to_contract(raw: pd.DataFrame, grid_ids: pd.Series, product: str, fire_key: 
         "tile_id": pa.array(df["tile_id"], pa.string()),
         "n_pixels": pa.array(n_pixels),
     }
-    if product == "alphaearth":
-        list_f32 = pa.list_(pa.float32())
-        columns["embedding"] = pa.array(
-            [r if ok else None for r, ok in zip(values.astype("float32"), has)], type=list_f32
-        )
-        columns["embedding_std"] = pa.array(
-            [r if ok else None for r, ok in zip(stds.astype("float32"), has_std)], type=list_f32
-        )
-    else:
-        columns["ndvi"] = pa.array(np.where(has, values[:, 0], np.nan), from_pandas=True)
-        columns["ndvi_std"] = pa.array(np.where(has_std, stds[:, 0], np.nan), from_pandas=True)
+    suffix = {"mean": "", "stdDev": "_std", "min": "_min", "max": "_max"}
+    for stat, (v, need) in stats.items():
+        if product == "alphaearth":
+            columns[f"embedding{suffix[stat]}"] = pa.array(
+                [r if ok else None for r, ok in zip(v.astype("float32"), need)], type=pa.list_(pa.float32())
+            )
+        else:
+            columns[f"ndvi{suffix[stat]}"] = pa.array(np.where(need, v[:, 0], np.nan), from_pandas=True)
     for src, out in extra_cols.items():
         columns[out] = pa.array(df[src].to_numpy(dtype="float64"), from_pandas=True)
     return pa.table(columns)
 
 
-def ingest(products: list[str], fires: list[str], years: list[int], force: bool) -> None:
+def ingest(products: list[str], fires: list[str], years: list[int], force: bool, root: Path = PROCESSED_DIR) -> None:
     done, skipped, waiting, failed = 0, 0, [], []
     for fire_key in fires:
         grid_ids = load_grid(fire_key)["tile_id"]
         for product in products:
             expected = PRODUCTS[product]["expected_pixels"]
             for year in years:
-                out = output_path(product, fire_key, year)
+                out = output_path(product, fire_key, year, root)
                 if out.exists() and not force:
                     skipped += 1
                     continue
@@ -222,13 +230,15 @@ def main() -> None:
     parser.add_argument("--years", type=int, nargs="+", default=YEARS)
     parser.add_argument("--force", action="store_true", help="Overwrite existing a480 parquet files.")
     parser.add_argument("--download", action="store_true", help="First copy the CSVs from Drive into data/raw/.")
+    parser.add_argument("--staging", action="store_true",
+                        help=f"Write to {STAGING_DIR} instead of data/processed (check before replacing).")
     args = parser.parse_args()
 
     products = list(PRODUCTS) if args.product == "all" else [args.product]
     fires = list(FIRES) if args.fire == "all" else [args.fire]
     if args.download:
         download(products)
-    ingest(products, fires, args.years, args.force)
+    ingest(products, fires, args.years, args.force, root=STAGING_DIR if args.staging else PROCESSED_DIR)
 
 
 if __name__ == "__main__":

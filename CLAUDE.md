@@ -160,7 +160,9 @@ python src/data/export_ndvi.py                                        # NDVI →
 python src/data/ingest_ndvi.py --input-dir data/raw/ndvi --output-dir data/processed/ndvi
 python src/run_rq1.py --fire camp_fire --model tessera                # RQ1 Steps 1–4
 python src/data/export_a480.py                                        # AE + NDVI on a480 → Drive (--verify, --dry-run, --status)
-python src/data/ingest_a480.py                                        # Drive CSVs in data/raw/{product}_a480/ → parquet
+python src/data/ingest_a480.py --download --staging                   # Drive CSVs → data/interim/a480_staging/
+python src/analysis/check_a480.py --staging                           # check the staged run, then:
+python src/data/ingest_a480.py --force                                # replace data/processed/{alphaearth,ndvi}/*_a480
 python src/analysis/check_a480.py                                     # coverage + sanity plots → results/a480_checks/
 python src/analysis/zonal_severity_a480.py                            # MTBS labels on a480 → interim/mtbs/{fire}_severity_a480.parquet
 ```
