@@ -40,8 +40,8 @@ Clay v1.5 embeds one multispectral image. AlphaEarth and TESSERA arrive as annua
 
 | | Recipe | Definition |
 |---|---|---|
-| **A** | Date-matched single scene | One acquisition date (all granules from that date mosaicked; one datatake) within **±30 days of the target day-of-year**, with **≥ 95% of ring pixels clear** under the mask |
-| **B** | Jun–Sep median | 1 June – 30 September (`filterDate(Jun 1, Oct 1)`), per-pixel, per-band median of clear observations (decision 006) |
+| **A** | Date-matched single scene | One acquisition date (all granules from that date mosaicked; one datatake) within **±30 days of the target day-of-year**, with **≥ 95% of ring pixels clear** under the mask (evaluated at 20 m, SCL's native resolution). Cloudy pixels keep their values, as in Clay's training scenes; the `clear` band records them |
+| **B** | Jun–Sep median | 1 June – 30 September (`filterDate(Jun 1, Oct 1)`), per-pixel, per-band median of clear observations, one per acquisition date (decision 006) |
 
 Target day-of-year, from the MTBS scene dates in decision 006 (the same target in the pre and post year):
 
@@ -68,7 +68,36 @@ Target day-of-year, from the MTBS scene dates in decision 006 (the same target i
 
 ### Cloud and smoke mask
 
-_To be defined and measured before the inventory runs (next commit on this PR)._
+A pixel is **clear** on a date when all four hold (`export_s2_clay.clear`):
+
+| Rule | Value | Why |
+|---|---|---|
+| Data | All 10 bands present | Swath edges and nodata |
+| SCL | Not 0 (no data), 1 (saturated/defective), 3 (cloud shadow), 8, 9 (cloud medium/high), 10 (cirrus), 11 (snow) | Sen2Cor scene classification; water (6) is kept, as in 006 |
+| Cloud Score+ | `cs_cdf ≥ 0.60` (`GOOGLE/CLOUD_SCORE_PLUS/V1/S2_HARMONIZED`) | Google's recommended range is 0.5–0.65. It catches thin cloud, cloud edges and some haze that SCL misses |
+| Smoke | Sen2Cor aerosol optical thickness `AOT × 0.001 ≤ 0.30` | Sentinel-2 equivalent of 006's Landsat high-aerosol mask (see below) |
+
+**Smoke threshold.** On clean summer dates, the 90th percentile of AOT over SCL-clear ring pixels is 0.11–0.25 at Dixie 2020 and Camp 2018. On known smoke dates it reaches 0.4–0.8: Dixie 17 Aug – 16 Sep 2020, Marshall 21–24 Aug 2020 (Colorado fires), and Camp 29 Jul – 18 Aug 2018 (Carr and Mendocino Complex smoke). In semi-arid scenes without dark vegetation, Sen2Cor falls back to a nearly uniform AOT per scene, so at Marshall the rule removes whole dates rather than pixels. A cutoff of 0.5 would leave visibly hazy pixels on 6 and 16 Sep 2020 at Dixie. 0.3 sits just above the clean-air range. The numeric AOT cutoff behind Landsat's "high" level could not be confirmed from the product guide, so this threshold is set from the Sentinel-2 data, not copied from Landsat.
+
+Measured with `python src/data/export_s2_clay.py --mask-report` (60 m sample over the ring, Jun 1 – Sep 30, one mosaic per acquisition date):
+
+| Fire-year | Dates | Cloud Score+ removes, beyond SCL | Smoke rule removes, of cloud-clear observations |
+|---|---|---|---|
+| Dixie 2020 (pre-fire, smoke) | 48 | 2.2% | 6.1% (Landsat high-aerosol, 006: 14.1%) |
+| Marshall 2020 (pre-fire, smoke) | 49 | 5.1% | 18.3% |
+
+**Burned ground is not systematically masked.** Share of clear observations removed by AOT > 0.3, clean burned tiles (`frac_in_perimeter == 1`) vs clean controls (`frac_in_perimeter == 0`, ≥ 480 m out), summed per granule at 60 m:
+
+| Fire-year | Burned | Control |
+|---|---|---|
+| Dixie 2020 | 5.8% | 7.8% |
+| Dixie 2022 | 0.4% | 1.3% |
+| Camp 2019 | 1.0% | 1.3% |
+| Creek 2021 | 3.2% | 4.7% |
+| Marshall 2022 | 3.5% | 3.4% |
+| Hermits Peak 2023 | 0.2% | 0.2% |
+
+**One observation per date.** Neighbouring MGRS granules overlap by about 10 km. Recipe B and every count use one mosaic per acquisition date, so a date in an overlap is not counted twice in the median or in `n_obs`.
 
 ### Extent, grid and export
 
@@ -79,7 +108,7 @@ _To be defined and measured before the inventory runs (next commit on this PR)._
 | Extent | Bounds of the ring tiles in UTM, plus **2,560 m (one chip)** on each side; upper-left corner snapped outward to 20 m, and width and height rounded **up to a multiple of 256 px**. Never a box drawn in Albers (gotchas) |
 | Chip lattice | Origin = the image's upper-left pixel; chips of 256 px on that lattice. The same lattice is reused for every year and both recipes of a fire, so a ground point sits at the same chip position pre and post. Chip step (overlap) is set in #25 and must be a divisor of 256 |
 | Data type | `uint16`, band names as in `band_order`, plus one QA band: `n_obs` (recipe B: clear observations per pixel) or `clear` (recipe A: 1 clear, 0 not) |
-| Nodata | 0 in all spectral bands (no clear observation, or outside the swath) |
+| Nodata | 0 in all spectral bands (recipe B: no clear observation; both: outside the swath). Valid reflectances are clamped to ≥ 1 so a real 0 cannot read as nodata |
 | Files | Cloud-optimised GeoTIFF to `gs://geo-embeddings-clay-usw1/s2_composites/{fire}_{year}_{recipe}/`, split by Earth Engine into parts of 5,120 px (20 chips) so part edges fall on the chip lattice |
 | Manifest | One row per image: fire, year, recipe, date(s), path(s), CRS, transform, bounds, width, height, clear fraction over the ring, mean `n_obs`, size. In the bucket (`s2_composites/manifest.csv`) and in `data/processed/clay_inputs/manifest.csv` |
 
