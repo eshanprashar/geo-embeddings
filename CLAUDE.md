@@ -99,7 +99,8 @@ geo-embeddings/
 │   │   ├── export_ndvi.py           # Landsat 8/9 Jun–Sep median NDVI via GEE → Drive
 │   │   ├── ingest_ndvi.py           # NDVI CSVs → parquet
 │   │   ├── export_a480.py           # AlphaEarth + NDVI on the a480 grid via GEE → Drive (#20)
-│   │   └── ingest_a480.py           # a480 Drive CSVs → {product}/{fire}_{year}_a480.parquet
+│   │   ├── ingest_a480.py           # a480 Drive CSVs → {product}/{fire}_{year}_a480.parquet
+│   │   └── export_s2_clay.py        # Sentinel-2 Clay inputs (decision 003): mask, inventory, GeoTIFFs → GCS (#24)
 │   │
 │   └── analysis/
 │       ├── cosine_distance.py       # Step 1: pre/post cosine distance per tile
@@ -119,7 +120,7 @@ geo-embeddings/
 └── data/                            # Gitignored; shared by all worktrees
     ├── raw/        (fire_perimeters/, mtbs_fire_severity/, tessera_tiles/, ndvi/)
     ├── interim/    (per-step cache: {model}/{fire}_cosine.parquet, mtbs/{fire}_severity.parquet, mtbs/{fire}_severity_a480.parquet)
-    └── processed/  (grid/{fire}_a480.parquet; alphaearth/, tessera/, ndvi/: one parquet per fire × year)
+    └── processed/  (grid/{fire}_a480.parquet; alphaearth/, tessera/, ndvi/: one parquet per fire × year; clay_inputs/manifest.csv)
 ```
 
 Results (`src/analysis/results/`, `results/`) are gitignored; poster figures that must be versioned go in `assets/`.
@@ -165,6 +166,9 @@ python src/analysis/check_a480.py --staging                           # check th
 python src/data/ingest_a480.py --force                                # replace data/processed/{alphaearth,ndvi}/*_a480
 python src/analysis/check_a480.py                                     # coverage + sanity plots → results/a480_checks/
 python src/analysis/zonal_severity_a480.py                            # MTBS labels on a480 → interim/mtbs/{fire}_severity_a480.parquet
+python src/data/export_s2_clay.py --inventory                         # Clay recipe A clear-date inventory (decision 003)
+python src/data/export_s2_clay.py --export --fire camp_fire --recipe A B   # S2 GeoTIFFs → gs://geo-embeddings-clay-usw1/s2_composites/
+python src/data/export_s2_clay.py --status | --manifest | --quicklooks
 ```
 
 ### Code style
@@ -190,6 +194,7 @@ python src/analysis/zonal_severity_a480.py                            # MTBS lab
 | `src/data/extract_tessera_embeddings.py` | geotessera → local parquet (TESSERA, own UTM grid) |
 | `src/analysis/zonal_severity.py` | MTBS severity per tile (borrows the AlphaEarth grid; legacy) |
 | `src/analysis/zonal_severity_a480.py` | MTBS severity and extent labels on the a480 grid (decision 007) |
+| `src/data/export_s2_clay.py` | Sentinel-2 Clay input imagery: frame, cloud + smoke mask, recipe A/B, manifest (decision 003) |
 
 ---
 

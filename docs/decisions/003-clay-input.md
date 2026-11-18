@@ -1,6 +1,6 @@
 # 003: Clay input imagery: recipe, choice rule, model inputs
 
-**Status:** Proposed
+**Status:** Proposed (recipe A chosen by the rule; accept on the #24 PR)
 **Date:** 2026-11-18 · **Issue:** #24
 
 ## Context
@@ -125,7 +125,19 @@ Report the spread of cosine similarity between patch tokens within a chip. Clay 
 
 ## Outcome
 
-_Filled in from the clear-date inventory before any imagery is used._
+**Recipe A qualifies at all 5 fires, so recipe A is used for every fire** (clear-date inventory, 2026-11-18, `python src/data/export_s2_clay.py --inventory`, posted on #24). The rule and mask were committed before the inventory ran (ee908e3, 92465e4).
+
+| Fire | Pre date (offset, clear) | Post date (offset, clear) | Gap | Qualifying dates pre / post |
+|---|---|---|---|---|
+| Camp | 2018-07-24 (+4 d, 100.00%) | 2019-07-24 (+4 d, 100.00%) | 0 d | 7 / 10 of 12 |
+| Creek | 2019-09-24 (+27 d, 99.98%) | 2021-09-13 (+16 d, 100.00%) | 11 d | 9 / 8 of 12 |
+| Dixie | 2020-07-18 (+8 d, 99.99%) | 2022-07-13 (+3 d, 99.97%) | 5 d | 8 / 7 of 25 |
+| Marshall | 2020-07-02 (−13 d, 100.00%) | 2022-07-02 (−13 d, 100.00%) | 0 d | 13 / 13 of 25 |
+| Hermits Peak | 2021-09-20 (+10 d, 99.72%) | 2023-09-20 (+10 d, 100.00%) | 0 d | **1** / 4 of 25 |
+
+- Hermits Peak 2021 has only one qualifying date, so recipe A had the least margin there.
+- Because clear fraction ranks above closeness, Creek's pre date is +27 d from the target: it is 0.01% clearer than dates nearer 28 Aug.
+- Camp is exported with both A and B, as pre-registered. B is also exported for the other fire-years as a spare; #25 runs only A outside Camp.
 
 ## Alternatives considered
 
