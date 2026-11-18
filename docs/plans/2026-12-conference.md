@@ -1,6 +1,6 @@
 # Workplan: December 2026 conference
 
-**Status:** draft for review · **Owner:** Eshan · **Last updated:** 2026-11-15 (pm)
+**Status:** draft for review · **Owner:** Eshan · **Last updated:** 2026-11-16
 
 ## Goal
 
@@ -20,11 +20,11 @@ The abstract sets the scope. Each claim maps to work:
 
 | Abstract claim | Work needed | Status |
 |---|---|---|
-| Three products: AlphaEarth, TESSERA, Clay | Clay pipeline from zero; TESSERA re-extracted on the shared grid | AE, TESSERA done (TESSERA misregistered) |
-| Evaluate against MTBS **extent** and severity | Extent needs unburned tiles outside the perimeter | Severity done at 500 m; extent missing |
+| Three products: AlphaEarth, TESSERA, Clay | Clay pipeline from zero; TESSERA re-extracted on the shared grid | AE on the grid (#20 ✓); TESSERA re-extraction #21 (streamed); Clay #23 |
+| Evaluate against MTBS **extent** and severity | Extent needs unburned tiles outside the perimeter | Grid ring gives controls (#19 ✓); labels on the grid (#22 ✓); metrics missing |
 | Year-over-year change between pre- and post-fire epochs | Exists; add fire-year pairs for fairness to TESSERA | Primary + sensitivity pairs done |
 | PCA, spatial block cross-validation | New analysis code | Missing |
-| Q1: do embedding deltas track NDVI? | Correlate embedding change with ΔNDVI | NDVI exported; analysis missing |
+| Q1: do embedding deltas track NDVI? | Correlate embedding change with ΔNDVI | NDVI on the grid (#20 ✓); analysis missing |
 | Q2: do embeddings predict severity beyond NDVI? | Compare severity ~ ΔNDVI vs severity ~ ΔNDVI + embedding PCs, block CV | Missing |
 | Open, reproducible benchmark | Documented commands, pinned environment, results regenerate | Partial |
 
@@ -57,9 +57,9 @@ Dependencies flow downward; items at the same level can run in parallel sessions
 
 ```
 0. Process housekeeping #17 ✓ · workflow rules #40 ─── (no deps)
-1. Canonical grid [pilot] #19 ✓ ──┬── 1a. Re-extract AE + NDVI #20 (Earth Engine queue: start early)
-   tile pooling std #38 ──────────┼── 1b. Re-extract TESSERA #21 (VM)
-   (before 1a, 1b, 2c run)        └── 1c. MTBS labels on grid #22
+1. Canonical grid [pilot] #19 ✓ ──┬── 1a. Re-extract AE + NDVI #20 ✓
+   tile pooling std #38 ──────────┼── 1b. Re-extract TESSERA #21 (local, streamed via geotessera 0.11)
+   (before 1a, 1b, 2c run)        └── 1c. MTBS labels on grid #22 ✓
 2. Clay pipeline #23 (needs only the grid, not 1a–1c)
    ├── 2a. Imagery: Sentinel-2 Jun–Sep composites #24
    ├── 2b. Inference: Clay v1.5 on GPU VM #25
@@ -77,7 +77,7 @@ Dependencies flow downward; items at the same level can run in parallel sessions
    └── 4c. Reproducibility pass #36
 ```
 
-Analysis code (3c, 3d) can be developed on the existing AlphaEarth data while 1 and 2 run, then re-run on the new grid.
+Analysis code (3c, 3d) can be developed on the a480 AlphaEarth and NDVI files (#20) while #21 and 2 run; products are added as they land.
 
 ## Timeline
 
@@ -100,6 +100,7 @@ Analysis code (3c, 3d) can be developed on the existing AlphaEarth data while 1 
 | 004 | Change readouts: keep cosine distance (training-free); add the difference vector (post − pre) → PCA → linear model under spatial block CV, which also puts 64-, 128- and 1024-d products on equal footing | Proposed |
 | 005 | Tile pooling stores per-dimension **std, min and max** alongside the mean (`embedding_std/_min/_max`, `ndvi_std/_min/_max`); population std; all four are mergeable across source tiles and grid levels; median rejected (not mergeable). Amends 001's output contract. Use in analysis is optional (mean-only vs mean + stats under block CV) | **Accepted 2026-11-15** (`docs/decisions/005-tile-pooling-stats.md`, #38) |
 | 006 | Seasonal window for NDVI and Clay: Jun 1 – Sep 30 median, high-aerosol (smoke) mask, per-tile clear-observation count. **The window follows the evaluation target:** MTBS used an *extended assessment* (same-season scenes about a year apart, including delayed mortality) at Camp, Creek, Dixie and Hermits Peak, and a Jun–Sep composite a year after the fire measures the same thing. Also gives the same season pre/post, the same window as NDVI and the most clear scenes. Marshall (MTBS *initial* assessment, March scenes) is a stated limitation. Event-timed windows answer a different question (rapid assessment), tracked as #45 | **Accepted 2026-11-15** (`docs/decisions/006-seasonal-window.md`, #20) |
+| 007 | MTBS label rules on the grid: −32768 is fill in dNBR/RdNBR at every fire; dnbr6 class 6 (cloud, shadow, missing) excluded from dNBR/RdNBR statistics and from `burned_frac`; `burned_frac` = classes 2–4 / (256 − class 6); coverage filter `n_valid >= 0.9 × 256` | **Accepted 2026-11-16** (`docs/decisions/007-mtbs-label-rules.md`, #22). Found there: 367 Dixie controls overlap other 2020–21 fires; #28 excludes them or reports both |
 
 ## Open questions
 
