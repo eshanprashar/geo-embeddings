@@ -35,7 +35,6 @@ import math
 import os
 import subprocess
 import sys
-import urllib.request
 from datetime import date, datetime, timedelta, timezone
 
 import ee
@@ -88,6 +87,7 @@ GROUP_SCALE_M = 20         # scale of the clear-fraction reductions (SCL's nativ
 QA_DIR = "results/clay_inputs"
 OUT_DIR = PROCESSED_DIR / "clay_inputs"
 TASK_LOG = DATA_ROOT / "raw" / "gee_tasks" / "s2_clay_tasks.jsonl"
+QUICKLOOK_PX = 1400
 FILE_DIM_PX = 20 * CLAY_CHIP_PX  # Earth Engine splits GeoTIFFs into 5,120 px parts on the chip lattice
 
 
@@ -391,13 +391,11 @@ def manifest() -> pd.DataFrame:
     """Bucket listing + launch records → manifest.csv (local and in the bucket)."""
     rows = []
     for name, r in task_records().items():
-        ls = subprocess.run(["gcloud", "storage", "ls", "-l", f"{r['prefix']}*"],
-                            capture_output=True, text=True)
-        files = [ln.split() for ln in ls.stdout.splitlines() if ln.strip().endswith(".tif")]
+        files = [(size, path) for size, path in bucket_files(r)]
         rows.append({
             "fire": r["fire"], "year": r["year"], "recipe": r["recipe"], "dates": ";".join(r["dates"]),
-            "paths": ";".join(f[-1] for f in files), "n_files": len(files),
-            "size_mb": round(sum(int(f[0]) for f in files) / 1e6, 1),
+            "paths": ";".join(p for _, p in files), "n_files": len(files),
+            "size_mb": round(sum(size for size, _ in files) / 1e6, 1),
             "crs": r["crs"], "transform": json.dumps(r["transform"]), "width": r["width"], "height": r["height"],
             "bounds": json.dumps(r["bounds"]), "clear_frac_ring": r.get("clear_frac_ring"),
             "mean_n_obs_ring": r.get("mean_n_obs_ring"),
@@ -420,18 +418,66 @@ def ring_summary(fire_key: str, image: ee.Image, band: str) -> float:
     return v.get(band).getInfo()
 
 
+def bucket_files(rec: dict) -> list[tuple[int, str]]:
+    """(size in bytes, gs:// path) of an export's GeoTIFF parts."""
+    ls = subprocess.run(["gcloud", "storage", "ls", "-l", f"{rec['prefix']}*"], capture_output=True, text=True)
+    return [(int(f[0]), f[-1]) for f in (ln.split() for ln in ls.stdout.splitlines()) if f and f[-1].endswith(".tif")]
+
+
+def open_parts(rec: dict) -> list:
+    """Open the exported parts over HTTPS with the gcloud user token (only headers and the overviews read are fetched)."""
+    import rasterio
+
+    token = subprocess.run(["gcloud", "auth", "print-access-token"], capture_output=True, text=True,
+                           check=True).stdout.strip()
+    os.environ["GDAL_HTTP_HEADERS"] = f"Authorization: Bearer {token}"
+    os.environ["GDAL_DISABLE_READDIR_ON_OPEN"] = "EMPTY_DIR"
+    urls = [p.replace("gs://", "/vsicurl/https://storage.googleapis.com/") for _, p in bucket_files(rec)]
+    return [rasterio.open(u) for u in urls]
+
+
 def quicklook(rec: dict, out_dir: str = f"{QA_DIR}/quicklooks") -> str:
-    """RGB thumbnail of an exported image (rendered by Earth Engine; nothing read from the bucket)."""
-    fire_key, year, recipe = rec["fire"], rec["year"], rec["recipe"]
-    image = recipe_a_image(fire_key, rec["dates"][0]) if recipe == "A" else recipe_b_image(fire_key, year)
-    fr = frame(fire_key)
-    rgb = image.select(["red", "green", "blue"]).visualize(min=0, max=2500, gamma=1.3)
-    outline = ee.Image().byte().paint(ee.FeatureCollection([ee.Feature(ring_geometry(fire_key))]), 1, 3)
-    vis = rgb.blend(outline.visualize(palette=["ffff00"]))
-    url = vis.getThumbURL({"region": frame_geometry(fr), "dimensions": 1400, "crs": fr["crs"], "format": "png"})
+    """
+    RGB quick-look read from the exported COGs' overviews (a few MB from the bucket,
+    never the full image), with the ring outlined. Also checks the files' CRS,
+    pixel size and combined extent against the frame.
+    """
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import numpy as np
+    from rasterio.merge import merge
+
+    fr = frame(rec["fire"])
+    parts = open_parts(rec)
+    if not parts:
+        raise RuntimeError(f"no files under {rec['prefix']}")
+    for ds in parts:
+        assert ds.crs.to_string() == fr["crs"], (ds.crs, fr["crs"])
+        assert (ds.transform.a, ds.transform.e) == (CLAY_GSD_M, -CLAY_GSD_M), ds.transform
+        assert ds.count == len(NAMES) + 1 and ds.dtypes[0] == "uint16", (ds.count, ds.dtypes)
+    left = min(d.bounds.left for d in parts); top = max(d.bounds.top for d in parts)
+    right = max(d.bounds.right for d in parts); bottom = min(d.bounds.bottom for d in parts)
+    assert [left, bottom, right, top] == fr["bounds"], ([left, bottom, right, top], fr["bounds"])
+
+    scale = max(fr["width"] * CLAY_GSD_M / QUICKLOOK_PX, 2 * CLAY_GSD_M)
+    red, green, blue = (NAMES.index(b) + 1 for b in ("red", "green", "blue"))
+    arr, tr = merge(parts, res=scale, indexes=[red, green, blue], nodata=0)
+    rgb = np.clip(arr.transpose(1, 2, 0) / 2500, 0, 1) ** (1 / 1.3)
+
+    ring = grid_to_crs(load_grid(rec["fire"]), fr["crs"]).geometry.union_all()
+    x0, y0, x1, y1 = fr["bounds"]
+    fig, ax = plt.subplots(figsize=(10, 10 * fr["height"] / fr["width"]))
+    ax.imshow(rgb, extent=(x0, x1, y0, y1))
+    gpd.GeoSeries([ring.boundary], crs=fr["crs"]).plot(ax=ax, color="yellow", linewidth=0.8)
+    ax.set_title(f"{rec['fire']} {rec['year']} recipe {rec['recipe']} ({' – '.join(rec['dates'])})", fontsize=10)
+    ax.set_axis_off()
     os.makedirs(out_dir, exist_ok=True)
-    path = f"{out_dir}/{task_name(fire_key, year, recipe)}.png"
-    urllib.request.urlretrieve(url, path)
+    path = f"{out_dir}/{task_name(rec['fire'], rec['year'], rec['recipe'])}.png"
+    fig.savefig(path, dpi=120, bbox_inches="tight")
+    plt.close(fig)
+    for ds in parts:
+        ds.close()
     return path
 
 
@@ -470,7 +516,10 @@ def main() -> None:
     elif args.quicklooks:
         for name, r in task_records().items():
             if r["fire"] in fires:
-                logger.info(f"quick-look {name}: {quicklook(r)}")
+                try:
+                    logger.info(f"quick-look {name}: {quicklook(r)}")
+                except Exception as e:  # keep going; report the failure
+                    logger.error(f"quick-look {name} failed: {e}")
     elif args.mask_report:
         for f in fires:
             for y in args.years or FIRE_YEAR_CONFIG[f]["primary"]:
