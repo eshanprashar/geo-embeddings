@@ -262,6 +262,7 @@ CLAY_S2_BANDS = {
 }
 CLAY_CHIP_PX = 256        # Clay chip side (px at 10 m)
 CLAY_GSD_M = 10
+CLAY_EXPECTED_PATCHES = 36  # ~80 m patches in a full 480 m tile (decision 001)
 # Recipe A target day (month, day), the same in the pre and post year: MTBS scene
 # day-of-year (decision 006 table); Marshall's MTBS scenes are March, so mid-July.
 CLAY_TARGET_DATE = {
@@ -281,7 +282,7 @@ EXPECTED_N_PIXELS = {
     "alphaearth": 2304,  # 10 m pixels
     "tessera": TESSERA_EXPECTED_PIXELS,     # 10 m pixels (one source: TESSERA_EXPECTED_PIXELS)
     "tessera_v1": TESSERA_EXPECTED_PIXELS,  # legacy v1.0 model (decision 008)
-    "clay": 36,          # ~80 m patches
+    "clay": CLAY_EXPECTED_PATCHES,          # ~80 m patches
     "ndvi": 256,         # 30 m Landsat pixels
 }
 GRID_COVERAGE_MIN = 0.9

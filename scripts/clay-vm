@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# clay-vm: the one GPU VM for Clay inference (#25), with the cost guardrails built in.
+#
+#   scripts/clay-vm create      # g2-standard-4 + 1 L4, 100 GB pd-balanced, 6 h hard stop
+#   scripts/clay-vm push        # copy src/ and scripts/clay_vm/ to the VM
+#   scripts/clay-vm setup       # run scripts/clay_vm/setup.sh on the VM (env + checkpoint)
+#   scripts/clay-vm ssh [cmd]   # gcloud compute ssh (no firewall rules needed)
+#   scripts/clay-vm start | stop
+#   scripts/clay-vm status      # instances and disks in the project, with uptime
+#   scripts/clay-vm delete      # delete the VM and its boot disk (after the last run)
+#
+# Guardrails (issue #25): every create sets --max-run-duration=6h with
+# --instance-termination-action=STOP, so Compute Engine stops the VM after 6 h
+# of running even if nobody does. The timer restarts on every `start`.
+# The VM uses the project's default service account with storage read/write
+# scope only; no key files.
+
+set -euo pipefail
+
+PROJECT="geo-embeddings-clay"
+VM="clay-l4"
+ZONES=(us-west1-b us-west1-a us-west1-c)   # L4 zones in us-west1
+MACHINE="g2-standard-4"                     # 4 vCPU, 16 GB, 1 x L4 (24 GB)
+IMAGE_PROJECT="deeplearning-platform-release"
+IMAGE_FAMILY="pytorch-2-9-cu129-ubuntu-2204-nvidia-580"   # CUDA driver; our env is a separate venv
+DISK_GB=100                                 # the image's minimum, and the guardrail's maximum
+MAX_RUN="6h"
+
+usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; }
+die() { echo "clay-vm: $*" >&2; exit 1; }
+
+repo_root="$(git -C "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" rev-parse --show-toplevel)"
+
+vm_zone() {
+  gcloud compute instances list --project "$PROJECT" --filter="name=$VM" \
+    --format="value(zone.basename())" 2>/dev/null | head -1
+}
+
+need_zone() {
+  local z; z="$(vm_zone)"; [[ -n "$z" ]] || die "no VM '$VM' in $PROJECT (run: clay-vm create)"
+  echo "$z"
+}
+
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  create)
+    [[ -z "$(vm_zone)" ]] || die "VM '$VM' already exists in $(vm_zone)"
+    for zone in "${ZONES[@]}"; do
+      echo "Creating $VM in $zone ($MACHINE + 1 L4, ${DISK_GB} GB, max run $MAX_RUN → STOP)…"
+      if gcloud compute instances create "$VM" \
+          --project "$PROJECT" --zone "$zone" \
+          --machine-type "$MACHINE" \
+          --accelerator "type=nvidia-l4,count=1" \
+          --maintenance-policy TERMINATE \
+          --provisioning-model STANDARD \
+          --max-run-duration "$MAX_RUN" \
+          --instance-termination-action STOP \
+          --image-project "$IMAGE_PROJECT" --image-family "$IMAGE_FAMILY" \
+          --boot-disk-size "${DISK_GB}GB" --boot-disk-type pd-balanced \
+          --scopes "https://www.googleapis.com/auth/devstorage.read_write" \
+          --metadata "install-nvidia-driver=True" \
+          --labels "issue=25,purpose=clay-inference"; then
+        echo "Created in $zone. Next: clay-vm push && clay-vm setup"
+        exit 0
+      fi
+      echo "…failed in $zone, trying the next zone" >&2
+    done
+    die "could not create the VM in any of ${ZONES[*]}"
+    ;;
+  push)
+    zone="$(need_zone)"
+    tmp="$(mktemp -d)"
+    tar -C "$repo_root" -czf "$tmp/code.tgz" src scripts/clay_vm
+    gcloud compute scp --project "$PROJECT" --zone "$zone" "$tmp/code.tgz" "$VM":~/code.tgz
+    gcloud compute ssh "$VM" --project "$PROJECT" --zone "$zone" \
+      --command "mkdir -p ~/geo-embeddings && tar -C ~/geo-embeddings -xzf ~/code.tgz && rm ~/code.tgz"
+    rm -rf "$tmp"
+    echo "Pushed src/ and scripts/clay_vm/ to $VM:~/geo-embeddings"
+    ;;
+  setup)
+    zone="$(need_zone)"
+    gcloud compute ssh "$VM" --project "$PROJECT" --zone "$zone" \
+      --command "bash ~/geo-embeddings/scripts/clay_vm/setup.sh"
+    ;;
+  ssh)
+    zone="$(need_zone)"
+    if [[ $# -gt 0 ]]; then
+      gcloud compute ssh "$VM" --project "$PROJECT" --zone "$zone" --command "$*"
+    else
+      gcloud compute ssh "$VM" --project "$PROJECT" --zone "$zone"
+    fi
+    ;;
+  start)
+    # A stopped VM keeps its zone, so a start can hit an L4 stockout: retry.
+    # Then wait for sshd, which comes up a minute or so after RUNNING.
+    zone="$(need_zone)"
+    for i in 1 2 3 4 5 6; do
+      gcloud compute instances start "$VM" --project "$PROJECT" --zone "$zone" && break
+      [[ $i -lt 6 ]] || die "start failed 6 times (stockout?); try later"
+      echo "start failed (attempt $i), retrying in 30 s…" >&2; sleep 30
+    done
+    for i in $(seq 1 20); do
+      gcloud compute ssh "$VM" --project "$PROJECT" --zone "$zone" --command true >/dev/null 2>&1 \
+        && { echo "$VM is up (ssh ready)"; exit 0; }
+      sleep 10
+    done
+    die "$VM is running but ssh is not answering"
+    ;;
+  stop)
+    zone="$(need_zone)"
+    gcloud compute instances stop "$VM" --project "$PROJECT" --zone "$zone"
+    "$0" status
+    ;;
+  status)
+    gcloud compute instances list --project "$PROJECT" \
+      --format="table(name,zone.basename(),machineType.basename(),status,lastStartTimestamp,lastStopTimestamp)"
+    gcloud compute disks list --project "$PROJECT" \
+      --format="table(name,zone.basename(),sizeGb,type.basename(),status)"
+    ;;
+  delete)
+    zone="$(need_zone)"
+    gcloud compute instances delete "$VM" --project "$PROJECT" --zone "$zone" --delete-disks=all
+    "$0" status
+    ;;
+  -h|--help|"") usage ;;
+  *) usage; exit 1 ;;
+esac

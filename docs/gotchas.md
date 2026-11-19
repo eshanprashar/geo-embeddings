@@ -49,6 +49,16 @@ Two traps in `block_cv.py` (#30) that each cost a full rerun:
 
 ---
 
+## Statistics on the grid
+
+### Neighbouring tiles are not independent: p-values and iid intervals mislead
+Residuals of cosine distance regressed on dNBR stay correlated for kilometres (0.7–0.8 between adjacent tiles; 0.2–0.3 at 4.8 km at Creek and Dixie). The legacy `correlate.py` p-values (≈ 0) mean nothing, and a tile-level bootstrap gives intervals 2–3× too narrow. Use the 5.76 km spatial block bootstrap in `severity_a480.py` (decision 009); with fewer than 10 blocks (Marshall inside the perimeter has 4) report no interval. Blocks are `floor(ix / 12), floor(iy / 12)` on the global lattice: indices are negative at every fire, so use `//` or `np.floor_divide`, never `int(ix / 12)` or `np.trunc`, which shift every block boundary by one block.
+
+### Block-bootstrap Spearman must re-rank each resample
+Ranking all tiles once and taking Pearson of those fixed ranks in each resample looks like a harmless speed-up. At Camp it moved the lower bound of TESSERA's Spearman interval from 0.847 to 0.893. `severity_a480.boot_r` re-ranks every resample exactly: a tile drawn c times gets the mid-rank of its c copies, and ties share a rank. Check any new bootstrap shortcut against resampling the tiles explicitly.
+
+---
+
 ## Google Earth Engine
 
 ### GEE export fails at 250 m tile size — use 500 m (or chunk)
@@ -110,6 +120,22 @@ The Zarr store publishes several model runs: v1.0 "vultr" (`zarr/v1`, the legacy
 
 ### v1.1 has gaps, almost all in 2017
 v1.1 "dclimate" leaves some pixels without an embedding (non-finite scale) where v1.0 has values. In 2017 the gaps are large: Creek 1.64 M pixels (7,956 of 10,004 tiles ≥ 90% full), Dixie 1.27 M (23,244 of 24,700; 9 tiles empty), Hermits Peak 0.74 M (8,417 of 9,346), Camp 0.12 M (4,244 of 4,398). From 2018 on, every fire-year has ≥ 99% of tiles ≥ 90% full (lowest: Camp 2019, 99.0%). v1.0 has at most 45 missing pixels per fire-year. 2017 is in no primary pair, but it is in Camp's sensitivity pairs (2017→2018, 2017→2019): apply the decision 001 coverage filter (`n_pixels >= 0.9 × 2304`) before comparing products or years. `results/a480_checks/coverage.csv` lists every fire-year, and `data/processed/tessera/_extract_log.jsonl` the pixel counts.
+
+---
+
+## Google Cloud GPU VM (Clay)
+
+### L4 stockouts in us-west1: try every zone
+`g2-standard-4` + L4 creation failed with `STOCKOUT` (`resource_availability`) in us-west1-b and -c on 2026-11-19, and succeeded in us-west1-a on the second attempt. `scripts/clay-vm create` tries b, a, c in turn; if all fail, wait a few minutes and rerun. The project's GPU quota is 1, so a stopped VM keeps its zone: `start` can also hit a stockout (it did once, a minute later it worked). `scripts/clay-vm start` retries and then waits for sshd, which answers about a minute after the VM shows `RUNNING`; an `ssh` sent earlier fails with "Connection refused" while the VM bills.
+
+### A Sentinel-2 export pixel can be missing one band only
+`export_s2_clay.spectral` clamps valid values to ≥ 1, but `unmask(0)` runs per band afterwards, so a pixel whose source had one band masked (saturated or defective) is 0 in that band only. Camp 2018 A has 167 such pixels (mostly blue) and none with all bands 0. Treat **any** band = 0 as nodata (decision 010), not "all bands 0", or the 0 enters the encoder as a real reflectance.
+
+### `gcloud config list` asks to enable the Cloud Resource Manager API
+With `geo-embeddings-clay` as the active project, `gcloud config list` prompts to enable `cloudresourcemanager.googleapis.com` and warns about a missing `environment` tag. Neither is needed for Compute Engine or Cloud Storage; answer N.
+
+### `gcloud storage du` over Zarr stores is slow
+A Zarr store is hundreds of small objects. Listing sizes of `clay_embeddings/` takes minutes; read `size_mb` from the run records or the manifest instead.
 
 ---
 

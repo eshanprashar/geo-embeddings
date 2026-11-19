@@ -1,6 +1,10 @@
 """
 cosine_distance.py — Step 1 of the RQ1 analysis pipeline.
 
+LEGACY (500 m grids). Superseded on the canonical a480 grid by
+src/analysis/severity_a480.py (#29, decision 009). Kept unchanged so the old
+numbers in results/severity_a480/old_vs_new.md can be reproduced.
+
 Compute per-tile cosine distance between pre-fire and post-fire embeddings.
 
 For each fire × model combination:
