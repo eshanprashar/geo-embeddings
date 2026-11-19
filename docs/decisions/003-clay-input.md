@@ -1,6 +1,6 @@
 # 003: Clay input imagery: recipe, choice rule, model inputs
 
-**Status:** Proposed (recipe A chosen by the rule; accept on the #24 PR)
+**Status:** Accepted (2026-11-18)
 **Date:** 2026-11-18 · **Issue:** #24
 
 ## Context
@@ -33,6 +33,19 @@ Clay v1.5 embeds one multispectral image. AlphaEarth and TESSERA arrive as annua
 **Composites are untested for Clay.** Every Clay product is per scene, and no one has published a composite-vs-scene comparison. A median composite matches decision 006 and NDVI, but is out of Clay's training distribution. A single scene matches training but inherits that day's cloud and smoke, and Clay's own fire demo found clouds move embeddings about as much as the fire. We therefore pre-register a rule that picks between the two from data availability alone.
 
 ## Decision
+
+### Rules at a glance
+
+| Rule | Value | Used by |
+|---|---|---|
+| Recipe | **A (date-matched single scene) for every fire**, chosen by the pre-registered rule; Camp also runs **B** (Jun–Sep median) as a sensitivity result. Never mix recipes across fires | #25, #26 |
+| Dates (A) | Camp 2018-07-24 / 2019-07-24; Creek 2019-09-24 / 2021-09-13; Dixie 2020-07-18 / 2022-07-13; Marshall 2020-07-02 / 2022-07-02; Hermits Peak 2021-09-20 / 2023-09-20 (Outcome) | #25 |
+| Inputs | `gs://geo-embeddings-clay-usw1/s2_composites/{fire}_{year}_{recipe}/`, listed in `s2_composites/manifest.csv`; 10 spectral bands in Clay `band_order` + QA band (`clear` for A, `n_obs` for B), uint16, nodata 0 | #25 |
+| Chip lattice | 256 px chips from the image's upper-left pixel, the same lattice for every year and recipe of a fire; overlap step a divisor of 256 | #25 |
+| Model inputs | Raw DN normalised with `metadata.yaml` `sentinel-2-l2a` means/stds; `time` and `latlon` all zeros; `gsd = 10`; `metadata.yaml` wavelengths | #25 |
+| Tokens | Patch tokens (80 m), not the class token; drop the outermost token ring of each chip before blending overlaps | #25, #26 |
+| Nodata | Fill nodata pixels with the band mean before normalising; **drop every patch token with any nodata pixel**; skip chips with no valid pixels; keep each patch's `clear` fraction (A) or mean `n_obs` (B) | #25, #26 |
+| Check | Spread of within-chip patch-token cosine similarity, reported on #23 | #25 |
 
 ### Imagery
 

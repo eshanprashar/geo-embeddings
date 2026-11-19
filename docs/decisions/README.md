@@ -11,7 +11,7 @@ Keep this table current: add a row when a record is written, and update the stat
 | # | Decision | Status | Issue | Downstream handoff |
 |---|---|---|---|---|
 | [001](001-canonical-grid.md) | Canonical 480 m grid on the MTBS lattice, 2 km ring, output contract (amended by 005) | Accepted 2026-11-15 | #19 | #20, #21, #22, #26, #28, #29, #30 |
-| [003](003-clay-input.md) | Clay input: Sentinel-2 date-matched scene (A) for every fire if it qualifies for all 10 fire-years, else Jun–Sep median (B); outcome A; Camp runs both; S2 cloud + smoke mask; model inputs and chip lattice | Proposed | #24 | #25, #26 |
+| [003](003-clay-input.md) | Clay input: Sentinel-2 date-matched scene (A) for every fire if it qualifies for all 10 fire-years, else Jun–Sep median (B); outcome A; Camp runs both; S2 cloud + smoke mask; model inputs, chip lattice, nodata patch rule | Accepted 2026-11-18 | #24 | #25, #26 |
 | [005](005-tile-pooling-stats.md) | Tile pooling stores per-dimension std, min and max alongside the mean (amends 001) | Accepted 2026-11-15 | #38 | #20, #21, #26 |
 | [006](006-seasonal-window.md) | Jun 1 – Sep 30 median composites, high-aerosol (smoke) mask, `ndvi_n_obs` | Accepted 2026-11-15 | #20 | #24 |
 | [007](007-mtbs-label-rules.md) | MTBS labels on the grid: −32768 is fill at every fire, class 6 excluded from dNBR stats and `burned_frac`, label schema | Accepted 2026-11-16 | #22 | #28, #29 |
