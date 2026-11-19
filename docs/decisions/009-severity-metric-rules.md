@@ -1,6 +1,6 @@
 # 009: Severity metric rules: target, tile set, block-bootstrap intervals, class breakdown
 
-**Status:** Proposed
+**Status:** Accepted (2026-11-19)
 **Date:** 2026-11-19 · **Issue:** #29 · **Builds on:** 001 (grid, `inside_perimeter`, coverage filter), 007 (labels), 008 (TESSERA v1.1)
 
 ## Context
