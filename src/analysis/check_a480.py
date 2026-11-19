@@ -1,15 +1,21 @@
 """
-check_a480.py — sanity checks for the a480 AlphaEarth + NDVI outputs (#20).
+check_a480.py — sanity checks for the a480 outputs: AlphaEarth + NDVI (#20), TESSERA (#21).
 
   1. Coverage: every output has exactly the grid's tiles, in grid order; counts
      of empty tiles and of tiles at >= 90% of the expected n_pixels.
   2. n_pixels distribution per product (histogram, all fire-years pooled).
-  3. AlphaEarth Camp cosine distance 2018 → 2019 per tile, mapped over the
-     perimeter: it should look like the burn scar. Also prints the median
-     distance for clean burned vs clean control tiles.
+  3. Camp cosine distance 2018 → 2019 per tile for each embedding product,
+     mapped over the perimeter: it should look like the burn scar. Also prints
+     the median distance for clean burned vs clean control tiles, and a
+     TESSERA-vs-AlphaEarth scatter of the per-tile distances.
+  4. Primary-pair cosine distance vs MTBS dNBR per fire and embedding product
+     (Pearson and Spearman), on tiles every product covers. "touches perimeter"
+     (frac_in_perimeter > 0) mirrors the legacy perimeter-clipped 500 m grid,
+     whose r used dnbr_median.
 
 Writes to results/a480_checks/ (gitignored): coverage.csv, n_pixels_hist.png,
-camp_fire_cosine_2018_2019.png.
+{fire}_{product}_cosine_2018_2019.png, camp_fire_cosine_scatter_2018_2019.png,
+severity_r.csv.
 
 Usage (from the project root):
     python src/analysis/check_a480.py
@@ -32,10 +38,12 @@ import pandas as pd
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data"))
 
-from constants import FIRE_PERIMETERS_DIR, FIRES, GRID_CRS
+from scipy import stats
+
+from constants import FIRE_PERIMETERS_DIR, FIRE_YEAR_CONFIG, FIRES, GRID_CRS, INTERIM_DIR, PROCESSED_DIR
+from constants import TESSERA_EXPECTED_PIXELS, TESSERA_PRODUCTS
 from grid import load_grid
-from export_a480 import PRODUCTS, YEARS
-from constants import PROCESSED_DIR
+from export_a480 import PRODUCTS as EE_PRODUCTS
 from ingest_a480 import STAGING_DIR
 from ingest_a480 import output_path as _output_path
 
@@ -50,19 +58,26 @@ logger = logging.getLogger(__name__)
 
 OUT_DIR = Path("results/a480_checks")
 FULL = 0.9  # decision 001 default coverage filter
+MTBS_FULL = 0.9 * 256  # decision 007 coverage filter on MTBS pixels
+
+# product → expected n_pixels of a full tile; years checked per product
+EXPECTED = {**{p: s["expected_pixels"] for p, s in EE_PRODUCTS.items()},
+            **{p: TESSERA_EXPECTED_PIXELS for p in TESSERA_PRODUCTS}}
+EMBEDDINGS = ["alphaearth", *TESSERA_PRODUCTS]
+YEARS = list(range(2017, 2026))  # TESSERA has 2025; absent files are reported, not errors
 
 
 def coverage() -> pd.DataFrame:
     rows = []
     for fire_key in FIRES:
         grid_ids = load_grid(fire_key)["tile_id"].to_numpy()
-        for product, spec in PRODUCTS.items():
+        for product, expected in EXPECTED.items():
             for year in YEARS:
                 path = output_path(product, fire_key, year)
                 if not path.exists():
                     rows.append({"product": product, "fire": fire_key, "year": year, "present": False})
                     continue
-                std_col = "embedding_std" if product == "alphaearth" else "ndvi_std"
+                std_col = "ndvi_std" if product == "ndvi" else "embedding_std"
                 extra = ["ndvi_n_obs"] if product == "ndvi" else []
                 df = pd.read_parquet(path, columns=["tile_id", "n_pixels", std_col, *extra])
                 n = df["n_pixels"].to_numpy()
@@ -72,8 +87,8 @@ def coverage() -> pd.DataFrame:
                     "matches_grid": len(df) == len(grid_ids) and bool((df["tile_id"].to_numpy() == grid_ids).all()),
                     "empty": int((n == 0).sum()),
                     "std_null": int(df[std_col].isna().sum()),  # decision 005: null iff n_pixels < 2
-                    "full": int((n >= FULL * spec["expected_pixels"]).sum()),
-                    "full_share": float((n >= FULL * spec["expected_pixels"]).mean()),
+                    "full": int((n >= FULL * expected).sum()),
+                    "full_share": float((n >= FULL * expected).mean()),
                     "n_pixels_p5": float(np.percentile(n, 5)),
                     "n_pixels_median": float(np.median(n)),
                     "n_pixels_p95": float(np.percentile(n, 95)),
@@ -82,12 +97,12 @@ def coverage() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def plot_n_pixels(path: Path) -> None:
-    fig, axes = plt.subplots(1, len(PRODUCTS), figsize=(10, 3.5))
-    for ax, (product, spec) in zip(axes, PRODUCTS.items()):
+def plot_n_pixels(path: Path, products: list[str]) -> None:
+    fig, axes = plt.subplots(1, len(products), figsize=(5 * len(products), 3.5), squeeze=False)
+    for ax, product in zip(axes[0], products):
         files = [output_path(product, f, y) for f in FIRES for y in YEARS]
         n = np.concatenate([pd.read_parquet(p, columns=["n_pixels"])["n_pixels"].to_numpy() for p in files if p.exists()] or [np.array([])])
-        exp = spec["expected_pixels"]
+        exp = EXPECTED[product]
         pos = n[n > 0]
         if len(pos):
             ax.hist(pos, bins=np.arange(pos.min(), pos.max() + 2) - 0.5, color="#3a6ea5")  # one bin per count
@@ -99,26 +114,35 @@ def plot_n_pixels(path: Path) -> None:
                      f"min {int(pos.min()) if len(pos) else 0}", fontsize=9, loc="left")
         ax.set_xlabel("n_pixels")
         ax.spines[["top", "right"]].set_visible(False)
-    axes[0].set_ylabel("tiles (all fires × years)")
+    axes[0][0].set_ylabel("tiles (all fires × years)")
     fig.tight_layout()
     fig.savefig(path, dpi=150)
     plt.close(fig)
 
 
-def cosine_map(fire_key: str, pre: int, post: int, path: Path) -> None:
-    a = pd.read_parquet(output_path("alphaearth", fire_key, pre))
-    b = pd.read_parquet(output_path("alphaearth", fire_key, post))
-    grid = load_grid(fire_key)
+def tile_cosine(product: str, fire_key: str, pre: int, post: int) -> tuple[np.ndarray, np.ndarray]:
+    """Per-tile cosine distance of the mean embeddings (grid order) and min n_pixels of the two years."""
+    a = pd.read_parquet(output_path(product, fire_key, pre), columns=["tile_id", "n_pixels", "embedding"])
+    b = pd.read_parquet(output_path(product, fire_key, post), columns=["tile_id", "n_pixels", "embedding"])
+    if not (a["tile_id"].to_numpy() == b["tile_id"].to_numpy()).all():
+        raise ValueError(f"{product} {fire_key}: {pre} and {post} tiles differ")
     ok = a["embedding"].notna().to_numpy() & b["embedding"].notna().to_numpy()
     ea = np.stack(a.loc[ok, "embedding"].to_numpy())
     eb = np.stack(b.loc[ok, "embedding"].to_numpy())
-    cos = np.full(len(grid), np.nan)
+    cos = np.full(len(a), np.nan)
     cos[ok] = 1 - (ea * eb).sum(1) / (np.linalg.norm(ea, axis=1) * np.linalg.norm(eb, axis=1))
+    return cos, np.minimum(a["n_pixels"].to_numpy(), b["n_pixels"].to_numpy())
+
+
+def cosine_map(product: str, fire_key: str, pre: int, post: int, path: Path) -> np.ndarray:
+    grid = load_grid(fire_key)
+    cos, _ = tile_cosine(product, fire_key, pre, post)
+    ok = ~np.isnan(cos)
     grid["cos_dist"] = cos
 
     burned = grid["frac_in_perimeter"] >= 1 - 1e-9
     control = (grid["frac_in_perimeter"] == 0) & (grid["dist_to_perimeter_m"] >= 480)
-    print(f"\n{fire_key} AlphaEarth cosine distance {pre}→{post}: "
+    print(f"\n{fire_key} {product} cosine distance {pre}→{post}: "
           f"median clean burned {np.nanmedian(cos[burned]):.4f} (n={int(burned.sum())}), "
           f"clean control {np.nanmedian(cos[control]):.4f} (n={int(control.sum())}), "
           f"{int((~ok).sum())} tiles without both years")
@@ -130,15 +154,75 @@ def cosine_map(fire_key: str, pre: int, post: int, path: Path) -> None:
               legend_kwds={"label": f"cosine distance {pre}→{post}", "shrink": 0.6},
               missing_kwds={"color": "#dddddd"})
     perim.boundary.plot(ax=ax, color="#222", linewidth=0.8)
-    ax.set_title(f"{fire_key}: AlphaEarth change on the a480 grid (outline = MTBS perimeter)", fontsize=9, loc="left")
+    ax.set_title(f"{fire_key}: {product} change on the a480 grid (outline = MTBS perimeter)", fontsize=9, loc="left")
     ax.set_axis_off()
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return cos
+
+
+def cosine_scatter(fire_key: str, pre: int, post: int, cos: dict[str, np.ndarray], path: Path) -> None:
+    """Per-tile cosine distance of each TESSERA product against AlphaEarth."""
+    grid = load_grid(fire_key)
+    burned = (grid["frac_in_perimeter"] >= 1 - 1e-9).to_numpy()
+    control = ((grid["frac_in_perimeter"] == 0) & (grid["dist_to_perimeter_m"] >= 480)).to_numpy()
+    others = [p for p in cos if p != "alphaearth"]
+    fig, axes = plt.subplots(1, len(others), figsize=(4.5 * len(others), 4.2), squeeze=False)
+    for ax, product in zip(axes[0], others):
+        x, y = cos["alphaearth"], cos[product]
+        ok = ~np.isnan(x) & ~np.isnan(y)
+        for mask, colour, label in ((~burned & ~control, "#bbbbbb", "other"), (control, "#3a6ea5", "clean control"),
+                                    (burned, "#c0392b", "clean burned")):
+            m = ok & mask
+            ax.scatter(x[m], y[m], s=2, alpha=0.4, color=colour, label=f"{label} (n={int(m.sum())})", linewidths=0)
+        r = stats.pearsonr(x[ok], y[ok])[0]
+        ax.set_title(f"{fire_key} {pre}→{post}: Pearson r = {r:.3f}", fontsize=9, loc="left")
+        ax.set_xlabel("AlphaEarth cosine distance")
+        ax.set_ylabel(f"{product} cosine distance")
+        ax.legend(fontsize=7, markerscale=4, frameon=False)
+        ax.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
     fig.savefig(path, dpi=150)
     plt.close(fig)
 
 
+def severity_r(products: list[str]) -> pd.DataFrame:
+    """Primary-pair cosine distance vs dNBR per fire and product, on one tile set per fire."""
+    rows = []
+    for fire_key in FIRES:
+        pre, post = FIRE_YEAR_CONFIG[fire_key]["primary"]
+        have = [p for p in products if output_path(p, fire_key, pre).exists() and output_path(p, fire_key, post).exists()]
+        sev_path = INTERIM_DIR / "mtbs" / f"{fire_key}_severity_a480.parquet"
+        if not have or not sev_path.exists():
+            continue
+        grid = load_grid(fire_key)
+        sev = pd.read_parquet(sev_path)
+        if not (sev["tile_id"].to_numpy() == grid["tile_id"].to_numpy()).all():
+            sev = grid[["tile_id"]].merge(sev, on="tile_id", how="left", validate="1:1")
+        common = (sev["n_valid"].fillna(0).to_numpy() >= MTBS_FULL)
+        cos = {}
+        for p in have:
+            cos[p], n_min = tile_cosine(p, fire_key, pre, post)
+            common &= (n_min >= FULL * EXPECTED[p]) & ~np.isnan(cos[p])
+        subsets = {"touches perimeter": grid["frac_in_perimeter"].to_numpy() > 0,
+                   "ring": np.ones(len(grid), bool)}
+        for subset, sel in subsets.items():
+            m = common & sel
+            for p in have:
+                for target in ("dnbr_median", "dnbr_mean"):
+                    y = sev[target].to_numpy(dtype=float)
+                    rows.append({
+                        "fire": fire_key, "pair": f"{pre}→{post}", "subset": subset, "product": p, "target": target,
+                        "n": int(m.sum()),
+                        "pearson_r": stats.pearsonr(cos[p][m], y[m])[0],
+                        "spearman_r": stats.spearmanr(cos[p][m], y[m])[0],
+                    })
+    return pd.DataFrame(rows)
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Sanity checks for the a480 AlphaEarth + NDVI outputs.")
+    parser = argparse.ArgumentParser(description="Sanity checks for the a480 outputs (AlphaEarth, NDVI, TESSERA).")
     parser.add_argument("--out-dir", type=Path, default=OUT_DIR)
     parser.add_argument("--staging", action="store_true", help=f"Check the staged run in {STAGING_DIR}.")
     args = parser.parse_args()
@@ -164,11 +248,25 @@ def main() -> None:
             print(ndvi.pivot_table(index="fire", columns="year", values="n_obs_mean").round(1).to_string())
         print("\nEmpty tiles (sum over years):")
         print(present.pivot_table(index="fire", columns="product", values="empty", aggfunc="sum").to_string())
-        plot_n_pixels(args.out_dir / "n_pixels_hist.png")
+        plot_n_pixels(args.out_dir / "n_pixels_hist.png", list(present["product"].unique()))
 
     pre, post = 2018, 2019
-    if output_path("alphaearth", "camp_fire", pre).exists() and output_path("alphaearth", "camp_fire", post).exists():
-        cosine_map("camp_fire", pre, post, args.out_dir / f"camp_fire_cosine_{pre}_{post}.png")
+    cos = {}
+    for product in EMBEDDINGS:
+        if output_path(product, "camp_fire", pre).exists() and output_path(product, "camp_fire", post).exists():
+            cos[product] = cosine_map(product, "camp_fire", pre, post,
+                                      args.out_dir / f"camp_fire_{product}_cosine_{pre}_{post}.png")
+    if "alphaearth" in cos and len(cos) > 1:
+        cosine_scatter("camp_fire", pre, post, cos, args.out_dir / f"camp_fire_cosine_scatter_{pre}_{post}.png")
+
+    r = severity_r(EMBEDDINGS)
+    if len(r):
+        r.to_csv(args.out_dir / "severity_r.csv", index=False)
+        print("\nPrimary-pair cosine distance vs dNBR, Pearson r (tiles every listed product covers ≥ 90%, MTBS ≥ 90%):")
+        print(r.pivot_table(index=["subset", "target", "fire", "pair"], columns="product",
+                            values="pearson_r").round(3).to_string())
+        print("\nn tiles:")
+        print(r.pivot_table(index=["subset", "fire"], columns="product", values="n", aggfunc="first").to_string())
     logger.info(f"Wrote {args.out_dir}/")
 
 

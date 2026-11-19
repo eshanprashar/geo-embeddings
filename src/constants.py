@@ -8,11 +8,9 @@ _HOME = Path.home()
 if _HOME == Path("/home/eshan23"):
     ENV = "vm"
     DATA_ROOT = Path("/home/eshan23/geo-embeddings/data")
-    TESSERA_ROOT = Path("/mnt/tessera-data")
 else:
     ENV = "local"
     DATA_ROOT = Path("/Users/eshan23/Documents/UChicago Local/coding/alphaearth/geo-embeddings/data")
-    TESSERA_ROOT = DATA_ROOT / "raw" / "tessera_tiles"
 
 # ---------------------------------------------------------------------------
 # Source file paths
@@ -41,8 +39,25 @@ LANDSAT_9 = "LANDSAT/LC09/C02/T1_L2"
 # ---------------------------------------------------------------------------
 # TESSERA
 # ---------------------------------------------------------------------------
-TESSERA_DIR = TESSERA_ROOT
 TESSERA_NUM_BANDS = 128
+
+# Streamed Zarr store read by src/data/extract_tessera_embeddings.py (#21).
+# One dataset for every fire-year: variants are separate model runs whose
+# embeddings do not interoperate. The legacy 500 m files are v1.0 ("vultr").
+TESSERA_DATASET_VERSION = "v1.1"
+TESSERA_DATASET_VARIANT = "dclimate"
+# Product directory → (version, variant). "tessera" is the pinned headline;
+# "tessera_v1" (the legacy model, primary-pair years only) separates the grid
+# and reducer change from the model change when comparing with the 500 m r.
+TESSERA_PRODUCTS = {
+    "tessera": (TESSERA_DATASET_VERSION, TESSERA_DATASET_VARIANT),
+    "tessera_v1": ("v1", "vultr"),
+}
+TESSERA_PIXEL_M = 10
+TESSERA_EXPECTED_PIXELS = 2304  # full 480 m tile of 10 m pixels (decision 001)
+
+# Staged a480 outputs, checked before they replace data/processed (#20, #21)
+A480_STAGING_DIR = INTERIM_DIR / "a480_staging"
 
 # ---------------------------------------------------------------------------
 # Coordinate reference system (output / default)
@@ -234,12 +249,38 @@ GRID_PIXEL_M = 30
 GRID_TILE_SIZE_M = 480  # 16 x 16 MTBS pixels
 GRID_DIR = PROCESSED_DIR / "grid"
 
+# ---------------------------------------------------------------------------
+# Clay input imagery (decision 003, docs/decisions/003-clay-input.md; #24)
+# ---------------------------------------------------------------------------
+S2_SR = "COPERNICUS/S2_SR_HARMONIZED"
+S2_CLOUD_SCORE = "GOOGLE/CLOUD_SCORE_PLUS/V1/S2_HARMONIZED"
+# Clay v1.5 metadata.yaml 'sentinel-2-l2a' band_order → Sentinel-2 band names
+CLAY_S2_BANDS = {
+    "blue": "B2", "green": "B3", "red": "B4",
+    "rededge1": "B5", "rededge2": "B6", "rededge3": "B7",
+    "nir": "B8", "nir08": "B8A", "swir16": "B11", "swir22": "B12",
+}
+CLAY_CHIP_PX = 256        # Clay chip side (px at 10 m)
+CLAY_GSD_M = 10
+# Recipe A target day (month, day), the same in the pre and post year: MTBS scene
+# day-of-year (decision 006 table); Marshall's MTBS scenes are March, so mid-July.
+CLAY_TARGET_DATE = {
+    "camp_fire": (7, 20),
+    "creek_fire": (8, 28),
+    "dixie_fire": (7, 10),
+    "marshall_fire": (7, 15),
+    "hermits_peak_fire": (9, 10),
+}
+CLAY_BUCKET = "geo-embeddings-clay-usw1"
+CLAY_BUCKET_PREFIX = "s2_composites"
+
 # Native units in a full 480 m tile, per product (decision 001). The coverage
 # filter keeps a tile when n_pixels >= GRID_COVERAGE_MIN x this.
 # (src/data/export_a480.py keeps its own copy for alphaearth and ndvi.)
 EXPECTED_N_PIXELS = {
     "alphaearth": 2304,  # 10 m pixels
-    "tessera": 2304,     # 10 m pixels
+    "tessera": TESSERA_EXPECTED_PIXELS,     # 10 m pixels (one source: TESSERA_EXPECTED_PIXELS)
+    "tessera_v1": TESSERA_EXPECTED_PIXELS,  # legacy v1.0 model (decision 008)
     "clay": 36,          # ~80 m patches
     "ndvi": 256,         # 30 m Landsat pixels
 }

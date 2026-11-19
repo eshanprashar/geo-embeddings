@@ -19,7 +19,7 @@ Measured against the MTBS dNBR actually under each TESSERA cell (2026-11-13):
 | Marshall | 9 m | 98% | 1.00 |
 | Hermits Peak | 140 m | 70% | 0.94 |
 
-So TESSERA correlations before the canonical grid (see `docs/plans/2026-12-conference.md`, decision 001) understate TESSERA, badly at Dixie. Never join two products on `tile_id` unless they were built on the same grid.
+So TESSERA correlations before the canonical grid (see `docs/plans/2026-12-conference.md`, decision 001) understate TESSERA, badly at Dixie. Confirmed in #21: the same v1.0 model on the a480 grid gives r = 0.89 at Dixie (was 0.55) and 0.92 at Creek (was 0.78); see decision 008. Never join two products on `tile_id` unless they were built on the same grid.
 
 ### MTBS rasters are CONUS Albers, not UTM or WGS84
 MTBS dNBR / RdNBR / dnbr6 GeoTIFFs are in ESRI:102039 (USA Contiguous Albers Equal Area, USGS) with 30 m pixels whose corners sit at 15 m mod 30 (e.g. x = −2,000,015). A tile nests exactly on MTBS pixels only if its size is a multiple of 30 m **and** its corners are at 15 m mod 30 in that CRS. 500 m tiles split MTBS pixels (16.67 per side).
@@ -65,6 +65,8 @@ At 500 m (~2,475 tiles, 2,500 pixels per tile) both limits are comfortably avoid
 ### Earth Engine exports queue for hours
 Batch exports can sit in the queue for hours before running. Launch them early and do other work meanwhile; never put an export on a critical path the day it is needed.
 
+The task list can also lag behind the outputs. In #24, `hermits_peak_fire_2023_B` still showed `READY` (never started) more than an hour after both of its GeoTIFFs had been written to the bucket. A polling loop that waits for "no READY or RUNNING" never ends. Check the outputs as well: GCS objects appear only once fully uploaded, so a file that is listed and whose last block reads correctly is complete.
+
 ### Expired Earth Engine token: "Please authorize access…" although a credentials file exists
 `~/.config/earthengine/credentials` holds a refresh token that Google eventually rejects (`invalid_grant`); `ee.Initialize` then reports it as missing credentials. Signing in on the Code Editor website does not refresh it. `earthengine authenticate` defaults to the gcloud flow when gcloud is installed, and that flow hangs under Claude Code's `!` prompt. What works from a session: `poetry run earthengine authenticate --force --auth_mode=localhost` run in the background. It opens the browser and catches the redirect on `localhost:8085`, so it needs no typed input (2026-11-15).
 
@@ -77,26 +79,32 @@ Batch exports can sit in the queue for hours before running. Launch them early a
 - **Edge ties:** Earth Engine's tile boundary in the native UTM grid is a few centimetres off the exact Albers boundary. Its pixel set therefore differs from an exact local centre-in test by 1–2 AlphaEarth pixels per tile (~0.1%), each within ~0.1 m of an edge, on either side; Landsat (30 m) matched exactly on the tiles checked. No 10 m tile is free of such pixels: on a rotated grid some centre always sits within ~7 cm of an edge. To compare statistics exactly, list the pixels Earth Engine used (`ee.Image.pixelCoordinates` + `Reducer.toList`, in pixel units: `X = a·x + c`, `Y = e·y + f` for `crsTransform [a, 0, c, 0, e, f]`) and run numpy on that set. `export_a480.py --verify` does this.
 - **Landsat scenes at Creek and Dixie come in two UTM zones** (10 and 11): about a third of Creek scenes and 15% of Dixie scenes. They are resampled (nearest neighbour) into the majority zone before the median. Camp, Marshall and Hermits Peak are single-zone.
 
+### "Too many concurrent aggregations" from a FeatureCollection of reduceRegion calls
+Building one `ee.FeatureCollection` of ~50 per-date `reduceRegion` results and calling `getInfo()` makes Earth Engine run them as parallel aggregations, and it answers 429 "Too many concurrent aggregations" after five retries. Stack the per-date bands into one image (`data_0, clear_0, data_1, …`) and run a single `reduceRegion`; `export_s2_clay.date_stats` does this (#24).
+
+### Sentinel-2: count dates, not granules
+Neighbouring MGRS granules overlap by about 10 km, and a fire ring often spans several. Taking `S2_SR_HARMONIZED` image by image counts an acquisition twice where granules overlap, which biases a median and inflates `n_obs`. Mosaic per acquisition date first (`export_s2_clay.date_mosaic`). The `system:index` starts with the UTC date (`20200718T…`), which is the local date for US overpasses (~18:30 UTC).
+
+### Sentinel-2 smoke: SCL misses it; Sen2Cor AOT catches it, sometimes per scene
+SCL and Cloud Score+ remove little of the 2020 smoke (Cloud Score+ adds 2–5% beyond SCL). The L2A `AOT` band (×0.001) separates it: the 90th percentile over clear pixels is 0.11–0.25 on clean summer dates and 0.4–0.8 on smoke dates. Over semi-arid scenes without dark vegetation (Marshall), Sen2Cor falls back to a nearly uniform AOT, so a threshold removes whole dates. Decision 003 masks `AOT > 0.30` (#24).
+
 ---
 
 ## TESSERA
 
-### Storage: 200 GB+ of raw tiles, vs AlphaEarth living on GEE
-AlphaEarth never leaves Google's infrastructure until the final export (a few MB per fire-year). TESSERA tiles must be downloaded (~50 MB per 0.1° tile), stored, and moved to the VM before extraction. Dixie alone is ~50 tiles × 8 years × 50 MB ≈ 20 GB; all fires 200 GB+. On the VM, tiles live on the mounted disk at `/mnt/tessera-data` (`TESSERA_ROOT` in `constants.py`).
+### TESSERA is streamed from a Zarr store; the NPY tile pipeline is retired (#21)
+geotessera ≥ 0.10 reads embeddings from a public Zarr store (one array per UTM zone, anonymous HTTPS, served from Source Cooperative's S3 bucket), so nothing is downloaded up front. `extract_tessera_embeddings.py` reads strips of rows over each fire's a480 ring, each strip limited to the columns that hold grid tiles, so 82–90% of what it reads lies inside the ring. The #21 run (2026-11-18) read 156 GB for v1.1 (44 fire-years) in 2.1 h, and 35 GB for v1.0 (10 primary-pair fire-years) in 0.4 h, at 21–22 MB/s on the Mac with 6 strips prefetched. Dixie alone is half of it (9 GB a year). Notes:
+- Chunks are 32 × 32 pixels × 128 bands (128 KB as int8) inside 4096 × 4096 shards. int8 barely compresses: Camp 2018 moved 1.5 GB over the network for 1.6 GB decoded.
+- `GeoTesseraZarr.iter_region` / `read_region` read **one UTM zone**, the zone of the bbox centre, and each zone's tiles stop at the zone line (the neighbour zone holds the rest). Every ring lies in one zone (Dixie's east edge is 0.16° from the zone 10/11 line); the extractor raises if a grid ever spans two.
+- Missing pixels have a **non-finite scale** (NaN = water or no source data in v1.1, +inf = never written), not an all-zero vector. The extractor drops both, and all-zero vectors too.
+- The store holds 2017–2025. `FIRES[...]['all_years']` runs to 2025 for every fire but Camp, so `tessera/` has 2025 at four fires while the a480 AlphaEarth and NDVI exports (#20) stop at 2024. Check the year exists in both products before pairing them.
+- The 2026-11 NPY tile pipeline (`download_tessera_tiles.py` on the Mac, `scp` to a VM, `fetch_embeddings` tile by tile, ~200 GB on disk) is gone. Its notes on the TESSERA server blocking cloud IPs and on `fetch_mosaic_for_region` apply to the NPY API only.
 
-Transfer from the local machine after `download_tessera_tiles.py`:
-```bash
-gcloud compute scp --recurse \
-    "<repo>/data/raw/tessera_tiles" \
-    tessera-workstation:~/geo-embeddings/data/raw/tessera_tiles/ \
-    --zone=us-west1-c
-```
+### TESSERA dataset versions are different feature spaces: pin one
+The Zarr store publishes several model runs: v1.0 "vultr" (`zarr/v1`, the legacy model), v1.1 "dclimate" (`zarr/v1.1-dclimate`, the 0.11 default), v1.1 "cambridge", and v2 betas. Embeddings from different runs do not interoperate: at Camp 2018 the same tile's v1.0 and v1.1 median embeddings have cosine similarity ≈ 0 (−0.09 to 0.02). The legacy 500 m files (`{fire}_tessera_{year}_500.parquet`) are **v1.0**: recomputed v1.0 medians match them at cosine ≥ 0.9999. The a480 headline product is pinned in `constants.py` (`TESSERA_PRODUCTS`), and each output's parquet metadata records its dataset. Never compute a distance between embeddings from two datasets.
 
-### `fetch_mosaic_for_region` is too heavy — use `iter_tiles_in_region` + `fetch_embeddings`
-`fetch_mosaic_for_region` merges all tiles into one (H, W, 128) array in memory: impractical for large fires, and it mixes download with processing. Use geotessera's lower-level API instead: `iter_tiles_in_region` (registry lookup) + `fetch_embeddings` (one ~50 MB tile at a time). This gives the Mac/VM split:
-- Mac runs `download_tessera_tiles.py`: queries the registry, downloads raw tiles, prints the scp command.
-- VM runs `extract_tessera_embeddings.py` offline (`auto_download=False`), one tile at a time, tracking processed grid cells to avoid double counting at tile boundaries.
-See #12.
+### v1.1 has gaps, almost all in 2017
+v1.1 "dclimate" leaves some pixels without an embedding (non-finite scale) where v1.0 has values. In 2017 the gaps are large: Creek 1.64 M pixels (7,956 of 10,004 tiles ≥ 90% full), Dixie 1.27 M (23,244 of 24,700; 9 tiles empty), Hermits Peak 0.74 M (8,417 of 9,346), Camp 0.12 M (4,244 of 4,398). From 2018 on, every fire-year has ≥ 99% of tiles ≥ 90% full (lowest: Camp 2019, 99.0%). v1.0 has at most 45 missing pixels per fire-year. 2017 is in no primary pair, but it is in Camp's sensitivity pairs (2017→2018, 2017→2019): apply the decision 001 coverage filter (`n_pixels >= 0.9 × 2304`) before comparing products or years. `results/a480_checks/coverage.csv` lists every fire-year, and `data/processed/tessera/_extract_log.jsonl` the pixel counts.
 
 ---
 
@@ -127,6 +135,12 @@ ae_df["embedding"] = ae_df[[f"A{i:02d}" for i in range(64)]].values.tolist()
 
 ### Git worktrees share `data/`
 `DATA_ROOT` in `constants.py` is an absolute path to the main checkout's `data/`. Every worktree therefore reads and writes the same data directory. Two sessions writing the same interim file (e.g. `interim/mtbs/{fire}_severity.parquet`) will overwrite each other. Issues that write data must name their output paths, and new outputs from a changed method should go to a new path (e.g. a grid-version suffix) rather than overwrite the old one.
+
+### `caffeinate` does not stop lid-closed sleep
+`caffeinate -ims` keeps a Mac awake while idle, but closing the lid still sleeps it ("Clamshell Sleep" in `pmset -g log`) unless an external display is attached. Long streamed runs (TESSERA extraction) then pause until the lid opens. Keep the lid open, or attach a display.
+
+### The system `pip` hides geotessera ≥ 0.8
+geotessera 0.8+ requires Python ≥ 3.12. `pip index versions geotessera` run with the system Python 3.11 lists 0.7.5 as the latest. Check PyPI or the Poetry venv (Python 3.13) instead.
 
 ### Poetry makes a separate venv per worktree
 Poetry keys virtualenvs on the project path, so each new worktree needs `poetry install` (a few minutes) before scripts run.

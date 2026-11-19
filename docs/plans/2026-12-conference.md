@@ -1,6 +1,6 @@
 # Workplan: December 2026 conference
 
-**Status:** draft for review · **Owner:** Eshan · **Last updated:** 2026-11-18
+**Status:** draft for review · **Owner:** Eshan · **Last updated:** 2026-11-19
 
 ## Goal
 
@@ -20,7 +20,7 @@ The abstract sets the scope. Each claim maps to work:
 
 | Abstract claim | Work needed | Status |
 |---|---|---|
-| Three products: AlphaEarth, TESSERA, Clay | Clay pipeline from zero; TESSERA re-extracted on the shared grid | AE on the grid (#20 ✓); TESSERA re-extraction #21 (streamed); Clay #23 |
+| Three products: AlphaEarth, TESSERA, Clay | Clay pipeline from zero; TESSERA re-extracted on the shared grid | AE on the grid (#20 ✓); TESSERA on the grid (#21 ✓, decision 008); Clay imagery #24 ✓, inference #25 |
 | Evaluate against MTBS **extent** and severity | Extent needs unburned tiles outside the perimeter | Grid ring gives controls (#19 ✓); labels on the grid (#22 ✓); metrics missing |
 | Year-over-year change between pre- and post-fire epochs | Exists; add fire-year pairs for fairness to TESSERA | Primary + sensitivity pairs done |
 | PCA, spatial block cross-validation | New analysis code | Missing |
@@ -58,10 +58,10 @@ Dependencies flow downward; items at the same level can run in parallel sessions
 ```
 0. Process housekeeping #17 ✓ · workflow rules #40 ─── (no deps)
 1. Canonical grid [pilot] #19 ✓ ──┬── 1a. Re-extract AE + NDVI #20 ✓
-   tile pooling std #38 ──────────┼── 1b. Re-extract TESSERA #21 (local, streamed via geotessera 0.11)
+   tile pooling std #38 ──────────┼── 1b. Re-extract TESSERA #21 ✓ (streamed, v1.1 dclimate)
    (before 1a, 1b, 2c run)        └── 1c. MTBS labels on grid #22 ✓
 2. Clay pipeline #23 (needs only the grid, not 1a–1c)
-   ├── 2a. Imagery: Sentinel-2 Jun–Sep composites #24
+   ├── 2a. Imagery: Sentinel-2 date-matched scenes #24 ✓
    ├── 2b. Inference: Clay v1.5 on GPU VM #25
    ├── 2c. Aggregate to grid tiles + Camp go/no-go #26
    └── 2d. Event-timed Clay pair, Camp (Should) #45
@@ -77,7 +77,7 @@ Dependencies flow downward; items at the same level can run in parallel sessions
    └── 4c. Reproducibility pass #36
 ```
 
-Analysis code (3c, 3d) can be developed on the a480 AlphaEarth and NDVI files (#20) while #21 and 2 run; products are added as they land.
+AlphaEarth, NDVI and TESSERA are all on the a480 grid (#20, #21), with MTBS labels (#22); analysis (3a–3e) can run on them now, and Clay rows are added when #26 lands.
 
 ## Timeline
 
@@ -95,12 +95,13 @@ Analysis code (3c, 3d) can be developed on the a480 AlphaEarth and NDVI files (#
 | # | Decision | Status |
 |---|---|---|
 | 001 | Canonical grid. Proposed: MTBS's own lattice (CONUS Albers, ESRI:102039, 30 m pixels with corners at 15 m mod 30), 480 m tiles = 16 × 16 MTBS pixels, over the bounding box with an `inside_perimeter` flag. Scales 30 / 90 / 240 / 480 m nest exactly. Embeddings (10 m UTM) are area-averaged into it. Alternative: UTM per fire aligned to the 10 m embedding pixels (labels resampled instead) | **Accepted 2026-11-15** (`docs/decisions/001-canonical-grid.md`, #19): as proposed, but EPSG:5070, a 2 km ring instead of the bbox, unweighted centre-in mean, and 90 m does not nest (use 30 / 120 / 240 / 480) |
-| 002 | Fire-year condition: add E−1→E0 and E0→E+1 pairs as sensitivity results for AlphaEarth and TESSERA; primary pairs stay the headline; all pairs reported. Not applied to Clay (its fire-year composite would be a median across the fire) | Agreed in principle |
-| 003 | Clay input (locked 2026-11-18; evidence on #24): Sentinel-2 `S2_SR_HARMONIZED`, 10 bands at 10 m. **Recipe A**, a date-matched single scene (clearest date within ±30 days of the MTBS scene day-of-year, ≥ 95% of the ring clear, one date for the whole fire), is used for every fire if it qualifies for all 10 fire-years; otherwise **recipe B**, the Jun–Sep median (006), for every fire. The rule depends only on data availability (no labels, no Clay output); recipes are never mixed; Camp runs both as a sensitivity result. Why: Clay was trained on single least-cloudy scenes and no one has tested it on composites. Model inputs: time and lat/lon zeros (as in 20% of Clay's training), `gsd=10`, `metadata.yaml` normalisation. Fixed chip lattice per fire, overlapping chips, patch tokens; within-chip token similarity reported. Precomputed Clay ruled out (Stewart et al., arXiv 2608.03410, Table 2) | Locked 2026-11-18; record `docs/decisions/003-clay-input.md` in #24 |
+| 002 | Fire-year condition: add E−1→E0 and E0→E+1 pairs as sensitivity results for AlphaEarth and TESSERA; primary pairs stay the headline; all pairs reported. Not applied to Clay (its input is one summer scene per year; a fire-year scene would be mid-fire or pre-fire) | Agreed in principle |
+| 003 | Clay input (locked 2026-11-18; evidence on #24): Sentinel-2 `S2_SR_HARMONIZED`, 10 bands at 10 m. **Recipe A**, a date-matched single scene (clearest date within ±30 days of the MTBS scene day-of-year, ≥ 95% of the ring clear, one date for the whole fire), is used for every fire if it qualifies for all 10 fire-years; otherwise **recipe B**, the Jun–Sep median (006), for every fire. The rule depends only on data availability (no labels, no Clay output); recipes are never mixed; Camp runs both as a sensitivity result. Why: Clay was trained on single least-cloudy scenes and no one has tested it on composites. Model inputs: time and lat/lon zeros (as in 20% of Clay's training), `gsd=10`, `metadata.yaml` normalisation. Fixed chip lattice per fire, overlapping chips, patch tokens; within-chip token similarity reported. Precomputed Clay ruled out (Stewart et al., arXiv 2608.03410, Table 2) | **Accepted 2026-11-18** (`docs/decisions/003-clay-input.md`, #24): recipe A qualified at all 10 fire-years (≥ 99.7% of the ring clear), so **A for every fire**; Camp also runs B. Smoke mask `AOT ≤ 0.30` added; nodata rule: drop patch tokens with any nodata. 20 images (28.1 GB) in `gs://geo-embeddings-clay-usw1/s2_composites/` |
 | 004 | Change readouts: keep cosine distance (training-free); add the difference vector (post − pre) → PCA → linear model under spatial block CV, which also puts 64-, 128- and 1024-d products on equal footing | Proposed |
 | 005 | Tile pooling stores per-dimension **std, min and max** alongside the mean (`embedding_std/_min/_max`, `ndvi_std/_min/_max`); population std; all four are mergeable across source tiles and grid levels; median rejected (not mergeable). Amends 001's output contract. Use in analysis is optional (mean-only vs mean + stats under block CV) | **Accepted 2026-11-15** (`docs/decisions/005-tile-pooling-stats.md`, #38) |
-| 006 | Seasonal window for NDVI and Clay: Jun 1 – Sep 30 median, high-aerosol (smoke) mask, per-tile clear-observation count. **The window follows the evaluation target:** MTBS used an *extended assessment* (same-season scenes about a year apart, including delayed mortality) at Camp, Creek, Dixie and Hermits Peak, and a Jun–Sep composite a year after the fire measures the same thing. Also gives the same season pre/post, the same window as NDVI and the most clear scenes. Marshall (MTBS *initial* assessment, March scenes) is a stated limitation. Event-timed windows answer a different question (rapid assessment), tracked as #45 | **Accepted 2026-11-15** (`docs/decisions/006-seasonal-window.md`, #20) |
+| 006 | Seasonal window for NDVI (and Clay recipe B, Camp sensitivity only; Clay's primary input is a date-matched scene, 003): Jun 1 – Sep 30 median, high-aerosol (smoke) mask, per-tile clear-observation count. **The window follows the evaluation target:** MTBS used an *extended assessment* (same-season scenes about a year apart, including delayed mortality) at Camp, Creek, Dixie and Hermits Peak, and a Jun–Sep composite a year after the fire measures the same thing. Also gives the same season pre/post, the same window as NDVI and the most clear scenes. Marshall (MTBS *initial* assessment, March scenes) is a stated limitation. Event-timed windows answer a different question (rapid assessment), tracked as #45 | **Accepted 2026-11-15** (`docs/decisions/006-seasonal-window.md`, #20) |
 | 007 | MTBS label rules on the grid: −32768 is fill in dNBR/RdNBR at every fire; dnbr6 class 6 (cloud, shadow, missing) excluded from dNBR/RdNBR statistics and from `burned_frac`; `burned_frac` = classes 2–4 / (256 − class 6); coverage filter `n_valid >= 0.9 × 256` | **Accepted 2026-11-16** (`docs/decisions/007-mtbs-label-rules.md`, #22). Found there: 367 Dixie controls overlap other 2020–21 fires; #28 excludes them or reports both |
+| 008 | TESSERA dataset: v1.1 "dclimate" streamed from geotessera 0.11's Zarr store is the headline product (`tessera/`), every fire, 2017–2025; v1.0 "vultr" (the model behind the old 500 m results) kept for the primary pairs only (`tessera_v1/`), as a comparison. Never mix the two | **Accepted 2026-11-19** (`docs/decisions/008-tessera-dataset.md`, #21). Found there: the old low TESSERA r came from the misregistered 500 m grid, not the model (v1.0 on a480: Dixie 0.55 → 0.89, Creek 0.78 → 0.92; AlphaEarth reproduces its old r to ±0.003). v1.1 has gaps mostly in 2017; apply the ≥ 90% coverage filter |
 
 ## Open questions
 

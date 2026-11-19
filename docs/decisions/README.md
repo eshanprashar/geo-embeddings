@@ -11,10 +11,12 @@ Keep this table current: add a row when a record is written, and update the stat
 | # | Decision | Status | Issue | Downstream handoff |
 |---|---|---|---|---|
 | [001](001-canonical-grid.md) | Canonical 480 m grid on the MTBS lattice, 2 km ring, output contract (amended by 005) | Accepted 2026-11-15 | #19 | #20, #21, #22, #26, #28, #29, #30 |
-| [004](004-change-readouts.md) | Difference vector → PCA → linear model; LOFO headline, block CV b = 12 tiles (5.76 km), k = 10 headline, mean-only default, other-fire control rule | Proposed | #30 | #28, #29, #31, #32 |
+| [003](003-clay-input.md) | Clay input: Sentinel-2 date-matched scene (A) for every fire if it qualifies for all 10 fire-years, else Jun–Sep median (B); outcome A; Camp runs both; S2 cloud + smoke mask; model inputs, chip lattice, nodata patch rule | Accepted 2026-11-18 | #24 | #25, #26 |
+| [004](004-change-readouts.md) | Difference vector → PCA → linear model; LOFO headline, block CV b = 12 tiles (5.76 km), k = all headline (k = 10 reported), r beside R² under LOFO, mean-only default, other-fire control rule | Proposed | #30 | #28, #29, #31, #32 |
 | [005](005-tile-pooling-stats.md) | Tile pooling stores per-dimension std, min and max alongside the mean (amends 001) | Accepted 2026-11-15 | #38 | #20, #21, #26 |
 | [006](006-seasonal-window.md) | Jun 1 – Sep 30 median composites, high-aerosol (smoke) mask, `ndvi_n_obs` | Accepted 2026-11-15 | #20 | #24 |
 | [007](007-mtbs-label-rules.md) | MTBS labels on the grid: −32768 is fill at every fire, class 6 excluded from dNBR stats and `burned_frac`, label schema | Accepted 2026-11-16 | #22 | #28, #29 |
+| [008](008-tessera-dataset.md) | TESSERA dataset: v1.1 "dclimate" streamed from the Zarr store; v1.0 kept for primary pairs as a comparison | Accepted 2026-11-19 | #21 | #28, #29, #30, #31, #32 |
 
 ## Handoff to downstream issues
 

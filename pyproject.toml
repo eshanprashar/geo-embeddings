@@ -12,7 +12,7 @@ geopandas = "^1.1.2"
 pandas = "^3.0.1"
 earthengine-api = "^1.7.15"
 rasterio = "^1.5.0"
-geotessera = "^0.7.5"
+geotessera = "^0.11"
 scikit-learn = "^1.9.1"
 
 

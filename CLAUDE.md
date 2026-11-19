@@ -94,12 +94,12 @@ geo-embeddings/
 │   │   ├── create_fire_geos.py      # MTBS → perimeter and bbox GeoJSONs
 │   │   ├── extract_ae_embeddings.py # AlphaEarth tiles via GEE → Drive
 │   │   ├── ingest_alphaearth.py     # Drive exports → parquet
-│   │   ├── download_tessera_tiles.py# TESSERA tile download (local machine)
-│   │   ├── extract_tessera_embeddings.py # TESSERA tiles → parquet (VM)
+│   │   ├── extract_tessera_embeddings.py # TESSERA streamed (geotessera 0.11 Zarr) → a480 parquet (#21)
 │   │   ├── export_ndvi.py           # Landsat 8/9 Jun–Sep median NDVI via GEE → Drive
 │   │   ├── ingest_ndvi.py           # NDVI CSVs → parquet
 │   │   ├── export_a480.py           # AlphaEarth + NDVI on the a480 grid via GEE → Drive (#20)
-│   │   └── ingest_a480.py           # a480 Drive CSVs → {product}/{fire}_{year}_a480.parquet
+│   │   ├── ingest_a480.py           # a480 Drive CSVs → {product}/{fire}_{year}_a480.parquet
+│   │   └── export_s2_clay.py        # Sentinel-2 Clay inputs (decision 003): mask, inventory, GeoTIFFs → GCS (#24)
 │   │
 │   └── analysis/
 │       ├── cosine_distance.py       # Step 1: pre/post cosine distance per tile
@@ -112,15 +112,15 @@ geo-embeddings/
 │       ├── recovery_comparison.py   # RQ3: embedding vs NDVI recovery, by severity
 │       ├── plot_tile_grid.py        # README figure: perimeter → tiles
 │       ├── plot_canonical_grid.py   # Decision 001 figure: a480 grid over MTBS
-│       ├── check_a480.py            # a480 AE/NDVI coverage, n_pixels, Camp burn-scar map
+│       ├── check_a480.py            # a480 AE/NDVI/TESSERA coverage, n_pixels, Camp maps, primary-pair r vs dNBR
 │       └── plot_extraction_paths.py # How AE / TESSERA / Clay pixels reach the grid
 │
 ├── notebooks/                       # Exploration only
 │
 └── data/                            # Gitignored; shared by all worktrees
-    ├── raw/        (fire_perimeters/, mtbs_fire_severity/, tessera_tiles/, ndvi/)
+    ├── raw/        (fire_perimeters/, mtbs_fire_severity/, ndvi/, {product}_a480/)
     ├── interim/    (per-step cache: {model}/{fire}_cosine.parquet, mtbs/{fire}_severity.parquet, mtbs/{fire}_severity_a480.parquet)
-    └── processed/  (grid/{fire}_a480.parquet; alphaearth/, tessera/, ndvi/: one parquet per fire × year)
+    └── processed/  (grid/{fire}_a480.parquet; alphaearth/, tessera/, tessera_v1/, ndvi/: one parquet per fire × year; clay_inputs/manifest.csv)
 ```
 
 Results (`src/analysis/results/`, `results/`) are gitignored; poster figures that must be versioned go in `assets/`.
@@ -156,7 +156,6 @@ Scripts use `sys.path.insert` to import from `src/constants.py` and `src/utils.p
 python src/data/create_fire_geos.py                                   # perimeters + bboxes
 python src/data/extract_ae_embeddings.py camp_fire                    # AlphaEarth → Drive
 python src/data/ingest_alphaearth.py --input-dir data/raw/alphaearth --output-dir data/processed/alphaearth
-python src/data/extract_tessera_embeddings.py camp_fire --years 2017 2018
 python src/data/export_ndvi.py                                        # NDVI → Drive
 python src/data/ingest_ndvi.py --input-dir data/raw/ndvi --output-dir data/processed/ndvi
 python src/run_rq1.py --fire camp_fire --model tessera                # RQ1 Steps 1–4
@@ -166,6 +165,12 @@ python src/analysis/check_a480.py --staging                           # check th
 python src/data/ingest_a480.py --force                                # replace data/processed/{alphaearth,ndvi}/*_a480
 python src/analysis/check_a480.py                                     # coverage + sanity plots → results/a480_checks/
 python src/analysis/zonal_severity_a480.py                            # MTBS labels on a480 → interim/mtbs/{fire}_severity_a480.parquet
+python src/data/extract_tessera_embeddings.py --staging --check-tile auto   # TESSERA on a480 → data/interim/a480_staging/tessera/
+python src/data/extract_tessera_embeddings.py --product tessera_v1 --fire dixie_fire --years 2020 2022 --staging   # legacy v1.0 model
+python src/analysis/check_a480.py --staging                           # coverage, Camp maps, primary-pair r vs dNBR
+python src/data/export_s2_clay.py --inventory                         # Clay recipe A clear-date inventory (decision 003)
+python src/data/export_s2_clay.py --export --fire camp_fire --recipe A B   # S2 GeoTIFFs → gs://geo-embeddings-clay-usw1/s2_composites/
+python src/data/export_s2_clay.py --status | --manifest | --quicklooks
 python src/analysis/block_cv.py --product alphaearth                  # PCA + block CV + leave-one-fire-out → results/block_cv/alphaearth/
 ```
 
@@ -189,9 +194,10 @@ python src/analysis/block_cv.py --product alphaearth                  # PCA + bl
 | `src/grid.py` | Canonical grid: `make_grid()`, `load_grid()`, `grid_to_crs()`, MTBS alignment check |
 | `src/run_rq1.py` | RQ1 orchestrator (Steps 1–4) |
 | `src/data/extract_ae_embeddings.py` | GEE tile grid + Drive export (AlphaEarth) |
-| `src/data/extract_tessera_embeddings.py` | geotessera → local parquet (TESSERA, own UTM grid) |
+| `src/data/extract_tessera_embeddings.py` | TESSERA streamed from the pinned Zarr dataset (`TESSERA_PRODUCTS`) → a480 parquet with decision 005 stats |
 | `src/analysis/zonal_severity.py` | MTBS severity per tile (borrows the AlphaEarth grid; legacy) |
 | `src/analysis/zonal_severity_a480.py` | MTBS severity and extent labels on the a480 grid (decision 007) |
+| `src/data/export_s2_clay.py` | Sentinel-2 Clay input imagery: frame, cloud + smoke mask, recipe A/B, manifest (decision 003) |
 | `src/analysis/block_cv.py` | Evaluation framework (decision 004): `tile_table()` (labels, coverage, other-fire controls), `change_data()`, block folds, leave-one-fire-out |
 
 ---
@@ -200,7 +206,7 @@ python src/analysis/block_cv.py --product alphaearth                  # PCA + bl
 
 **Canonical grid** (`docs/decisions/001-canonical-grid.md`, `src/grid.py`): 480 m tiles on the MTBS pixel lattice in EPSG:5070, corners at `15 + 480·k`, `tile_id = a480_{ix}_{iy}` from the global lattice, covering every tile within 2 km of the perimeter. Grid files: `data/processed/grid/{fire}_a480.parquet`. New per-tile outputs follow the output contract in decision 001 (`{product}/{fire}_{year}_a480.parquet`, one row per grid tile, `n_pixels`, unweighted centre-in mean), plus per-dimension std, min and max of the same pixels (decision 005). Load the grid with `grid.load_grid(fire)`; never build a grid inside an extractor.
 
-**Legacy grids** (the 500 m outputs, kept for comparison): `tile_id = {fire}_500_{col}_{row}` counted from each grid's own origin. AlphaEarth, NDVI and MTBS severity share one degree-based grid; TESSERA has its own per-fire UTM grid and is **misregistered** against the others (see `docs/gotchas.md`). Do not join products on `tile_id` across different grids.
+**Legacy grids** (the 500 m outputs, kept for comparison): `tile_id = {fire}_500_{col}_{row}` counted from each grid's own origin. AlphaEarth, NDVI and MTBS severity share one degree-based grid; TESSERA's 500 m files have their own per-fire UTM grid, are **misregistered** against the others, and come from the v1.0 model, not the pinned v1.1 (see `docs/gotchas.md`). Do not join products on `tile_id` across different grids.
 
 ---
 
@@ -241,8 +247,8 @@ Camp Fire (Nov 2018) is ~83% pre-fire in the 2018 annual composite. Comparing `c
 - `FIRES` in `constants.py` is the single source of truth for fire metadata. Do not hardcode fire names or years in scripts — look them up from `FIRES`.
 - `pre_years()` and `post_years()` in `utils.py` derive year lists on demand from `fire['all_years']` and `fire['fire_year']` — do not store them as separate fields.
 - `event_id` in each `FIRES` entry starts as `None` and is populated by `create_fire_geos.py` after the first MTBS lookup. Downstream scripts should use the saved GeoJSON, not re-filter MTBS.
-- AlphaEarth and NDVI exports go to Google Drive via GEE batch tasks (they can queue for hours); ingest with the matching `ingest_*.py`. TESSERA extractions save locally as parquet.
-- On the VM, TESSERA tiles are stored at `/mnt/tessera-data` (mounted HDD). `TESSERA_ROOT` in constants resolves this per environment.
+- AlphaEarth and NDVI exports go to Google Drive via GEE batch tasks (they can queue for hours); ingest with the matching `ingest_*.py`. TESSERA is streamed from a public Zarr store with geotessera ≥ 0.11 (no tile downloads) and written locally as parquet.
+- TESSERA datasets (model runs) are separate feature spaces. `TESSERA_PRODUCTS` in constants maps each output directory to its dataset: `tessera/` is the pinned headline (v1.1 dclimate), `tessera_v1/` the legacy v1.0 model for primary-pair years only. Never compare embeddings across them.
 - Analysis steps write intermediate outputs to `data/interim/` (cached per step). If a file exists, the step skips recomputation — use `--force` to override. `data/` is shared across worktrees, so do not overwrite outputs another issue depends on.
 - Before creating new files, check if an existing module can be extended.
 - Update this `CLAUDE.md` whenever the repo structure, tooling, workflow or research design changes.
