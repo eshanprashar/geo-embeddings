@@ -112,6 +112,22 @@ v1.1 "dclimate" leaves some pixels without an embedding (non-finite scale) where
 
 ---
 
+## Google Cloud GPU VM (Clay)
+
+### L4 stockouts in us-west1: try every zone
+`g2-standard-4` + L4 creation failed with `STOCKOUT` (`resource_availability`) in us-west1-b and -c on 2026-11-19, and succeeded in us-west1-a on the second attempt. `scripts/clay-vm create` tries b, a, c in turn; if all fail, wait a few minutes and rerun. The project's GPU quota is 1, so a stopped VM keeps its zone: `start` can also hit a stockout (it did once, a minute later it worked). `scripts/clay-vm start` retries and then waits for sshd, which answers about a minute after the VM shows `RUNNING`; an `ssh` sent earlier fails with "Connection refused" while the VM bills.
+
+### A Sentinel-2 export pixel can be missing one band only
+`export_s2_clay.spectral` clamps valid values to ≥ 1, but `unmask(0)` runs per band afterwards, so a pixel whose source had one band masked (saturated or defective) is 0 in that band only. Camp 2018 A has 167 such pixels (mostly blue) and none with all bands 0. Treat **any** band = 0 as nodata (decision 010), not "all bands 0", or the 0 enters the encoder as a real reflectance.
+
+### `gcloud config list` asks to enable the Cloud Resource Manager API
+With `geo-embeddings-clay` as the active project, `gcloud config list` prompts to enable `cloudresourcemanager.googleapis.com` and warns about a missing `environment` tag. Neither is needed for Compute Engine or Cloud Storage; answer N.
+
+### `gcloud storage du` over Zarr stores is slow
+A Zarr store is hundreds of small objects. Listing sizes of `clay_embeddings/` takes minutes; read `size_mb` from the run records or the manifest instead.
+
+---
+
 ## Data schemas
 
 ### Canonical-grid outputs share one contract

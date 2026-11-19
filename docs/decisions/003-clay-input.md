@@ -1,6 +1,6 @@
 # 003: Clay input imagery: recipe, choice rule, model inputs
 
-**Status:** Accepted (2026-11-18)
+**Status:** Accepted (2026-11-18) · **Amended by:** [010](010-clay-inference.md) (chip step, blend, precision, output format; nodata = any spectral band 0)
 **Date:** 2026-11-18 · **Issue:** #24
 
 ## Context
@@ -125,6 +125,8 @@ Measured with `python src/data/export_s2_clay.py --mask-report` (60 m sample ove
 | Files | Cloud-optimised GeoTIFF to `gs://geo-embeddings-clay-usw1/s2_composites/{fire}_{year}_{recipe}/`, split by Earth Engine into parts of 5,120 px (20 chips) so part edges fall on the chip lattice |
 | Manifest | One row per image: fire, year, recipe, date(s), path(s), CRS, transform, bounds, width, height, clear fraction over the ring, mean `n_obs`, size. In the bucket (`s2_composites/manifest.csv`) and in `data/processed/clay_inputs/manifest.csv` |
 
+> **Amended by [010](010-clay-inference.md):** the export masks bands individually, so a pixel is nodata when **any** spectral band is 0, not all.
+
 ### Model inputs (for #25)
 
 - Normalise with the `metadata.yaml` means and stds above, on raw DN, with no other rescaling.
@@ -136,6 +138,8 @@ Measured with `python src/data/export_s2_clay.py --mask-report` (60 m sample ove
   - **Drop every patch token whose 8 × 8 pixels include any nodata.** Skip chips with no valid pixels.
   - Write each kept patch's `clear` fraction (recipe A) or mean `n_obs` (recipe B) next to its token, so #26 can count and report patches per grid tile. A grid tile with fewer patches than usual is visible there, not silently filled.
   - This matters at Marshall (see Outcome) and anywhere recipe B has pixels with no clear observation.
+
+> **Amended by [010](010-clay-inference.md):** chip step 64 px (75% overlap), Hann-weighted blend of the inner 30 × 30 tokens, bf16, Zarr output.
 
 ### Check (reported in #25)
 

@@ -75,6 +75,8 @@ geo-embeddings/
 ├── pyproject.toml / poetry.lock     # Poetry dependencies
 ├── .github/ISSUE_TEMPLATE/task.md   # Issue template (one issue = one session)
 ├── scripts/start-issue              # Worktree + VS Code window + primed Claude for one issue
+├── scripts/clay-vm                  # Clay GPU VM: create (6 h hard stop) / push / setup / stop / delete (#25)
+├── scripts/clay_vm/                 # VM setup.sh + pinned requirements.txt (Clay commit, checkpoint sha256)
 ├── assets/                          # Committed figures (README)
 │
 ├── docs/
@@ -99,7 +101,8 @@ geo-embeddings/
 │   │   ├── ingest_ndvi.py           # NDVI CSVs → parquet
 │   │   ├── export_a480.py           # AlphaEarth + NDVI on the a480 grid via GEE → Drive (#20)
 │   │   ├── ingest_a480.py           # a480 Drive CSVs → {product}/{fire}_{year}_a480.parquet
-│   │   └── export_s2_clay.py        # Sentinel-2 Clay inputs (decision 003): mask, inventory, GeoTIFFs → GCS (#24)
+│   │   ├── export_s2_clay.py        # Sentinel-2 Clay inputs (decision 003): mask, inventory, GeoTIFFs → GCS (#24)
+│   │   └── clay_inference.py        # Clay v1.5 patch embeddings on the GPU VM (decision 010) → Zarr in GCS (#25)
 │   │
 │   └── analysis/
 │       ├── severity_a480.py         # Cosine distance vs MTBS severity on a480: r + block-bootstrap CIs, classes, old vs new (decision 009)
@@ -172,6 +175,10 @@ python src/analysis/check_a480.py --staging                           # coverage
 python src/data/export_s2_clay.py --inventory                         # Clay recipe A clear-date inventory (decision 003)
 python src/data/export_s2_clay.py --export --fire camp_fire --recipe A B   # S2 GeoTIFFs → gs://geo-embeddings-clay-usw1/s2_composites/
 python src/data/export_s2_clay.py --status | --manifest | --quicklooks
+scripts/clay-vm create && scripts/clay-vm push && scripts/clay-vm setup     # GPU VM (costs money; 6 h hard stop)
+scripts/clay-vm ssh "cd ~/geo-embeddings && ~/clay-env/bin/python src/data/clay_inference.py --fire camp_fire --years 2018 2019 --recipe A B"
+scripts/clay-vm ssh "cd ~/geo-embeddings && ~/clay-env/bin/python src/data/clay_inference.py --manifest"   # or --check (seams + PCA png)
+scripts/clay-vm stop                                                       # after every run; `delete` after the last
 ```
 
 ### Code style
@@ -199,6 +206,8 @@ python src/data/export_s2_clay.py --status | --manifest | --quicklooks
 | `src/analysis/zonal_severity_a480.py` | MTBS severity and extent labels on the a480 grid (decision 007) |
 | `src/analysis/severity_a480.py` | Severity metrics on a480 (decision 009): per-tile table, Pearson/Spearman with spatial block-bootstrap CIs, class AUC, old vs new. Replaces the legacy `cosine_distance` → `correlate` → `visualize` chain |
 | `src/data/export_s2_clay.py` | Sentinel-2 Clay input imagery: frame, cloud + smoke mask, recipe A/B, manifest (decision 003) |
+| `src/data/clay_inference.py` | Clay v1.5 on the GPU VM: 64 px chip step, Hann blend, nodata rule, Zarr patch maps + manifest in `clay_embeddings/` (decision 010) |
+| `scripts/clay-vm` | The only way to make the Clay VM: bakes in `--max-run-duration=6h` → STOP and the size limits |
 
 ---
 
