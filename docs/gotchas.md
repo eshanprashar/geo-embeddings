@@ -162,6 +162,11 @@ ae_df["embedding"] = ae_df[[f"A{i:02d}" for i in range(64)]].values.tolist()
 
 ---
 
+### pandas 3: `Series.to_numpy()` can be read-only
+With copy-on-write (pandas 3), `df["ok"].to_numpy(bool)` may return a read-only view of the frame's data, and an in-place update (`ok &= other`) raises `ValueError: output array is read-only`. Take `.copy()` before updating in place, or write `ok = ok & other` (#31).
+
+---
+
 ## Workflow
 
 ### Git worktrees share `data/`
