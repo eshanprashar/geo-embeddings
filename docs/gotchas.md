@@ -59,6 +59,8 @@ At 500 m (~2,475 tiles, 2,500 pixels per tile) both limits are comfortably avoid
 ### Earth Engine exports queue for hours
 Batch exports can sit in the queue for hours before running. Launch them early and do other work meanwhile; never put an export on a critical path the day it is needed.
 
+The task list can also lag behind the outputs. In #24, `hermits_peak_fire_2023_B` still showed `READY` (never started) more than an hour after both of its GeoTIFFs had been written to the bucket. A polling loop that waits for "no READY or RUNNING" never ends. Check the outputs as well: GCS objects appear only once fully uploaded, so a file that is listed and whose last block reads correctly is complete.
+
 ### Expired Earth Engine token: "Please authorize access…" although a credentials file exists
 `~/.config/earthengine/credentials` holds a refresh token that Google eventually rejects (`invalid_grant`); `ee.Initialize` then reports it as missing credentials. Signing in on the Code Editor website does not refresh it. `earthengine authenticate` defaults to the gcloud flow when gcloud is installed, and that flow hangs under Claude Code's `!` prompt. What works from a session: `poetry run earthengine authenticate --force --auth_mode=localhost` run in the background. It opens the browser and catches the redirect on `localhost:8085`, so it needs no typed input (2026-11-15).
 

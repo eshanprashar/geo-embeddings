@@ -145,8 +145,16 @@ Report the spread of cosine similarity between patch tokens within a chip. Clay 
 - Quick-looks of the exported recipe A images (`results/clay_inputs/quicklooks/`):
   - Camp, Creek and Dixie are clean, and the burn scars are visible in the post images.
   - **Marshall** (both dates, the same orbit): the swath edge leaves a nodata wedge in the western margin, about 1.6 km from the ring. The ring is 100% covered, but chips at its NW edge contain nodata. The dates stay as the rule chose them (changing them after looking at the images would break the pre-registration); the nodata patch rule in Model inputs handles it.
-  - **Hermits Peak 2021**: a few small cumulus clouds at the ring's NE edge (0.28% of the ring), flagged by the `clear` band.
+  - **Hermits Peak 2021**: small cumulus clouds and their shadows at the ring's NE corner and on its eastern edge (0.28% of the ring), flagged by the `clear` band.
   - **Hermits Peak 2023**: a smoke plume in the western margin, outside the ring.
+- Recipe B images (all 10 fire-years) show no visible cloud or smoke. Other orbits fill Marshall's wedge. Pixels with no clear observation (nodata) are rare:
+
+  | Recipe B | Ring nodata | Frame nodata | Lowest `n_obs` in the ring |
+  |---|---|---|---|
+  | Creek 2019 | 0.017% | 0.25% (specks over bright granite, north edge) | 0 |
+  | Dixie 2020 | 0.0001% | 0.0001% | 0 |
+  | Other 8 fire-years | 0 | ≤ 0.002% | 2 (Dixie 2022, Hermits Peak 2021) to 22 |
+- Sizes: 20 images, 28.1 GB in the bucket. Recipe A is 13.9 GB, recipe B 14.2 GB; Dixie is 3.9 GB per image in 9 files. LZW barely compresses reflectance, and the overviews add about a third. The bucket is in the same region as the GPU VM, so #25 reads it at no transfer cost.
 - Camp is exported with both A and B, as pre-registered. B is also exported for the other fire-years as a spare; #25 runs only A outside Camp.
 
 ## Alternatives considered
