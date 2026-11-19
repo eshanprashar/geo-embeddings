@@ -171,7 +171,7 @@ def tile_mask(df: pd.DataFrame, products: list[str], subset: str, target: str) -
 # of its c copies, i.e. the running total of resampled counts in sorted order.
 # Both match resampling tiles explicitly to rounding error (checked in #29).
 # ---------------------------------------------------------------------------
-BLOCK_TILES = 10      # 4.8 km blocks (decision 009)
+BLOCK_TILES = 12      # 5.76 km blocks (decision 009); same blocks as #30 (block_cv.assign_blocks)
 N_BOOT = 2000
 SEED = 29
 MIN_BLOCKS = 10       # fewer blocks than this: no CI (Marshall inside the perimeter has 4)
@@ -607,7 +607,7 @@ def write_old_vs_new_md(ovn: pd.DataFrame, path: Path) -> None:
         "rules, TESSERA v1.0, against `dnbr_median`. **a480, v1.0 model / a480:** tiles touching the perimeter that every",
         "product (incl. `tessera_v1`) and MTBS cover ≥ 90%, against `dnbr_median`; for TESSERA the step from 500 m to",
         "v1.0 is the grid + reducer + labels, and from v1.0 to a480 the model. **Headline:** `inside_perimeter`,",
-        "shared tile set, against `dnbr_mean`, 95% spatial block bootstrap (4.8 km blocks; none below 10 blocks).",
+        "shared tile set, against `dnbr_mean`, 95% spatial block bootstrap (5.76 km blocks; none below 10 blocks).",
     ]
     path.write_text("\n".join(lines) + "\n")
 

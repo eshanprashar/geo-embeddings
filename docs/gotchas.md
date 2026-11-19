@@ -41,7 +41,7 @@ dNBR declares **no** nodata at any fire, yet every dNBR raster contains −32768
 ## Statistics on the grid
 
 ### Neighbouring tiles are not independent: p-values and iid intervals mislead
-Residuals of cosine distance regressed on dNBR stay correlated for kilometres (0.7–0.8 between adjacent tiles; 0.2–0.3 at 4.8 km at Creek and Dixie). The legacy `correlate.py` p-values (≈ 0) mean nothing, and a tile-level bootstrap gives intervals 2–3× too narrow. Use the 4.8 km spatial block bootstrap in `severity_a480.py` (decision 009); with fewer than 10 blocks (Marshall inside the perimeter has 4) report no interval.
+Residuals of cosine distance regressed on dNBR stay correlated for kilometres (0.7–0.8 between adjacent tiles; 0.2–0.3 at 4.8 km at Creek and Dixie). The legacy `correlate.py` p-values (≈ 0) mean nothing, and a tile-level bootstrap gives intervals 2–3× too narrow. Use the 5.76 km spatial block bootstrap in `severity_a480.py` (decision 009); with fewer than 10 blocks (Marshall inside the perimeter has 4) report no interval. Blocks are `floor(ix / 12), floor(iy / 12)` on the global lattice: indices are negative at every fire, so use `//` or `np.floor_divide`, never `int(ix / 12)` or `np.trunc`, which shift every block boundary by one block.
 
 ### Block-bootstrap Spearman must re-rank each resample
 Ranking all tiles once and taking Pearson of those fixed ranks in each resample looks like a harmless speed-up. At Camp it moved the lower bound of TESSERA's Spearman interval from 0.847 to 0.893. `severity_a480.boot_r` re-ranks every resample exactly: a tile drawn c times gets the mid-rank of its c copies, and ties share a rank. Check any new bootstrap shortcut against resampling the tiles explicitly.
