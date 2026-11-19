@@ -42,6 +42,11 @@ Dixie started next to the Camp scar, so their 2 km rings share 127 tiles (same `
 ### Raw dNBR autocorrelation is too long for block size
 dNBR on the a480 grid stays correlated to 12–15 km at the California fires, and inside the perimeter Camp and Creek follow a fire-wide gradient with no sill, so blocks sized to raw dNBR leave Camp with ~12 blocks. Size blocks from the autocorrelation of the model's residuals instead (3–5 km for severity; decision 004). A variogram of logistic (extent) residuals gives no range: they are ~0 almost everywhere (#30).
 
+### Cross-validated AUC: don't pool fold scores, and break penalty ties on purpose
+Two traps in `block_cv.py` (#30) that each cost a full rerun:
+- **Pooling out-of-fold logistic scores before computing AUC** mixes models with different intercepts and scales and understates discrimination (TESSERA Camp 0.983 pooled vs 0.992 averaged). Average per-fold AUCs (Forman and Scholz 2010); under leave-one-fire-out each test fire is one model, so it is unaffected.
+- **`np.argmax` over inner-CV scores takes the first value on a tie.** AUC is often identical at every C (always for a 1-d feature such as ΔNDVI). With C ascending, that picks the *most* regularised model, whose scores shrink to the fold intercept, and pooled AUC collapsed (Camp ΔNDVI 0.99 → 0.78). Break ties towards the least regularisation. `np.argmax` also returns the position of a NaN (an R² on a 1-tile fold), silently.
+
 ---
 
 ## Google Earth Engine

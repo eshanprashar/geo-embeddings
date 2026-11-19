@@ -102,8 +102,10 @@ COMPARE_K = 10                 # reported beside the headline in headline.csv an
 K_VALUES = (3, 5, 10, 20, "all")   # "all" = every component (no reduction), a reference
 N_FOLDS = 5
 N_INNER = 3
-RIDGE_ALPHAS = np.logspace(-2, 4, 7)
-LOGIT_CS = np.logspace(-3, 2, 6)
+RIDGE_ALPHAS = np.logspace(-2, 6, 9)  # LOFO picks up to 1e5 (a 1e8 probe found no larger optimum)
+EDGE_WARN_SHARE = 0.5              # warn when the penalty grid binds in more folds than this
+EDGE_GAIN_TOL = 1e-3               # "binds": the edge value beats its neighbour by more than this (R² or AUC)
+LOGIT_CS = np.logspace(-5, 2, 8)   # TESSERA Camp extent picks down to 1e-4 (a 1e-6 probe found no smaller optimum)
 TASKS = ("severity", "extent")
 FEATURE_SETS = ("mean", "mean+stats")
 
@@ -370,6 +372,41 @@ def _fit_predict(task: str, penalty: float, Ztr, ytr, Zte) -> np.ndarray:
     return m.decision_function(Zte)
 
 
+def best_penalty(task: str, scores: np.ndarray) -> int:
+    """
+    Index of the best inner-CV score. Ties go to the least regularisation: the smallest
+    ridge alpha, the largest logistic C. AUC is often identical at every C (always, for a
+    1-d feature such as ΔNDVI); taking the most regularised value then shrinks the scores
+    to fold-specific intercepts, and the pooled out-of-fold AUC breaks (Camp ΔNDVI 0.99 → 0.78).
+    """
+    if not np.isfinite(scores).any():
+        logger.info("%s: no inner fold gives a score; using the middle of the penalty grid", task)
+        return len(scores) // 2
+    ties = np.flatnonzero(scores >= np.nanmax(scores) - 1e-9)
+    return int(ties[0] if task == "severity" else ties[-1])
+
+
+def edge_share(task: str, chosen) -> float:
+    """Share of folds whose chosen penalty is the smallest or largest value in the grid."""
+    grid = RIDGE_ALPHAS if task == "severity" else LOGIT_CS
+    return float(np.isin(np.asarray(chosen), [grid[0], grid[-1]]).mean())
+
+
+def warn_edge(task: str, chosen, gains, what: str) -> tuple[float, float]:
+    """
+    (share of folds on a grid edge, share where the edge also beats its neighbour by > EDGE_GAIN_TOL).
+    Only the second means the optimum may lie outside the grid; an edge that ties its neighbour
+    (e.g. AUC saturated at every C, or ridge alpha 0.01 ≈ 0 with thousands of tiles) does not.
+    """
+    share = edge_share(task, chosen)
+    binding = float(np.mean([g > EDGE_GAIN_TOL for g in gains]))
+    if binding > EDGE_WARN_SHARE:
+        logger.warning("%s: penalty grid binds in %.0f%% of folds (%s; gains %s); the optimum may lie outside "
+                       "the grid", what, 100 * binding, ", ".join(f"{c:g}" for c in chosen),
+                       ", ".join(f"{g:.4f}" for g in gains))
+    return share, binding
+
+
 def _score(task: str, y, pred) -> float:
     return r2_score(y, pred) if task == "severity" else roc_auc_score(y, pred)
 
@@ -387,7 +424,9 @@ def cv_predict(task: str, X, y, groups, scheme: str, seed: int, splits=None, ks=
     """
     Out-of-fold predictions for every k. PCA and the scaler are fitted on each
     training fold only; the penalty is picked per fold and per k by inner CV.
-    Returns {k: (oof predictions, chosen penalties)} and the outer splits.
+    Returns {k: (oof predictions, chosen penalties, edge gains)} and the outer splits. The edge
+    gain is how much the chosen penalty beat its neighbour in the inner CV when it sits on a grid
+    edge (0 otherwise); a gain of 0 at an edge is a tie (argmax takes the first value).
     """
     penalties = RIDGE_ALPHAS if task == "severity" else LOGIT_CS
     if splits is None:
@@ -395,10 +434,12 @@ def cv_predict(task: str, X, y, groups, scheme: str, seed: int, splits=None, ks=
     ks = [k for k in (ks or K_VALUES) if k in _k_list(X.shape[1])]
     oof = {k: np.full(len(y), np.nan) for k in ks}
     chosen = {k: [] for k in ks}
+    gains = {k: [] for k in ks}
     for tr, te in splits:
         # inner CV: one reducer per inner split, every k and penalty on top
         inner = inner_splits(task, scheme, y[tr], groups[tr], seed)
-        inner_scores = {k: np.zeros(len(penalties)) for k in ks}
+        inner_sum = {k: np.zeros(len(penalties)) for k in ks}
+        inner_n = {k: np.zeros(len(penalties)) for k in ks}
         for itr, ite in inner:
             red = Reducer(X[tr][itr])
             Ztr, Zte = red.transform(X[tr][itr]), red.transform(X[tr][ite])
@@ -406,26 +447,39 @@ def cv_predict(task: str, X, y, groups, scheme: str, seed: int, splits=None, ks=
                 kk = Ztr.shape[1] if k == "all" else k
                 for j, p in enumerate(penalties):
                     pred = _fit_predict(task, p, Ztr[:, :kk], y[tr][itr], Zte[:, :kk])
-                    inner_scores[k][j] += _score(task, y[tr][ite], pred) / len(inner)
+                    sc = _score(task, y[tr][ite], pred)
+                    if np.isfinite(sc):  # R² is undefined on a 1-tile inner test fold (Marshall, big blocks)
+                        inner_sum[k][j] += sc
+                        inner_n[k][j] += 1
         red = Reducer(X[tr])
         Ztr, Zte = red.transform(X[tr]), red.transform(X[te])
         for k in ks:
             kk = Ztr.shape[1] if k == "all" else k
-            p = penalties[int(np.argmax(inner_scores[k]))]
-            oof[k][te] = _fit_predict(task, p, Ztr[:, :kk], y[tr], Zte[:, :kk])
-            chosen[k].append(p)
-    return {k: (oof[k], chosen[k]) for k in ks}, splits
+            with np.errstate(invalid="ignore", divide="ignore"):
+                sc = inner_sum[k] / inner_n[k]
+            j = best_penalty(task, sc)
+            oof[k][te] = _fit_predict(task, penalties[j], Ztr[:, :kk], y[tr], Zte[:, :kk])
+            chosen[k].append(penalties[j])
+            gain = (sc[0] - sc[1]) if j == 0 else (sc[-1] - sc[-2]) if j == len(sc) - 1 else 0.0
+            gains[k].append(float(gain) if np.isfinite(gain) else 0.0)
+    return {k: (oof[k], chosen[k], gains[k]) for k in ks}, splits
 
 
 def metrics(task: str, y, pred, splits) -> dict:
-    """Pooled out-of-fold scores, plus the spread of the per-fold headline score."""
+    """
+    Severity: R², RMSE and r on the pooled out-of-fold predictions. Extent: `auc` is the
+    mean of the per-fold AUCs, because each fold's logistic model has its own intercept and
+    scale, and pooling their scores before ranking understates discrimination (Forman and
+    Scholz 2010); `auc_pooled` is kept for reference. Under LOFO each test fire is one
+    model, so the two are equal. `fold_sd` is the spread of the per-fold score.
+    """
     per_fold = [_score(task, y[te], pred[te]) for _, te in splits if task == "severity" or len(np.unique(y[te])) == 2]
     out = {"fold_sd": float(np.std(per_fold)) if len(per_fold) > 1 else np.nan}
     if task == "severity":
         out |= {"r2": r2_score(y, pred), "rmse": float(np.sqrt(mean_squared_error(y, pred))),
                 "r": pearsonr(y, pred).statistic}
     else:
-        out |= {"auc": roc_auc_score(y, pred)}
+        out |= {"auc": float(np.mean(per_fold)), "auc_pooled": roc_auc_score(y, pred)}
     return out
 
 
@@ -453,10 +507,17 @@ def fold_report(task, y, blocks, splits, fire, feature_set, seed) -> list[dict]:
 # ---------------------------------------------------------------------------
 # Sweep
 # ---------------------------------------------------------------------------
+# Camp 2018→2019 median cosine distance, clean burned (frac_in_perimeter == 1) vs clean control,
+# from the #20 (AlphaEarth) and #21 (TESSERA v1.1) handoffs
+REFERENCE_COSINE = {"alphaearth": (0.145, 0.020), "tessera": (0.173, 0.032)}
+
+
 def reference_check(product: str) -> None:
-    """#20 handoff: Camp 2018→2019 AlphaEarth cosine distance, median 0.145 burned vs 0.020 controls."""
-    if product != "alphaearth":
+    """Reproduce a product's handoff reference number, which checks the join and pair logic."""
+    if product not in REFERENCE_COSINE:
+        logger.info("No reference number for %s; skipping the reference check", product)
         return
+    want_b, want_c = REFERENCE_COSINE[product]
     t = tile_table("camp_fire", 2018, 2019)
     _, Xa = load_product(product, "camp_fire", 2018, "mean")
     _, Xb = load_product(product, "camp_fire", 2019, "mean")
@@ -464,9 +525,9 @@ def reference_check(product: str) -> None:
     burned = (t["frac_in_perimeter"] >= 1 - 1e-9).to_numpy()
     control = ((t["frac_in_perimeter"] == 0) & (t["dist_to_perimeter_m"] >= 480)).to_numpy()
     mb, mc = np.nanmedian(cos[burned]), np.nanmedian(cos[control])
-    logger.info("Reference check, Camp 2018→2019 cosine distance: burned %.3f (n=%d), control %.3f (n=%d); "
-                "expected 0.145 / 0.020", mb, burned.sum(), mc, control.sum())
-    if abs(mb - 0.145) > 0.001 or abs(mc - 0.020) > 0.001:
+    logger.info("Reference check, %s Camp 2018→2019 cosine distance: burned %.3f (n=%d), control %.3f (n=%d); "
+                "expected %.3f / %.3f", product, mb, burned.sum(), mc, control.sum(), want_b, want_c)
+    if abs(mb - want_b) > 0.001 or abs(mc - want_c) > 0.001:
         raise RuntimeError("Reference check failed: the join or pair logic is off")
 
 
@@ -496,16 +557,19 @@ def sweep(product: str, fires: list[str], b: int, repeats: int, out_dir: Path) -
                         res, splits = cv_predict(task, X, y, blocks, scheme, seed)
                         if scheme == "block":
                             folds += fold_report(task, y, blocks, splits, fire_key, feature_set, seed)
-                        for k, (pred, chosen) in res.items():
+                        for k, (pred, chosen, gains) in res.items():
+                            edge, binding = warn_edge(task, chosen, gains,
+                                                      f"{fire_key} {task} {feature_set} {scheme} k={k} rep {seed}")
                             rows.append(info | {"scheme": scheme, "k": str(k), "repeat": seed, "n_folds": len(splits),
-                                                "penalty_median": float(np.median(chosen)),
+                                                "penalty_median": float(np.median(chosen)), "penalty_at_edge": edge,
+                                                "penalty_binding": binding,
                                                 **metrics(task, y, pred, splits)})
                 if feature_set == "mean":  # score vs block size, one k
                     for bb in BLOCK_SIZE_CURVE:
                         g = assign_blocks(ix, iy, bb)
                         for seed in range(repeats):
                             res, splits = cv_predict(task, X, y, g, "block", seed, ks=curve_ks(X.shape[1]))
-                            for kc, (pred, _) in res.items():
+                            for kc, (pred, *_) in res.items():
                                 curve.append(info | {"block_tiles": bb, "n_blocks": len(np.unique(g)),
                                                      "n_folds": len(splits), "k": str(kc), "repeat": seed,
                                                      **metrics(task, y, pred, splits)})
@@ -529,17 +593,28 @@ def sweep(product: str, fires: list[str], b: int, repeats: int, out_dir: Path) -
                                 task, feature_set, fire_key, (fire_ids != i).sum() - len(tr))
                 splits.append((tr, np.flatnonzero(fire_ids == i)))
             res, _ = cv_predict(task, X, y, fire_ids, "lofo", 0, splits=splits)
+            edge = {k: warn_edge(task, chosen, gains, f"lofo {task} {feature_set} k={k}")
+                    for k, (_, chosen, gains) in res.items()}
             for i, (fire_key, *_rest) in enumerate(parts):
                 te = splits[i][1]
-                for k, (pred, chosen) in res.items():
+                for k, (pred, chosen, _) in res.items():
                     m = metrics(task, y[te], pred[te], [(None, np.arange(len(te)))])
                     rows.append({"product": product, "task": task, "features": feature_set, "fire": fire_key,
                                  "n_tiles": len(te), "n_dims": X.shape[1], "scheme": "lofo", "k": str(k),
-                                 "repeat": 0, "penalty_median": chosen[i], **m})
+                                 "repeat": 0, "penalty_median": chosen[i], "penalty_at_edge": edge[k][0],
+                                 "penalty_binding": edge[k][1], **m})
             logger.info("lofo %s %s done", task, feature_set)
 
     scores = pd.DataFrame(rows)
     scores.to_csv(out_dir / "scores.csv", index=False)
+    bad = scores[scores["penalty_binding"] > EDGE_WARN_SHARE]
+    if len(bad):
+        logger.warning("Penalty grid binds in > %.0f%% of folds for %d of %d score rows:\n%s", 100 * EDGE_WARN_SHARE,
+                       len(bad), len(scores),
+                       bad.groupby(["task", "scheme"]).size().rename("rows").to_string())
+    else:
+        logger.info("Penalty grid: binds in > %.0f%% of folds for no score row (edge ties are not counted)",
+                    100 * EDGE_WARN_SHARE)
     pd.DataFrame(folds).to_csv(out_dir / "folds.csv", index=False)
     pd.DataFrame(curve).to_csv(out_dir / "block_size.csv", index=False)
     return scores
@@ -547,7 +622,8 @@ def sweep(product: str, fires: list[str], b: int, repeats: int, out_dir: Path) -
 
 def summarise(scores: pd.DataFrame, out_dir: Path) -> pd.DataFrame:
     keys = ["task", "features", "scheme", "fire", "k"]
-    num = [c for c in ["n_tiles", "n_blocks", "n_folds", "r2", "rmse", "r", "auc", "fold_sd"] if c in scores]
+    num = [c for c in ["n_tiles", "n_blocks", "n_folds", "r2", "rmse", "r", "auc", "auc_pooled", "fold_sd"]
+           if c in scores]
     s = scores.groupby(keys, sort=False)[num].mean().reset_index()
     # across fires, unweighted (Marshall counts as one fire like the others). The median is
     # reported beside the mean because one small fire can dominate a mean of R².
