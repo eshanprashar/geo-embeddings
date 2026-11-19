@@ -109,6 +109,7 @@ geo-embeddings/
 │       ├── cosine_distance.py       # Step 1: pre/post cosine distance per tile (legacy 500 m)
 │       ├── zonal_severity.py        # Step 2: MTBS severity per tile (legacy 500 m grid)
 │       ├── zonal_severity_a480.py   # MTBS severity + extent labels on the a480 grid (decision 007)
+│       ├── block_cv.py              # Difference vector → PCA → linear model, block CV + leave-one-fire-out (decision 004)
 │       ├── correlate.py             # Step 3: cosine distance vs severity (legacy 500 m)
 │       ├── visualize.py             # Step 4: maps, scatter plots, tables (legacy 500 m)
 │       ├── recovery_trajectory.py   # RQ3: distance from baseline, every year
@@ -134,7 +135,7 @@ Results (`src/analysis/results/`, `results/`) are gitignored; poster figures tha
 
 - **Language:** Python 3.12+
 - **Package manager:** Poetry (`pyproject.toml` is the single source of truth)
-- **Key runtime dependencies:** `geopandas`, `pandas`, `earthengine-api`, `geotessera`, `rasterio`, `numpy`, `shapely`
+- **Key runtime dependencies:** `geopandas`, `pandas`, `earthengine-api`, `geotessera`, `rasterio`, `numpy`, `shapely`, `scikit-learn`
 - **Dev dependencies:** `jupyter`
 - **Linting/formatting:** ruff (not yet configured, use when adding)
 - **Testing:** pytest — no tests yet; when added place in `tests/`, mirror `src/` structure
@@ -175,6 +176,7 @@ python src/analysis/check_a480.py --staging                           # coverage
 python src/data/export_s2_clay.py --inventory                         # Clay recipe A clear-date inventory (decision 003)
 python src/data/export_s2_clay.py --export --fire camp_fire --recipe A B   # S2 GeoTIFFs → gs://geo-embeddings-clay-usw1/s2_composites/
 python src/data/export_s2_clay.py --status | --manifest | --quicklooks
+python src/analysis/block_cv.py --product alphaearth                  # PCA + block CV + leave-one-fire-out → results/block_cv/alphaearth/
 scripts/clay-vm create && scripts/clay-vm push && scripts/clay-vm setup     # GPU VM (costs money; 6 h hard stop)
 scripts/clay-vm ssh "cd ~/geo-embeddings && ~/clay-env/bin/python src/data/clay_inference.py --fire camp_fire --years 2018 2019 --recipe A B"
 scripts/clay-vm ssh "cd ~/geo-embeddings && ~/clay-env/bin/python src/data/clay_inference.py --manifest"   # or --check (seams + PCA png)
@@ -196,7 +198,7 @@ scripts/clay-vm stop                                                       # aft
 |------|---------|
 | `docs/plans/2026-12-conference.md` | Active workplan: scope, workstreams, timeline, pending decisions |
 | `docs/gotchas.md` | Known pitfalls (read before data work) |
-| `src/constants.py` | `FIRES` dict, all path/model/grid constants (incl. `DATA_ROOT`, `INTERIM_DIR`) |
+| `src/constants.py` | `FIRES` dict, all path/model/grid constants (incl. `DATA_ROOT`, `INTERIM_DIR`, `EXPECTED_N_PIXELS`) |
 | `src/utils.py` | `get_utm_epsg()`, `pre_years()`, `post_years()` |
 | `src/grid.py` | Canonical grid: `make_grid()`, `load_grid()`, `grid_to_crs()`, MTBS alignment check |
 | `src/run_rq1.py` | RQ1 orchestrator (Steps 1–4; legacy 500 m, see `severity_a480.py`) |
@@ -206,6 +208,7 @@ scripts/clay-vm stop                                                       # aft
 | `src/analysis/zonal_severity_a480.py` | MTBS severity and extent labels on the a480 grid (decision 007) |
 | `src/analysis/severity_a480.py` | Severity metrics on a480 (decision 009): per-tile table, Pearson/Spearman with spatial block-bootstrap CIs, class AUC, old vs new. Replaces the legacy `cosine_distance` → `correlate` → `visualize` chain |
 | `src/data/export_s2_clay.py` | Sentinel-2 Clay input imagery: frame, cloud + smoke mask, recipe A/B, manifest (decision 003) |
+| `src/analysis/block_cv.py` | Evaluation framework (decision 004): `tile_table()` (labels, coverage, other-fire controls), `change_data()`, block folds, leave-one-fire-out |
 | `src/data/clay_inference.py` | Clay v1.5 on the GPU VM: 64 px chip step, Hann blend, nodata rule, Zarr patch maps + manifest in `clay_embeddings/` (decision 010) |
 | `scripts/clay-vm` | The only way to make the Clay VM: bakes in `--max-run-duration=6h` → STOP and the size limits |
 

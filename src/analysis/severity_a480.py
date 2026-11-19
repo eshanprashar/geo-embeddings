@@ -46,14 +46,14 @@ import pandas as pd
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from constants import (  # noqa: E402
-    CLAY_EXPECTED_PATCHES,
     DATA_ROOT,
     DNBR6_CLASSES,
     FIRE_YEAR_CONFIG,
+    EXPECTED_N_PIXELS,
     FIRES,
+    GRID_COVERAGE_MIN,
     INTERIM_DIR,
     PROCESSED_DIR,
-    TESSERA_EXPECTED_PIXELS,
 )
 from grid import load_grid  # noqa: E402
 
@@ -65,13 +65,8 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 HEADLINE_PRODUCTS = ["alphaearth", "tessera", "clay"]  # used when their files exist
 COMPARISON_PRODUCT = "tessera_v1"                      # old-vs-new table only (decision 008)
-EXPECTED = {  # n_pixels of a full tile (decision 001)
-    "alphaearth": TESSERA_EXPECTED_PIXELS,  # 10 m pixels, same as TESSERA
-    "tessera": TESSERA_EXPECTED_PIXELS,
-    "tessera_v1": TESSERA_EXPECTED_PIXELS,
-    "clay": CLAY_EXPECTED_PATCHES,
-}
-COVERAGE = 0.9                 # decision 001
+EXPECTED = EXPECTED_N_PIXELS   # n_pixels of a full tile per product (decision 001; src/constants.py)
+COVERAGE = GRID_COVERAGE_MIN   # decision 001
 LABEL_MIN_VALID = 0.9 * 256    # decision 007: 231 pixels
 TARGETS = ["dnbr_mean", "rdnbr_mean", "dnbr_median", "rdnbr_median"]
 HEADLINE_TARGET = "dnbr_mean"

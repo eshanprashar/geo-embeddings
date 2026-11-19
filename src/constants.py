@@ -274,3 +274,15 @@ CLAY_TARGET_DATE = {
 }
 CLAY_BUCKET = "geo-embeddings-clay-usw1"
 CLAY_BUCKET_PREFIX = "s2_composites"
+
+# Native units in a full 480 m tile, per product (decision 001). The coverage
+# filter keeps a tile when n_pixels >= GRID_COVERAGE_MIN x this.
+# (src/data/export_a480.py keeps its own copy for alphaearth and ndvi.)
+EXPECTED_N_PIXELS = {
+    "alphaearth": 2304,  # 10 m pixels
+    "tessera": TESSERA_EXPECTED_PIXELS,     # 10 m pixels (one source: TESSERA_EXPECTED_PIXELS)
+    "tessera_v1": TESSERA_EXPECTED_PIXELS,  # legacy v1.0 model (decision 008)
+    "clay": CLAY_EXPECTED_PATCHES,          # ~80 m patches
+    "ndvi": 256,         # 30 m Landsat pixels
+}
+GRID_COVERAGE_MIN = 0.9
