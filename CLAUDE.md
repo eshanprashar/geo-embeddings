@@ -88,7 +88,7 @@ geo-embeddings/
 │   ├── constants.py                 # FIRES dict, paths, grid and model constants
 │   ├── utils.py                     # get_utm_epsg(), pre_years(), post_years()
 │   ├── grid.py                      # Canonical a480 grid (decision 001): make/load/check
-│   ├── run_rq1.py                   # Orchestrator: RQ1 Steps 1–4
+│   ├── run_rq1.py                   # Orchestrator: RQ1 Steps 1–4 (legacy 500 m)
 │   │
 │   ├── data/                        # Acquisition and ingest
 │   │   ├── create_fire_geos.py      # MTBS → perimeter and bbox GeoJSONs
@@ -102,11 +102,12 @@ geo-embeddings/
 │   │   └── export_s2_clay.py        # Sentinel-2 Clay inputs (decision 003): mask, inventory, GeoTIFFs → GCS (#24)
 │   │
 │   └── analysis/
-│       ├── cosine_distance.py       # Step 1: pre/post cosine distance per tile
+│       ├── severity_a480.py         # Cosine distance vs MTBS severity on a480: r + block-bootstrap CIs, classes, old vs new (decision 009)
+│       ├── cosine_distance.py       # Step 1: pre/post cosine distance per tile (legacy 500 m)
 │       ├── zonal_severity.py        # Step 2: MTBS severity per tile (legacy 500 m grid)
 │       ├── zonal_severity_a480.py   # MTBS severity + extent labels on the a480 grid (decision 007)
-│       ├── correlate.py             # Step 3: cosine distance vs severity
-│       ├── visualize.py             # Step 4: maps, scatter plots, tables
+│       ├── correlate.py             # Step 3: cosine distance vs severity (legacy 500 m)
+│       ├── visualize.py             # Step 4: maps, scatter plots, tables (legacy 500 m)
 │       ├── recovery_trajectory.py   # RQ3: distance from baseline, every year
 │       ├── recovery_comparison.py   # RQ3: embedding vs NDVI recovery, by severity
 │       ├── plot_tile_grid.py        # README figure: perimeter → tiles
@@ -118,7 +119,7 @@ geo-embeddings/
 │
 └── data/                            # Gitignored; shared by all worktrees
     ├── raw/        (fire_perimeters/, mtbs_fire_severity/, ndvi/, {product}_a480/)
-    ├── interim/    (per-step cache: {model}/{fire}_cosine.parquet, mtbs/{fire}_severity.parquet, mtbs/{fire}_severity_a480.parquet)
+    ├── interim/    (per-step cache: {model}/{fire}_cosine.parquet, mtbs/{fire}_severity.parquet, mtbs/{fire}_severity_a480.parquet, severity_a480/{fire}_primary.parquet)
     └── processed/  (grid/{fire}_a480.parquet; alphaearth/, tessera/, tessera_v1/, ndvi/: one parquet per fire × year; clay_inputs/manifest.csv)
 ```
 
@@ -157,13 +158,14 @@ python src/data/extract_ae_embeddings.py camp_fire                    # AlphaEar
 python src/data/ingest_alphaearth.py --input-dir data/raw/alphaearth --output-dir data/processed/alphaearth
 python src/data/export_ndvi.py                                        # NDVI → Drive
 python src/data/ingest_ndvi.py --input-dir data/raw/ndvi --output-dir data/processed/ndvi
-python src/run_rq1.py --fire camp_fire --model tessera                # RQ1 Steps 1–4
+python src/run_rq1.py --fire camp_fire --model tessera                # RQ1 Steps 1–4 (legacy 500 m)
 python src/data/export_a480.py                                        # AE + NDVI on a480 → Drive (--verify, --dry-run, --status)
 python src/data/ingest_a480.py --download --staging                   # Drive CSVs → data/interim/a480_staging/
 python src/analysis/check_a480.py --staging                           # check the staged run, then:
 python src/data/ingest_a480.py --force                                # replace data/processed/{alphaearth,ndvi}/*_a480
 python src/analysis/check_a480.py                                     # coverage + sanity plots → results/a480_checks/
 python src/analysis/zonal_severity_a480.py                            # MTBS labels on a480 → interim/mtbs/{fire}_severity_a480.parquet
+python src/analysis/severity_a480.py                                  # severity r + CIs, class tables, old vs new, figures → results/severity_a480/ (~2.5 min)
 python src/data/extract_tessera_embeddings.py --staging --check-tile auto   # TESSERA on a480 → data/interim/a480_staging/tessera/
 python src/data/extract_tessera_embeddings.py --product tessera_v1 --fire dixie_fire --years 2020 2022 --staging   # legacy v1.0 model
 python src/analysis/check_a480.py --staging                           # coverage, Camp maps, primary-pair r vs dNBR
@@ -190,11 +192,12 @@ python src/data/export_s2_clay.py --status | --manifest | --quicklooks
 | `src/constants.py` | `FIRES` dict, all path/model/grid constants (incl. `DATA_ROOT`, `INTERIM_DIR`) |
 | `src/utils.py` | `get_utm_epsg()`, `pre_years()`, `post_years()` |
 | `src/grid.py` | Canonical grid: `make_grid()`, `load_grid()`, `grid_to_crs()`, MTBS alignment check |
-| `src/run_rq1.py` | RQ1 orchestrator (Steps 1–4) |
+| `src/run_rq1.py` | RQ1 orchestrator (Steps 1–4; legacy 500 m, see `severity_a480.py`) |
 | `src/data/extract_ae_embeddings.py` | GEE tile grid + Drive export (AlphaEarth) |
 | `src/data/extract_tessera_embeddings.py` | TESSERA streamed from the pinned Zarr dataset (`TESSERA_PRODUCTS`) → a480 parquet with decision 005 stats |
 | `src/analysis/zonal_severity.py` | MTBS severity per tile (borrows the AlphaEarth grid; legacy) |
 | `src/analysis/zonal_severity_a480.py` | MTBS severity and extent labels on the a480 grid (decision 007) |
+| `src/analysis/severity_a480.py` | Severity metrics on a480 (decision 009): per-tile table, Pearson/Spearman with spatial block-bootstrap CIs, class AUC, old vs new. Replaces the legacy `cosine_distance` → `correlate` → `visualize` chain |
 | `src/data/export_s2_clay.py` | Sentinel-2 Clay input imagery: frame, cloud + smoke mask, recipe A/B, manifest (decision 003) |
 
 ---
