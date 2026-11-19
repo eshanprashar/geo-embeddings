@@ -59,6 +59,8 @@ At 500 m (~2,475 tiles, 2,500 pixels per tile) both limits are comfortably avoid
 ### Earth Engine exports queue for hours
 Batch exports can sit in the queue for hours before running. Launch them early and do other work meanwhile; never put an export on a critical path the day it is needed.
 
+The task list can also lag behind the outputs. In #24, `hermits_peak_fire_2023_B` still showed `READY` (never started) more than an hour after both of its GeoTIFFs had been written to the bucket. A polling loop that waits for "no READY or RUNNING" never ends. Check the outputs as well: GCS objects appear only once fully uploaded, so a file that is listed and whose last block reads correctly is complete.
+
 ### Expired Earth Engine token: "Please authorize access…" although a credentials file exists
 `~/.config/earthengine/credentials` holds a refresh token that Google eventually rejects (`invalid_grant`); `ee.Initialize` then reports it as missing credentials. Signing in on the Code Editor website does not refresh it. `earthengine authenticate` defaults to the gcloud flow when gcloud is installed, and that flow hangs under Claude Code's `!` prompt. What works from a session: `poetry run earthengine authenticate --force --auth_mode=localhost` run in the background. It opens the browser and catches the redirect on `localhost:8085`, so it needs no typed input (2026-11-15).
 
@@ -70,6 +72,15 @@ Batch exports can sit in the queue for hours before running. Launch them early a
 - **QA_PIXEL does not flag smoke.** Landsat C2 L2 `SR_QA_AEROSOL` bits 6–7 are the aerosol level (3 = high). At Dixie 2020 the high-aerosol mask removes 14% of clear observations, mostly 18 Aug – 26 Sep (decision 006). The flag is not smoke-only: it is also set over water and bright drawdown lakebed in every scene, so 45 control tiles near reservoirs (Lake Almanor at Dixie, Creek) end up with no NDVI in some years. Burned tiles are not affected.
 - **Edge ties:** Earth Engine's tile boundary in the native UTM grid is a few centimetres off the exact Albers boundary. Its pixel set therefore differs from an exact local centre-in test by 1–2 AlphaEarth pixels per tile (~0.1%), each within ~0.1 m of an edge, on either side; Landsat (30 m) matched exactly on the tiles checked. No 10 m tile is free of such pixels: on a rotated grid some centre always sits within ~7 cm of an edge. To compare statistics exactly, list the pixels Earth Engine used (`ee.Image.pixelCoordinates` + `Reducer.toList`, in pixel units: `X = a·x + c`, `Y = e·y + f` for `crsTransform [a, 0, c, 0, e, f]`) and run numpy on that set. `export_a480.py --verify` does this.
 - **Landsat scenes at Creek and Dixie come in two UTM zones** (10 and 11): about a third of Creek scenes and 15% of Dixie scenes. They are resampled (nearest neighbour) into the majority zone before the median. Camp, Marshall and Hermits Peak are single-zone.
+
+### "Too many concurrent aggregations" from a FeatureCollection of reduceRegion calls
+Building one `ee.FeatureCollection` of ~50 per-date `reduceRegion` results and calling `getInfo()` makes Earth Engine run them as parallel aggregations, and it answers 429 "Too many concurrent aggregations" after five retries. Stack the per-date bands into one image (`data_0, clear_0, data_1, …`) and run a single `reduceRegion`; `export_s2_clay.date_stats` does this (#24).
+
+### Sentinel-2: count dates, not granules
+Neighbouring MGRS granules overlap by about 10 km, and a fire ring often spans several. Taking `S2_SR_HARMONIZED` image by image counts an acquisition twice where granules overlap, which biases a median and inflates `n_obs`. Mosaic per acquisition date first (`export_s2_clay.date_mosaic`). The `system:index` starts with the UTC date (`20200718T…`), which is the local date for US overpasses (~18:30 UTC).
+
+### Sentinel-2 smoke: SCL misses it; Sen2Cor AOT catches it, sometimes per scene
+SCL and Cloud Score+ remove little of the 2020 smoke (Cloud Score+ adds 2–5% beyond SCL). The L2A `AOT` band (×0.001) separates it: the 90th percentile over clear pixels is 0.11–0.25 on clean summer dates and 0.4–0.8 on smoke dates. Over semi-arid scenes without dark vegetation (Marshall), Sen2Cor falls back to a nearly uniform AOT, so a threshold removes whole dates. Decision 003 masks `AOT > 0.30` (#24).
 
 ---
 

@@ -233,3 +233,28 @@ GRID_ORIGIN_M = 15
 GRID_PIXEL_M = 30
 GRID_TILE_SIZE_M = 480  # 16 x 16 MTBS pixels
 GRID_DIR = PROCESSED_DIR / "grid"
+
+# ---------------------------------------------------------------------------
+# Clay input imagery (decision 003, docs/decisions/003-clay-input.md; #24)
+# ---------------------------------------------------------------------------
+S2_SR = "COPERNICUS/S2_SR_HARMONIZED"
+S2_CLOUD_SCORE = "GOOGLE/CLOUD_SCORE_PLUS/V1/S2_HARMONIZED"
+# Clay v1.5 metadata.yaml 'sentinel-2-l2a' band_order → Sentinel-2 band names
+CLAY_S2_BANDS = {
+    "blue": "B2", "green": "B3", "red": "B4",
+    "rededge1": "B5", "rededge2": "B6", "rededge3": "B7",
+    "nir": "B8", "nir08": "B8A", "swir16": "B11", "swir22": "B12",
+}
+CLAY_CHIP_PX = 256        # Clay chip side (px at 10 m)
+CLAY_GSD_M = 10
+# Recipe A target day (month, day), the same in the pre and post year: MTBS scene
+# day-of-year (decision 006 table); Marshall's MTBS scenes are March, so mid-July.
+CLAY_TARGET_DATE = {
+    "camp_fire": (7, 20),
+    "creek_fire": (8, 28),
+    "dixie_fire": (7, 10),
+    "marshall_fire": (7, 15),
+    "hermits_peak_fire": (9, 10),
+}
+CLAY_BUCKET = "geo-embeddings-clay-usw1"
+CLAY_BUCKET_PREFIX = "s2_composites"
