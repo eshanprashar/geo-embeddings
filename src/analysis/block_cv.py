@@ -32,7 +32,9 @@ Outputs (results/block_cv/{product}/, gitignored):
   summary.csv       scores averaged over repeats
   k_sweep.png       score vs k, per fire and leave-one-fire-out
   cv_gap.png        random CV vs block CV vs leave-one-fire-out, the same models
-  block_size.{csv,png}  score vs block side b (mean features, k = CURVE_K)
+  headline.csv      per fire: headline k (all) beside k = 10; severity R² and r, extent AUC
+  k_comparison.csv  every k, summarised over fires (LOFO median / mean R², r; within-fire median R²)
+  block_size.{csv,png}  score vs block side b (mean features; k = all and k = 10)
   variogram.csv, variogram_fit.csv, variogram.png (with --variogram)
 
 The headline is leave-one-fire-out (summary.csv, fire = mean_over_fires); within-fire
@@ -95,7 +97,8 @@ MTBS_PERIMETERS_CRS = "EPSG:4269"  # the MTBS perimeter shapefile's CRS (NAD83 g
 # Model sweep (decision 004)
 BLOCK_TILES = 12               # b: block side 480·b = 5.76 km, from the severity residual variogram (decision 004)
 BLOCK_SIZE_CURVE = (1, 2, 4, 8, 12, 16, 25)   # b values for the score-vs-block-size curve
-CURVE_K = 10                   # k used for the curve and the CV-gap figure
+HEADLINE_K = "all"             # headline: ridge / logistic on every dimension (decision 004)
+COMPARE_K = 10                 # reported beside the headline in headline.csv and the block-size curve
 K_VALUES = (3, 5, 10, 20, "all")   # "all" = every component (no reduction), a reference
 N_FOLDS = 5
 N_INNER = 3
@@ -375,9 +378,9 @@ def _k_list(d: int) -> list:
     return [k for k in K_VALUES if k == "all" or k < d]
 
 
-def curve_k(d: int):
-    """k for the block-size curve and the CV-gap figure: CURVE_K, or every dimension if there are fewer."""
-    return CURVE_K if CURVE_K < d else "all"
+def curve_ks(d: int) -> list:
+    """k values for the block-size curve: the headline and COMPARE_K (if the product has more dimensions)."""
+    return list(dict.fromkeys([HEADLINE_K] + ([COMPARE_K] if COMPARE_K < d else [])))
 
 
 def cv_predict(task: str, X, y, groups, scheme: str, seed: int, splits=None, ks=None):
@@ -498,14 +501,14 @@ def sweep(product: str, fires: list[str], b: int, repeats: int, out_dir: Path) -
                                                 "penalty_median": float(np.median(chosen)),
                                                 **metrics(task, y, pred, splits)})
                 if feature_set == "mean":  # score vs block size, one k
-                    kc = curve_k(X.shape[1])
                     for bb in BLOCK_SIZE_CURVE:
                         g = assign_blocks(ix, iy, bb)
                         for seed in range(repeats):
-                            res, splits = cv_predict(task, X, y, g, "block", seed, ks=[kc])
-                            curve.append(info | {"block_tiles": bb, "n_blocks": len(np.unique(g)),
-                                                 "n_folds": len(splits), "k": str(kc), "repeat": seed,
-                                                 **metrics(task, y, res[kc][0], splits)})
+                            res, splits = cv_predict(task, X, y, g, "block", seed, ks=curve_ks(X.shape[1]))
+                            for kc, (pred, _) in res.items():
+                                curve.append(info | {"block_tiles": bb, "n_blocks": len(np.unique(g)),
+                                                     "n_folds": len(splits), "k": str(kc), "repeat": seed,
+                                                     **metrics(task, y, pred, splits)})
                 logger.info("%s %s %s: n=%d, %d blocks done", fire_key, task, feature_set, len(y),
                             info["n_blocks"])
 
@@ -554,13 +557,49 @@ def summarise(scores: pd.DataFrame, out_dir: Path) -> pd.DataFrame:
         over["fire"] = f"{how}_over_fires"
         s = pd.concat([s, over[s.columns]], ignore_index=True)
     s.to_csv(out_dir / "summary.csv", index=False)
+    headline_tables(s, out_dir)
     return s
+
+
+def headline_tables(s: pd.DataFrame, out_dir: Path) -> None:
+    """
+    headline.csv: per fire, mean features, the headline k beside COMPARE_K: severity R² and r
+    (leave-one-fire-out, block, random) and extent AUC. R² and r are both reported because dNBR's
+    scale differs between ecosystems: r measures transfer, R² transfer plus recalibration.
+    k_comparison.csv: every k, summarised over fires.
+    """
+    m = s[s["features"] == "mean"].copy()
+    ks = [k for k in dict.fromkeys([str(HEADLINE_K), str(COMPARE_K)]) if k in set(m["k"])]
+    cols = {}
+    for k in ks:
+        for scheme in ("lofo", "block", "random"):
+            sev = m[(m["task"] == "severity") & (m["scheme"] == scheme) & (m["k"] == k)].set_index("fire")
+            ext = m[(m["task"] == "extent") & (m["scheme"] == scheme) & (m["k"] == k)].set_index("fire")
+            cols[f"sev_r2_{scheme}_k{k}"] = sev["r2"]
+            cols[f"sev_r_{scheme}_k{k}"] = sev["r"]
+            cols[f"ext_auc_{scheme}_k{k}"] = ext["auc"]
+    pd.DataFrame(cols).to_csv(out_dir / "headline.csv")
+
+    rows = []
+    for k in dict.fromkeys(m["k"]):
+        d = m[m["k"] == k].set_index(["task", "scheme", "fire"])
+        get = lambda task, scheme, fire, col: d.loc[(task, scheme, fire), col] if (task, scheme, fire) in d.index else np.nan
+        rows.append({"k": k,
+                     "lofo_sev_r2_median": get("severity", "lofo", "median_over_fires", "r2"),
+                     "lofo_sev_r2_mean": get("severity", "lofo", "mean_over_fires", "r2"),
+                     "lofo_sev_r_median": get("severity", "lofo", "median_over_fires", "r"),
+                     "block_sev_r2_median": get("severity", "block", "median_over_fires", "r2"),
+                     "lofo_ext_auc_median": get("extent", "lofo", "median_over_fires", "auc"),
+                     **{f"lofo_sev_r2_{f}": get("severity", "lofo", f, "r2")
+                        for f in dict.fromkeys(m["fire"]) if f in FIRE_YEAR_CONFIG}})
+    pd.DataFrame(rows).to_csv(out_dir / "k_comparison.csv", index=False)
 
 
 def plot_block_size(out_dir: Path) -> None:
     c = pd.read_csv(out_dir / "block_size.csv")
     rnd = pd.read_csv(out_dir / "scores.csv")
-    kc = str(c["k"].iloc[0])
+    kc = str(HEADLINE_K) if str(HEADLINE_K) in set(c["k"].astype(str)) else str(c["k"].iloc[0])
+    c = c[c["k"].astype(str) == kc]
     rnd = rnd[(rnd["scheme"] == "random") & (rnd["features"] == "mean") & (rnd["k"].astype(str) == kc)]
     fires = list(dict.fromkeys(c["fire"]))
     fig, axes = plt.subplots(1, 2, figsize=(11, 3.8))
@@ -607,10 +646,10 @@ def plot_k_sweep(s: pd.DataFrame, out_dir: Path) -> None:
     plt.close(fig)
 
 
-def plot_cv_gap(s: pd.DataFrame, out_dir: Path, k: str = "10") -> None:
+def plot_cv_gap(s: pd.DataFrame, out_dir: Path, k: str = str(HEADLINE_K)) -> None:
     fires = [f for f in dict.fromkeys(s["fire"]) if f in FIRE_YEAR_CONFIG]
-    fig, axes = plt.subplots(1, 2, figsize=(11, 3.8))
-    for ax, (task, metric) in zip(axes, [("severity", "r2"), ("extent", "auc")]):
+    fig, axes = plt.subplots(1, 3, figsize=(15, 3.8))
+    for ax, (task, metric) in zip(axes, [("severity", "r2"), ("severity", "r"), ("extent", "auc")]):
         d = s[(s["task"] == task) & (s["features"] == "mean") & (s["k"] == k)]
         x = np.arange(len(fires))
         for j, (scheme, colour) in enumerate([("random", "#bbbbbb"), ("block", "#3a6ea5"), ("lofo", "#c4553a")]):
@@ -619,7 +658,8 @@ def plot_cv_gap(s: pd.DataFrame, out_dir: Path, k: str = "10") -> None:
                           label={"random": "random CV", "block": "block CV", "lofo": "other fires"}[scheme])
             ax.bar_label(bars, fmt="%.2f", fontsize=6)
         ax.set_xticks(x, [FIRE_YEAR_CONFIG[f]["label"].replace(" Fire", "") for f in fires], fontsize=8)
-        ax.set_title(f"{task}: {'AUC' if metric == 'auc' else 'R²'} (mean features, k = {k})", fontsize=9, loc="left")
+        name = {"auc": "AUC", "r2": "R²", "r": "Pearson r"}[metric]
+        ax.set_title(f"{task}: {name} (mean features, k = {k})", fontsize=9, loc="left")
         if metric == "auc":
             ax.set_ylim(0.5, 1.0)
         ax.spines[["top", "right"]].set_visible(False)
@@ -653,7 +693,8 @@ def main() -> None:
     scores = sweep(args.product, args.fires, args.block_tiles, args.repeats, out_dir)
     s = summarise(scores, out_dir)
     plot_k_sweep(s, out_dir)
-    plot_cv_gap(s, out_dir, k=str(pd.read_csv(out_dir / "block_size.csv")["k"].iloc[0]))
+    k = str(HEADLINE_K) if str(HEADLINE_K) in set(s["k"]) else s["k"].iloc[0]
+    plot_cv_gap(s, out_dir, k=k)
     plot_block_size(out_dir)
     logger.info("Wrote %s", out_dir)
 

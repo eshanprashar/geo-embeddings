@@ -32,14 +32,14 @@ Measured for this decision (2026-11-18, AlphaEarth on the a480 grid, primary yea
 | Readouts | Keep **cosine distance** (training-free; #28, #29). Add the **difference vector** `d = x_post − x_pre` → StandardScaler → PCA(k) → **Ridge** (severity) or **LogisticRegression** (extent) | #28, #29, #31, #32 |
 | Fitting | Scaler and PCA are fitted **inside each training fold only**; nothing sees test tiles. No whitening | all |
 | Penalty | Ridge alpha ∈ 10^−2…10^4, logistic C ∈ 10^−3…10^2, picked per fold and per k by an inner CV **of the same kind** as the outer one (3 inner block folds; leave-one-training-fire-out for LOFO) | all |
-| k | Sweep k ∈ {3, 5, 10, 20, all}. **Headline k = 10** for every product (equal footing across 64 / 128 / 1,024-d); the full sweep is always reported | #29, #31, posters |
+| k | **Headline k = all**: Ridge / logistic on every dimension (PCA only rotates). **k = 10 is reported beside it** (`headline.csv`), and the sweep k ∈ {3, 5, 10, 20, all} is always reported (`k_comparison.csv`, `k_sweep.png`). See "Choosing k" | #29, #31, posters |
 | Features | **Mean only** (`embedding`) is the default. Mean + std/min/max (decision 005) is reported beside it, not instead of it | all |
 | **Headline scheme** | **Leave-one-fire-out (LOFO):** train on four fires, test on the fifth; report each test fire, the mean **and** the median over fires | #28, #29, #31 |
 | LOFO overlap | Training drops every tile on the test fire's grid (Camp ↔ Dixie: 25–42 severity and 72–95 extent tiles) | all pooled analyses |
 | Within-fire scheme | Spatial block CV, 5 folds, blocks `(ix // b, iy // b)` on the global lattice with **b = 12 tiles (5.76 km)** | #28, #29 |
 | Fold rules | Folds ≤ number of blocks. Extent: folds ≤ blocks holding each class, and every training and test fold holds both burned and control tiles (reshuffled until true). Severity: GroupKFold balanced by tile count | all |
 | Repeats | 3 fold shuffles per within-fire scheme; scores are averaged over them | all |
-| Metrics | Severity: R², RMSE and Pearson r on pooled out-of-fold predictions. Extent: ROC AUC. Per-fold SD reported | all |
+| Metrics | Severity: R², RMSE and Pearson r on pooled out-of-fold predictions; **under LOFO, always report r beside R²** (see "Why r beside R²"). Extent: ROC AUC. Per-fold SD reported | all |
 | Tiles | Product `n_pixels >= 0.9 ×` expected in **both** years (`EXPECTED_N_PIXELS`), labels `n_valid >= 231`, `burned_frac` not NaN | all |
 | Severity target | `dnbr_mean` on inside-perimeter tiles (`inside_perimeter`) | #29 |
 | Extent groups | Burned = `burned_frac >= 0.5`. Control = `frac_in_perimeter == 0`, `dist_to_perimeter_m >= 480` and **not overlapping another MTBS perimeter whose ignition year is in [pre, post]** (inclusive) | #28 |
@@ -63,34 +63,89 @@ Blocks at b = 12 (severity / extent): Camp 33 / 42, Creek 77 / 94, Dixie 189 / 2
 
 It answers the question the abstract's "universal features" framing asks: does a model trained elsewhere work on a new fire with no labels? Within-fire block CV answers a narrower question (mapping the rest of a partly labelled fire). It is reported second, together with the random-vs-block gap.
 
+### Why r beside R² (leave-one-fire-out)
+
+dNBR is how far the Normalised Burn Ratio fell. How far it *can* fall depends on how much vegetation there was. A crown fire in dense conifer drops it by 600–1,000; a complete burn in grass or shrub may drop it by only 100–300. The same severity therefore has different dNBR values in different ecosystems, and MTBS analysts set the class thresholds by hand for each fire:
+
+| Fire | MTBS assessment | dNBR thresholds: Low / Moderate / High | Median dNBR, inside tiles | SD |
+|---|---|---|---|---|
+| Camp | Extended | 60 / 301 / 570 | 216 | 181 |
+| Creek | Extended | 65 / 324 / 610 | 306 | 184 |
+| Dixie | Extended | 70 / 304 / 570 | 357 | 206 |
+| Hermits Peak | Extended | 32 / 202 / 425 | 179 | 155 |
+| Marshall | Initial | 31 / none / none (9999) | 69 | 47 |
+
+(Thresholds from the MTBS perimeter attributes `Low_T`, `Mod_T`, `High_T`. At Marshall the analyst assigned no moderate or high class.)
+
+A model trained on four fires predicts dNBR on their scale. On a test fire with another scale, its predictions are off by a shift or a stretch even when the tiles are in the right order:
+
+- **R²** asks whether the predicted *numbers* are right on the new fire. It counts the shift and stretch as error, and goes negative when those errors exceed the test fire's own spread (Marshall: SD 47).
+- **Pearson r** asks whether the predictions *rank* the tiles in the right order, ignoring any linear rescaling.
+
+So under LOFO, r measures transfer and R² measures transfer plus recalibration; both are reported. RdNBR (dNBR relative to pre-fire NBR) puts fires on a closer scale (median 291–583 at all five fires, Marshall 448). #29 can test it as a cross-fire target.
+
 ### Other-fire controls
 
 The window is the primary pair [pre, post] inclusive, because a fire in either year changes that year's annual embedding. At the primary pairs this drops 367 Dixie controls (Sugar 2021, Sheep 2020, North Complex 2020, Hog 2020; the same 367 #22 found) and 18 Hermits Peak controls (Cuervito 2021). None are dropped at Camp, Creek or Marshall (Cherokee 2017, near Camp, is outside Camp's 2018–2019 window).
 
-## Results (AlphaEarth, 2026-11-18)
+## Results (AlphaEarth, 2026-11-19)
 
-`results/block_cv/alphaearth/`: `summary.csv`, `k_sweep.png`, `cv_gap.png`, `block_size.png`, `variogram.png`. Mean features, k = 10:
+`results/block_cv/alphaearth/`: `headline.csv`, `k_comparison.csv`, `summary.csv`, `k_sweep.png`, `cv_gap.png`, `block_size.png`, `variogram.png`. Mean features.
 
-| Fire | Severity R²: random CV | block CV | **LOFO** | LOFO r | Extent AUC: block CV | **LOFO** |
+**Headline, k = all:**
+
+| Fire | Severity R²: random CV | block CV | **LOFO** | **LOFO r** | Extent AUC: block CV | **LOFO** |
 |---|---|---|---|---|---|---|
-| Camp | 0.946 | 0.938 | **0.918** | 0.959 | 0.999 | **0.996** |
-| Creek | 0.964 | 0.960 | **0.886** | 0.962 | 0.999 | **0.993** |
-| Dixie | 0.943 | 0.941 | **0.840** | 0.931 | 0.999 | **0.991** |
-| Marshall | 0.549 | 0.039² | **−1.414** | 0.420 | 0.939 | **0.681** |
-| Hermits Peak | 0.838 | 0.808 | **0.586** | 0.849 | 0.996 | **0.971** |
-| Median over fires | 0.943 | 0.938 | **0.840** | 0.931 | 0.999 | **0.991** |
-| Mean over fires | 0.848 | 0.737 | **0.363** | 0.824 | 0.986 | **0.927** |
+| Camp | 0.983 | 0.979 | **0.906** | **0.959** | 0.996 | **0.999** |
+| Creek | 0.978 | 0.973 | **0.892** | **0.975** | 0.999 | **0.998** |
+| Dixie | 0.974 | 0.972 | **0.761** | **0.952** | 1.000 | **0.997** |
+| Marshall | 0.621 | 0.532² | **−0.302** | **0.464** | 0.948 | **0.726** |
+| Hermits Peak | 0.946 | 0.935 | **0.775** | **0.896** | 0.998 | **0.989** |
+| Median over fires | 0.974 | 0.972 | **0.775** | **0.952** | 0.998 | **0.997** |
+| Mean over fires | 0.901 | 0.878 | **0.607** | **0.849** | 0.988 | **0.942** |
 
 ² Four blocks, one test fold of 4 tiles: not a usable estimate. Marshall's number is the LOFO one.
 
-What this shows:
+**k = 10 beside k = all** (every number from the same folds):
 
-1. **The random-vs-block gap is small at the four large fires** (severity R² drops by 0.002–0.03; extent AUC by ≤ 0.002), and it stays flat from 0.5 km to 12 km blocks. At 480 m, the mapping from embedding change to dNBR is local enough that neighbours leak little. The gap is large only at Marshall (0.55 → 0.04), where 107 tiles in 4 blocks leave little to train on. **The bigger drop is across fires:** LOFO severity R² falls to 0.84–0.92 at the California fires, 0.59 at Hermits Peak and below zero at Marshall.
-2. **Severity transfer keeps the ranking better than the scale.** At Hermits Peak and Marshall, LOFO r (0.85, 0.42) is much higher than R² (0.59, −1.41): the model ranks tiles, but dNBR's scale differs between ecosystems. Report r beside R² for LOFO.
-3. **Extent is saturated** (AUC ≥ 0.99 within fire, ≥ 0.97 LOFO) except Marshall LOFO (0.68). AUC on burned vs clean control barely separates methods at the large fires; #28 may want the harder "edge" tiles as a second test.
-4. **k:** within fire, R² rises with k up to all 64 dimensions (median 0.71 → 0.94 → 0.97 for k = 3 → 10 → all). Under LOFO the median peaks at k = 10 (0.84; k = 20: 0.80, all: 0.78). k = 10 was chosen after seeing this AlphaEarth sweep and before any other product was run. It is not tuned per test fire, but it is not blind either, so the sweep is always reported.
-5. **Mean + stats does not help.** At fixed k it is worse for severity (median −0.04 at k = 10), because 192 extra standardised dimensions dilute the leading components. At k = all it ties at the four large fires (±0.003), and at Marshall it is much worse. Extent is unchanged. For AlphaEarth burn severity at 480 m, decision 005's stats add nothing; TESSERA and Clay should still be checked.
-6. **Marshall** (~6K acres, grass and suburban, December fire, MTBS *initial* assessment; decision 006) is out of distribution for the other four fires and too small for within-fire block CV. Report its n, and give the median over fires beside the mean, since Marshall's R² dominates the mean.
+| Summary | k = 10 | k = all |
+|---|---|---|
+| LOFO severity, median R² | **0.840** | 0.775 |
+| LOFO severity, mean R² | 0.363 | **0.607** |
+| LOFO severity, median r | 0.931 | **0.952** |
+| Within-fire (block CV) severity, median R² | 0.938 | **0.972** |
+| Hermits Peak, LOFO R² | 0.586 | **0.775** |
+| Hermits Peak, block CV R² | 0.808 | **0.935** |
+| LOFO extent, median AUC | 0.991 | **0.997** |
+
+**Every k** (LOFO severity unless stated):
+
+| k | 3 | 5 | 10 | 20 | all |
+|---|---|---|---|---|---|
+| Median R² | 0.488 | 0.522 | **0.840** | 0.796 | 0.775 |
+| Mean R² | 0.180 | 0.372 | 0.363 | 0.512 | **0.607** |
+| Median r | 0.837 | 0.897 | 0.931 | 0.941 | **0.952** |
+| Within-fire median R² (block CV) | 0.710 | 0.807 | 0.938 | 0.955 | **0.972** |
+
+### Choosing k
+
+The first draft of this record (2026-11-18) made **k = 10** the headline. It was chosen from one statistic, the LOFO median R², which peaks at k = 10. Changed to **k = all** on 2026-11-19 because:
+
+1. Every other summary favours k = all (tables above).
+2. With five fires, the median is the third-best fire. Here that is Dixie (0.840 at k = 10, 0.761 at all), so the peak is essentially Dixie's.
+3. Choosing k by looking at LOFO scores means choosing on the test fires.
+4. PCA ranks components by variance, not by how useful they are for severity ("variance is not the same as predictive signal", DeltaBit). The signal that ΔNDVI misses lives in the smaller components: at Hermits Peak, AlphaEarth beats ΔNDVI clearly only at k = all (see Consequences).
+5. Equal footing across 64 / 128 / 1,024-d products does not need a fixed k. Ridge (or logistic L2) on every dimension, with its penalty chosen by inner CV, is also comparable across products.
+
+k = 10 stays in every output as the reduced-dimension comparison.
+
+### What the results show
+
+1. **The random-vs-block gap is small at the four large fires** (severity R² −0.002 to −0.011 at k = all, −0.002 to −0.03 at k = 10; extent AUC ≤ 0.004), and flat from 0.5 to 12 km blocks. At 480 m, the mapping from embedding change to dNBR is local enough that neighbours leak little. The gap is large only at Marshall, where 107 tiles in 4 blocks leave little to train on. **The bigger drop comes from moving across fires:** LOFO severity R² is 0.76–0.91 at the California fires, 0.78 at Hermits Peak and below zero at Marshall.
+2. **Severity transfer keeps the ranking better than the scale:** LOFO r is 0.90–0.98 at four fires, with R² well below it at Dixie, Hermits Peak and Marshall (see "Why r beside R²").
+3. **Extent is saturated** at the four large fires (AUC ≥ 0.989 within fire and under LOFO). Marshall reaches 0.95 within fire and 0.73 under LOFO. AUC on burned vs clean control barely separates methods at the large fires; #28 may want the harder "edge" tiles as a second test.
+4. **Mean + stats does not help.** At fixed k below all it is worse for severity (median −0.04 at k = 10), because 192 extra standardised dimensions dilute the leading components. At k = all it ties at the four large fires (±0.003) and is much worse at Marshall. Extent is unchanged. For AlphaEarth burn severity at 480 m, decision 005's stats add nothing; TESSERA and Clay should still be checked.
+5. **Marshall** (~6K acres, grass and suburban, December fire, MTBS *initial* assessment; decision 006) is out of distribution for the other four fires and too small for within-fire block CV. Report its n, and give the median over fires beside the mean, since Marshall's R² dominates the mean.
 
 ## Alternatives considered
 
@@ -100,13 +155,19 @@ What this shows:
 - **b = 8 (3.8 km), the median residual range.** Less conservative at Dixie and Hermits Peak; the block-size curve shows the scores barely differ.
 - **PCA fitted on all tiles (as in DeltaBit).** Unsupervised, but it sees test tiles. Fitting inside folds costs nothing here.
 - **No standardisation before PCA (as in DeltaBit).** Fine for mean-only within one product, but mean + stats mixes scales. Standardising always keeps the two feature sets like-for-like.
-- **Choosing k by nested CV.** Out of scope for #30 (only k and the penalty are swept). A fixed headline k plus the full sweep is simpler to read on a poster.
+- **Headline k = 10** (first draft). Rejected 2026-11-19; see "Choosing k". Still reported.
+- **Choosing k by nested CV.** Out of scope for #30 (only k and the penalty are swept). A fixed headline plus the full sweep is simpler to read on a poster.
 
 ## Consequences
 
 - #28 imports `tile_table()` for its extent groups, so the other-fire rule lives in one place. Its trained metric is `cv_predict(task="extent", …)`.
-- #29 reports severity with LOFO as the headline (R² **and** r), within-fire block CV second.
-- #31 can pass `--product ndvi` (ΔNDVI is 1-d, so only `k = all`). On Camp, ΔNDVI alone reaches block-CV severity R² 0.947 against AlphaEarth's 0.938 at k = 10 and 0.979 at k = all. Both NDVI and dNBR come from Landsat red/NIR-type bands, so the beyond-NDVI test is where the embedding has to earn its place.
+- #29 reports severity with LOFO as the headline (R² **and** r, k = all, with k = 10 beside it), within-fire block CV second. RdNBR is worth testing as a cross-fire target.
+- #31 can pass `--product ndvi` (ΔNDVI is 1-d, so only `k = all`; `results/block_cv/ndvi/`). ΔNDVI alone is a strong baseline because dNBR and our NDVI both come from Landsat, in the same season a year apart (decision 006). Severity R², ΔNDVI → AlphaEarth k = all:
+  - **California fires:** within fire 0.94–0.96 → 0.97–0.98. Under LOFO, ΔNDVI ranks tiles slightly *better* (r 0.97–0.98 vs 0.95–0.98).
+  - **Hermits Peak:** within fire 0.74 → 0.94; LOFO 0.56 → 0.78 (r 0.87 → 0.90). This is where the embeddings add the most.
+  - **Marshall:** ΔNDVI has no signal (within-fire r −0.34, extent AUC 0.36); AlphaEarth r 0.74, but only 107 tiles.
+
+  These compare each feature set alone; the joint model (ΔNDVI + embedding) is #31's test. The comparison was posted on #31 on 2026-11-19.
 - TESSERA (#21) and Clay (#26) run with `--product tessera` / `--product clay` once their files exist; `EXPECTED_N_PIXELS` in `constants.py` sets their coverage filters.
 - Marshall's within-fire block-CV numbers are not usable estimates. Report LOFO for Marshall, with its n.
 - A full AlphaEarth run takes ~12 minutes on a laptop.
