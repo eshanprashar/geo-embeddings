@@ -45,7 +45,7 @@ import pyarrow.parquet as pq
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from constants import DATA_ROOT, FIRES, PROCESSED_DIR
+from constants import A480_STAGING_DIR, DATA_ROOT, FIRES, PROCESSED_DIR
 from grid import load_grid
 from export_a480 import EXTRA_BANDS, PRODUCTS, YEARS, n_chunks, output_names, task_description
 
@@ -57,7 +57,7 @@ def raw_dir(product: str) -> Path:
     return DATA_ROOT / "raw" / f"{product}_a480"
 
 
-STAGING_DIR = DATA_ROOT / "interim" / "a480_staging"
+STAGING_DIR = A480_STAGING_DIR
 
 
 def output_path(product: str, fire_key: str, year: int, root: Path = PROCESSED_DIR) -> Path:

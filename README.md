@@ -17,15 +17,13 @@ flowchart TD
     subgraph S1["1 · Ingest (per fire × year)"]
         PERIM --> AEX["extract_ae_embeddings.py<br/>grid in degrees · GEE reduceRegions<br/>median of 10 m pixels per tile"]
         AEX -->|"GeoJSON / chunked CSV via Drive"| AEI["ingest_alphaearth.py"]
-        BBOX --> TDL["download_tessera_tiles.py<br/>local machine only"]
-        TDL -->|"0.1° .npy tiles, scp to VM"| TEX["extract_tessera_embeddings.py<br/>grid in UTM metres<br/>median of 10 m pixels per tile"]
-        PERIM --> TEX
+        GRID[("processed/grid/{fire}_a480<br/>canonical grid, decision 001")] --> TEX["extract_tessera_embeddings.py<br/>streamed Zarr store, geotessera 0.11<br/>mean / std / min / max of 10 m pixels per a480 tile"]
         PERIM --> NDX["export_ndvi.py<br/>grid in degrees · Landsat 8/9 Jun–Sep<br/>median of 30 m pixels per tile"]
         NDX -->|"CSV via Drive"| NDI["ingest_ndvi.py"]
     end
 
     AEI --> PAE[("processed/alphaearth/<br/>64-d embedding per tile")]
-    TEX --> PTE[("processed/tessera/<br/>128-d embedding per tile")]
+    TEX --> PTE[("processed/tessera/{fire}_{year}_a480<br/>128-d embedding per tile")]
     NDI --> PND[("processed/ndvi/<br/>ndvi_median per tile")]
 
     subgraph S2["2 · Labels (once per fire)"]
@@ -102,9 +100,9 @@ python src/data/create_fire_geos.py
 python src/data/extract_ae_embeddings.py camp_fire
 python src/data/ingest_alphaearth.py --input-dir data/raw/alphaearth --output-dir data/processed/alphaearth
 
-# 1 · Ingest — TESSERA (download locally, extract on the VM)
-python src/data/download_tessera_tiles.py camp_fire
-python src/data/extract_tessera_embeddings.py camp_fire
+# 1 · Ingest — TESSERA on the a480 grid (streamed; no tile downloads)
+python src/data/extract_tessera_embeddings.py --staging --check-tile auto   # → data/interim/a480_staging/tessera/
+python src/analysis/check_a480.py --staging                                 # then copy into data/processed/tessera/
 
 # 1 · Ingest — NDVI (GEE → Drive; download exports into data/raw/ndvi/)
 python src/data/export_ndvi.py --fire camp_fire
