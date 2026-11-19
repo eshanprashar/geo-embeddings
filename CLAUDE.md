@@ -105,6 +105,7 @@ geo-embeddings/
 │       ├── cosine_distance.py       # Step 1: pre/post cosine distance per tile
 │       ├── zonal_severity.py        # Step 2: MTBS severity per tile (legacy 500 m grid)
 │       ├── zonal_severity_a480.py   # MTBS severity + extent labels on the a480 grid (decision 007)
+│       ├── block_cv.py              # Difference vector → PCA → linear model, block CV + leave-one-fire-out (decision 004)
 │       ├── correlate.py             # Step 3: cosine distance vs severity
 │       ├── visualize.py             # Step 4: maps, scatter plots, tables
 │       ├── recovery_trajectory.py   # RQ3: distance from baseline, every year
@@ -130,7 +131,7 @@ Results (`src/analysis/results/`, `results/`) are gitignored; poster figures tha
 
 - **Language:** Python 3.12+
 - **Package manager:** Poetry (`pyproject.toml` is the single source of truth)
-- **Key runtime dependencies:** `geopandas`, `pandas`, `earthengine-api`, `geotessera`, `rasterio`, `numpy`, `shapely`
+- **Key runtime dependencies:** `geopandas`, `pandas`, `earthengine-api`, `geotessera`, `rasterio`, `numpy`, `shapely`, `scikit-learn`
 - **Dev dependencies:** `jupyter`
 - **Linting/formatting:** ruff (not yet configured, use when adding)
 - **Testing:** pytest — no tests yet; when added place in `tests/`, mirror `src/` structure
@@ -165,6 +166,7 @@ python src/analysis/check_a480.py --staging                           # check th
 python src/data/ingest_a480.py --force                                # replace data/processed/{alphaearth,ndvi}/*_a480
 python src/analysis/check_a480.py                                     # coverage + sanity plots → results/a480_checks/
 python src/analysis/zonal_severity_a480.py                            # MTBS labels on a480 → interim/mtbs/{fire}_severity_a480.parquet
+python src/analysis/block_cv.py --product alphaearth                  # PCA + block CV + leave-one-fire-out → results/block_cv/alphaearth/
 ```
 
 ### Code style
@@ -182,7 +184,7 @@ python src/analysis/zonal_severity_a480.py                            # MTBS lab
 |------|---------|
 | `docs/plans/2026-12-conference.md` | Active workplan: scope, workstreams, timeline, pending decisions |
 | `docs/gotchas.md` | Known pitfalls (read before data work) |
-| `src/constants.py` | `FIRES` dict, all path/model/grid constants (incl. `DATA_ROOT`, `INTERIM_DIR`) |
+| `src/constants.py` | `FIRES` dict, all path/model/grid constants (incl. `DATA_ROOT`, `INTERIM_DIR`, `EXPECTED_N_PIXELS`) |
 | `src/utils.py` | `get_utm_epsg()`, `pre_years()`, `post_years()` |
 | `src/grid.py` | Canonical grid: `make_grid()`, `load_grid()`, `grid_to_crs()`, MTBS alignment check |
 | `src/run_rq1.py` | RQ1 orchestrator (Steps 1–4) |
@@ -190,6 +192,7 @@ python src/analysis/zonal_severity_a480.py                            # MTBS lab
 | `src/data/extract_tessera_embeddings.py` | geotessera → local parquet (TESSERA, own UTM grid) |
 | `src/analysis/zonal_severity.py` | MTBS severity per tile (borrows the AlphaEarth grid; legacy) |
 | `src/analysis/zonal_severity_a480.py` | MTBS severity and extent labels on the a480 grid (decision 007) |
+| `src/analysis/block_cv.py` | Evaluation framework (decision 004): `tile_table()` (labels, coverage, other-fire controls), `change_data()`, block folds, leave-one-fire-out |
 
 ---
 

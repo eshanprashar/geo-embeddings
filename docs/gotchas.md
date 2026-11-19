@@ -36,6 +36,12 @@ dNBR declares **no** nodata at any fire, yet every dNBR raster contains −32768
 ### Dixie's "clean controls" include other fires
 367 of Dixie's 4,513 clean control tiles overlap other MTBS fires from 2020–2021 (Sugar, Sheep, North Complex, Hog), and 420 have `dnbr_mean >= 200`. Embeddings see real change there. Before scoring extent, drop controls that overlap other MTBS perimeters in the pre-to-post window (`MTBS_PERIMETERS`). Camp, Creek, Marshall and Hermits Peak have ≤ 18 such tiles each (decision 007).
 
+### Camp and Dixie grids share ground
+Dixie started next to the Camp scar, so their 2 km rings share 127 tiles (same `tile_id`, same ground; Creek is 270–290 km from both). Their year pairs differ (Camp 2018→2019, Dixie 2020→2022), but any analysis that pools fires must keep the same ground out of both train and test. `block_cv.py` drops training tiles on the test fire's grid in leave-one-fire-out (#30).
+
+### Raw dNBR autocorrelation is too long for block size
+dNBR on the a480 grid stays correlated to 12–15 km at the California fires, and inside the perimeter Camp and Creek follow a fire-wide gradient with no sill, so blocks sized to raw dNBR leave Camp with ~12 blocks. Size blocks from the autocorrelation of the model's residuals instead (3–5 km for severity; decision 004). A variogram of logistic (extent) residuals gives no range: they are ~0 almost everywhere (#30).
+
 ---
 
 ## Google Earth Engine

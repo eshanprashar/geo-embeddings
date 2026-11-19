@@ -233,3 +233,14 @@ GRID_ORIGIN_M = 15
 GRID_PIXEL_M = 30
 GRID_TILE_SIZE_M = 480  # 16 x 16 MTBS pixels
 GRID_DIR = PROCESSED_DIR / "grid"
+
+# Native units in a full 480 m tile, per product (decision 001). The coverage
+# filter keeps a tile when n_pixels >= GRID_COVERAGE_MIN x this.
+# (src/data/export_a480.py keeps its own copy for alphaearth and ndvi.)
+EXPECTED_N_PIXELS = {
+    "alphaearth": 2304,  # 10 m pixels
+    "tessera": 2304,     # 10 m pixels
+    "clay": 36,          # ~80 m patches
+    "ndvi": 256,         # 30 m Landsat pixels
+}
+GRID_COVERAGE_MIN = 0.9
