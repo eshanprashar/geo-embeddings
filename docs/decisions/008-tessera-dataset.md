@@ -21,7 +21,7 @@ Measured in #21 (2026-11-18):
 - **Coverage.** v1.0 and v1.1 dclimate both return valid embeddings at 6 random grid tiles in each of the 40 fire-years (5 fires × 2017–2024).
 - **Which dataset the old results used.** For 4 random legacy Camp 2018 tiles (`{fire}_tessera_2018_500.parquet`), the median embedding recomputed from v1.0 matches the stored one at cosine similarity ≥ 0.9999 (max abs difference 0.05–0.13, from edge pixels). From v1.1 the cosine similarity is −0.09 to 0.02. **The legacy 500 m TESSERA files are v1.0**, and v1.1 is an unrelated feature space.
 - **Cost.** v1.1 at every fire-year (44) read 156 GB in 2.1 h; v1.0 at the 10 primary-pair fire-years read 35 GB in 0.4 h (21–22 MB/s on the Mac). Outputs are 0.7 GB and 0.2 GB of parquet.
-- **Gaps.** v1.1 has pixels without an embedding (non-finite scale), almost all in 2017: Creek 1.64 M pixels (80% of tiles ≥ 90% full), Dixie 1.27 M (94%, 9 tiles empty), Hermits Peak 0.74 M (90%), Camp 0.12 M (97%). From 2018 on, every fire-year has ≥ 99.5% of tiles ≥ 90% full. v1.0 misses at most 45 pixels in any fire-year. No primary pair uses 2017; Camp's 2017 sensitivity pairs need the coverage filter.
+- **Gaps.** v1.1 has pixels without an embedding (non-finite scale), almost all in 2017: Creek 1.64 M pixels (80% of tiles ≥ 90% full), Dixie 1.27 M (94%, 9 tiles empty), Hermits Peak 0.74 M (90%), Camp 0.12 M (97%). From 2018 on, every fire-year has ≥ 99% of tiles ≥ 90% full (lowest: Camp 2019, 99.0%). v1.0 misses at most 45 pixels in any fire-year. No primary pair uses 2017; Camp's 2017 sensitivity pairs need the coverage filter.
 
 ## Decision
 
