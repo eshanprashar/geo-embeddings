@@ -197,9 +197,12 @@ def tile_table(fire_key: str, pre: int, post: int) -> pd.DataFrame:
     return t
 
 
-def change_data(product: str, fire_key: str, pre: int, post: int, feature_set: str):
-    """Tile table restricted to tiles covered in both years, and the difference matrix post − pre."""
-    t = tile_table(fire_key, pre, post)
+def change_data(product: str, fire_key: str, pre: int, post: int, feature_set: str, t: pd.DataFrame | None = None):
+    """
+    Tile table with `product_ok` (covered in both years), and the difference matrix post − pre.
+    Pass a `tile_table()` result as `t` to reuse it across products (a copy is returned).
+    """
+    t = tile_table(fire_key, pre, post) if t is None else t.copy()
     a, Xa = load_product(product, fire_key, pre, feature_set)
     b, Xb = load_product(product, fire_key, post, feature_set)
     if not (a["tile_id"].equals(t["tile_id"]) and b["tile_id"].equals(t["tile_id"])):
@@ -355,14 +358,20 @@ def inner_splits(task: str, scheme: str, y, groups, seed: int):
 
 
 class Reducer:
-    """StandardScaler → PCA, fitted once at the largest k; smaller k are the leading columns (PCA nests)."""
+    """
+    StandardScaler → PCA, fitted once at the largest k; smaller k are the leading columns (PCA nests).
+    The first `keep` columns are standardised but left out of the PCA and come first in the output,
+    so a model on [kept columns, PC1…PCk] keeps them whole at any k (#31: ΔNDVI + embedding PCs).
+    """
 
-    def __init__(self, X: np.ndarray):
+    def __init__(self, X: np.ndarray, keep: int = 0):
+        self.keep = keep
         self.scaler = StandardScaler().fit(X)
-        self.pca = PCA(svd_solver="full").fit(self.scaler.transform(X))
+        self.pca = PCA(svd_solver="full").fit(self.scaler.transform(X)[:, keep:])
 
     def transform(self, X: np.ndarray) -> np.ndarray:
-        return self.pca.transform(self.scaler.transform(X))
+        Z = self.scaler.transform(X)
+        return np.hstack([Z[:, :self.keep], self.pca.transform(Z[:, self.keep:])])
 
 
 def _fit_predict(task: str, penalty: float, Ztr, ytr, Zte) -> np.ndarray:
@@ -420,10 +429,11 @@ def curve_ks(d: int) -> list:
     return list(dict.fromkeys([HEADLINE_K] + ([COMPARE_K] if COMPARE_K < d else [])))
 
 
-def cv_predict(task: str, X, y, groups, scheme: str, seed: int, splits=None, ks=None):
+def cv_predict(task: str, X, y, groups, scheme: str, seed: int, splits=None, ks=None, keep: int = 0):
     """
     Out-of-fold predictions for every k. PCA and the scaler are fitted on each
     training fold only; the penalty is picked per fold and per k by inner CV.
+    The first `keep` columns bypass the PCA and enter every model (k counts PCs only).
     Returns {k: (oof predictions, chosen penalties, edge gains)} and the outer splits. The edge
     gain is how much the chosen penalty beat its neighbour in the inner CV when it sits on a grid
     edge (0 otherwise); a gain of 0 at an edge is a tie (argmax takes the first value).
@@ -431,7 +441,7 @@ def cv_predict(task: str, X, y, groups, scheme: str, seed: int, splits=None, ks=
     penalties = RIDGE_ALPHAS if task == "severity" else LOGIT_CS
     if splits is None:
         splits = outer_splits(task, scheme, y, groups, seed)
-    ks = [k for k in (ks or K_VALUES) if k in _k_list(X.shape[1])]
+    ks = [k for k in (ks or K_VALUES) if k in _k_list(X.shape[1] - keep)]
     oof = {k: np.full(len(y), np.nan) for k in ks}
     chosen = {k: [] for k in ks}
     gains = {k: [] for k in ks}
@@ -441,20 +451,20 @@ def cv_predict(task: str, X, y, groups, scheme: str, seed: int, splits=None, ks=
         inner_sum = {k: np.zeros(len(penalties)) for k in ks}
         inner_n = {k: np.zeros(len(penalties)) for k in ks}
         for itr, ite in inner:
-            red = Reducer(X[tr][itr])
+            red = Reducer(X[tr][itr], keep)
             Ztr, Zte = red.transform(X[tr][itr]), red.transform(X[tr][ite])
             for k in ks:
-                kk = Ztr.shape[1] if k == "all" else k
+                kk = Ztr.shape[1] if k == "all" else keep + k
                 for j, p in enumerate(penalties):
                     pred = _fit_predict(task, p, Ztr[:, :kk], y[tr][itr], Zte[:, :kk])
                     sc = _score(task, y[tr][ite], pred)
                     if np.isfinite(sc):  # R² is undefined on a 1-tile inner test fold (Marshall, big blocks)
                         inner_sum[k][j] += sc
                         inner_n[k][j] += 1
-        red = Reducer(X[tr])
+        red = Reducer(X[tr], keep)
         Ztr, Zte = red.transform(X[tr]), red.transform(X[te])
         for k in ks:
-            kk = Ztr.shape[1] if k == "all" else k
+            kk = Ztr.shape[1] if k == "all" else keep + k
             with np.errstate(invalid="ignore", divide="ignore"):
                 sc = inner_sum[k] / inner_n[k]
             j = best_penalty(task, sc)
