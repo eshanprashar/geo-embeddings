@@ -332,11 +332,13 @@ def report(root: Path = PROCESSED_DIR) -> pd.DataFrame:
             "short_with_nan": int((short & (nan > 0)).sum()),
             "short_by_nan": int((short & (n + nan >= MIN_FULL)).sum()),  # would pass without the NaN patches
             "n_median": float(n.median()), "n_min": int(n.min()), "n_max": int(n.max()),
-            "qa": qa_col,
-            "qa_lt1" if rec.recipe == "A" else "qa_min":
-                int((df[qa_col] < 1).sum()) if rec.recipe == "A" else float(df[qa_col].min()),
+            "qa": qa_col, "qa_min": float(df[qa_col].min()),
+            "qa_lt1": int((df[qa_col] < 1).sum()) if rec.recipe == "A" else None,  # clear fraction < 1
         })
-    return pd.DataFrame(rows)
+    out = pd.DataFrame(rows)
+    if len(out):
+        out["qa_lt1"] = out["qa_lt1"].astype("Int64")
+    return out
 
 
 def main() -> None:
