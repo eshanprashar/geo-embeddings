@@ -102,7 +102,7 @@ geo-embeddings/
 │   │   ├── export_a480.py           # AlphaEarth + NDVI on the a480 grid via GEE → Drive (#20)
 │   │   ├── ingest_a480.py           # a480 Drive CSVs → {product}/{fire}_{year}_a480.parquet
 │   │   ├── export_s2_clay.py        # Sentinel-2 Clay inputs (decision 003): mask, inventory, GeoTIFFs → GCS (#24)
-│   │   └── clay_inference.py        # Clay v1.5 patch embeddings on the GPU VM (decision 009) → Zarr in GCS (#25)
+│   │   └── clay_inference.py        # Clay v1.5 patch embeddings on the GPU VM (decision 010) → Zarr in GCS (#25)
 │   │
 │   └── analysis/
 │       ├── cosine_distance.py       # Step 1: pre/post cosine distance per tile
@@ -203,7 +203,7 @@ scripts/clay-vm stop                                                       # aft
 | `src/analysis/zonal_severity.py` | MTBS severity per tile (borrows the AlphaEarth grid; legacy) |
 | `src/analysis/zonal_severity_a480.py` | MTBS severity and extent labels on the a480 grid (decision 007) |
 | `src/data/export_s2_clay.py` | Sentinel-2 Clay input imagery: frame, cloud + smoke mask, recipe A/B, manifest (decision 003) |
-| `src/data/clay_inference.py` | Clay v1.5 on the GPU VM: 64 px chip step, Hann blend, nodata rule, Zarr patch maps + manifest in `clay_embeddings/` (decision 009) |
+| `src/data/clay_inference.py` | Clay v1.5 on the GPU VM: 64 px chip step, Hann blend, nodata rule, Zarr patch maps + manifest in `clay_embeddings/` (decision 010) |
 | `scripts/clay-vm` | The only way to make the Clay VM: bakes in `--max-run-duration=6h` → STOP and the size limits |
 
 ---

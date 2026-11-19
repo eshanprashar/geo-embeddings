@@ -1,4 +1,4 @@
-# 009: Clay inference: chip step, blending, precision, output format
+# 010: Clay inference: chip step, blending, precision, output format
 
 **Status:** Proposed
 **Date:** 2026-11-19 · **Issue:** #25 · **Amends:** 003
