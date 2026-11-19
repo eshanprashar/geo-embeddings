@@ -8,11 +8,9 @@ _HOME = Path.home()
 if _HOME == Path("/home/eshan23"):
     ENV = "vm"
     DATA_ROOT = Path("/home/eshan23/geo-embeddings/data")
-    TESSERA_ROOT = Path("/mnt/tessera-data")
 else:
     ENV = "local"
     DATA_ROOT = Path("/Users/eshan23/Documents/UChicago Local/coding/alphaearth/geo-embeddings/data")
-    TESSERA_ROOT = DATA_ROOT / "raw" / "tessera_tiles"
 
 # ---------------------------------------------------------------------------
 # Source file paths
@@ -41,8 +39,25 @@ LANDSAT_9 = "LANDSAT/LC09/C02/T1_L2"
 # ---------------------------------------------------------------------------
 # TESSERA
 # ---------------------------------------------------------------------------
-TESSERA_DIR = TESSERA_ROOT
 TESSERA_NUM_BANDS = 128
+
+# Streamed Zarr store read by src/data/extract_tessera_embeddings.py (#21).
+# One dataset for every fire-year: variants are separate model runs whose
+# embeddings do not interoperate. The legacy 500 m files are v1.0 ("vultr").
+TESSERA_DATASET_VERSION = "v1.1"
+TESSERA_DATASET_VARIANT = "dclimate"
+# Product directory → (version, variant). "tessera" is the pinned headline;
+# "tessera_v1" (the legacy model, primary-pair years only) separates the grid
+# and reducer change from the model change when comparing with the 500 m r.
+TESSERA_PRODUCTS = {
+    "tessera": (TESSERA_DATASET_VERSION, TESSERA_DATASET_VARIANT),
+    "tessera_v1": ("v1", "vultr"),
+}
+TESSERA_PIXEL_M = 10
+TESSERA_EXPECTED_PIXELS = 2304  # full 480 m tile of 10 m pixels (decision 001)
+
+# Staged a480 outputs, checked before they replace data/processed (#20, #21)
+A480_STAGING_DIR = INTERIM_DIR / "a480_staging"
 
 # ---------------------------------------------------------------------------
 # Coordinate reference system (output / default)
