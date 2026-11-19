@@ -1,6 +1,6 @@
 # 004: Change readouts and the evaluation framework (difference vector → PCA → linear model, block CV, leave-one-fire-out)
 
-**Status:** Proposed
+**Status:** Accepted (2026-11-19)
 **Date:** 2026-11-18 · **Issue:** #30
 
 ## Context
