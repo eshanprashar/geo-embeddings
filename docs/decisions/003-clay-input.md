@@ -118,6 +118,11 @@ Measured with `python src/data/export_s2_clay.py --mask-report` (60 m sample ove
 - `time` and `latlon` **all zeros**. This is what Clay saw for 20% of training chips, and it avoids injecting a week-of-year difference that is a property of the date rather than the land (recipe B has no single date at all).
 - `gsd = 10`; wavelengths from `metadata.yaml`.
 - Use **patch tokens** (80 m), not the class token, and drop the outermost ring of patch tokens of each chip before blending overlapping chips (corner patches see less context, Clay discussion #308). They go to #26 for pooling onto the grid.
+- **Nodata in chips** (a pixel is nodata when its spectral bands are 0: outside the swath, or no clear observation in recipe B). Chips are cut on the fixed lattice regardless; dates are never changed to avoid nodata.
+  - Before normalising, fill nodata pixels with the band's `metadata.yaml` mean, so they enter the encoder as 0 after normalisation rather than as an extreme value that attention spreads to the rest of the chip.
+  - **Drop every patch token whose 8 × 8 pixels include any nodata.** Skip chips with no valid pixels.
+  - Write each kept patch's `clear` fraction (recipe A) or mean `n_obs` (recipe B) next to its token, so #26 can count and report patches per grid tile. A grid tile with fewer patches than usual is visible there, not silently filled.
+  - This matters at Marshall (see Outcome) and anywhere recipe B has pixels with no clear observation.
 
 ### Check (reported in #25)
 
@@ -137,6 +142,11 @@ Report the spread of cosine similarity between patch tokens within a chip. Clay 
 
 - Hermits Peak 2021 has only one qualifying date, so recipe A had the least margin there.
 - Because clear fraction ranks above closeness, Creek's pre date is +27 d from the target: it is 0.01% clearer than dates nearer 28 Aug.
+- Quick-looks of the exported recipe A images (`results/clay_inputs/quicklooks/`):
+  - Camp, Creek and Dixie are clean, and the burn scars are visible in the post images.
+  - **Marshall** (both dates, the same orbit): the swath edge leaves a nodata wedge in the western margin, about 1.6 km from the ring. The ring is 100% covered, but chips at its NW edge contain nodata. The dates stay as the rule chose them (changing them after looking at the images would break the pre-registration); the nodata patch rule in Model inputs handles it.
+  - **Hermits Peak 2021**: a few small cumulus clouds at the ring's NE edge (0.28% of the ring), flagged by the `clear` band.
+  - **Hermits Peak 2023**: a smoke plume in the western margin, outside the ring.
 - Camp is exported with both A and B, as pre-registered. B is also exported for the other fire-years as a spare; #25 runs only A outside Camp.
 
 ## Alternatives considered
@@ -154,6 +164,7 @@ Report the spread of cosine similarity between patch tokens within a chip. Clay 
 
 - #25 runs only the chosen recipe for the 8 non-Camp fire-years, and both recipes at Camp, with the model inputs above.
 - #25 must cut chips from the image origin, so the lattice is shared across years.
+- #25 fills and drops nodata patches as in Model inputs. At Marshall a few grid tiles at the ring's NW edge get fewer patches. #26 reports patches per tile, so analysis can filter on it.
 - The recipe is a property of the Clay results; the poster states which one was used and why. If B is chosen, the caveat is that Clay has never been tested on composites; Camp's A vs B result shows how much that matters.
 - Recipe A images carry one date's illumination and phenology; recipe B mixes dates per band.
 - Marshall's Clay input (July) and its MTBS labels (March) describe different seasons (as in 006).
