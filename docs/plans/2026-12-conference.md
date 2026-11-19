@@ -20,8 +20,8 @@ The abstract sets the scope. Each claim maps to work:
 
 | Abstract claim | Work needed | Status |
 |---|---|---|
-| Three products: AlphaEarth, TESSERA, Clay | Clay pipeline from zero; TESSERA re-extracted on the shared grid | AE on the grid (#20 ✓); TESSERA on the grid (#21 ✓, decision 008); Clay imagery #24 ✓, inference #25 |
-| Evaluate against MTBS **extent** and severity | Extent needs unburned tiles outside the perimeter | Grid ring gives controls (#19 ✓); labels on the grid (#22 ✓); metrics missing |
+| Three products: AlphaEarth, TESSERA, Clay | Clay pipeline from zero; TESSERA re-extracted on the shared grid | AE on the grid (#20 ✓); TESSERA on the grid (#21 ✓, decision 008); Clay imagery #24 ✓, inference #25 ✓ (all 12 maps, ~$0.90); aggregation + Camp go/no-go #26 |
+| Evaluate against MTBS **extent** and severity | Extent needs unburned tiles outside the perimeter | Grid ring gives controls (#19 ✓); labels on the grid (#22 ✓); severity metrics #29 ✓ (decision 009); extent metrics #28 |
 | Year-over-year change between pre- and post-fire epochs | Exists; add fire-year pairs for fairness to TESSERA | Primary + sensitivity pairs done |
 | PCA, spatial block cross-validation | New analysis code | Missing |
 | Q1: do embedding deltas track NDVI? | Correlate embedding change with ΔNDVI | NDVI on the grid (#20 ✓); analysis missing |
@@ -62,12 +62,12 @@ Dependencies flow downward; items at the same level can run in parallel sessions
    (before 1a, 1b, 2c run)        └── 1c. MTBS labels on grid #22 ✓
 2. Clay pipeline #23 (needs only the grid, not 1a–1c)
    ├── 2a. Imagery: Sentinel-2 date-matched scenes #24 ✓
-   ├── 2b. Inference: Clay v1.5 on GPU VM #25
+   ├── 2b. Inference: Clay v1.5 on GPU VM #25 ✓
    ├── 2c. Aggregate to grid tiles + Camp go/no-go #26
    └── 2d. Event-timed Clay pair, Camp (Should) #45
 3. Analysis #27 (needs 1; Clay rows need 2)
    ├── 3a. Extent metrics #28
-   ├── 3b. Severity metrics #29
+   ├── 3b. Severity metrics #29 ✓
    ├── 3c. PCA + spatial block CV framework #30
    ├── 3d. Beyond-NDVI test #31
    └── 3e. Fire-year condition #32
@@ -102,6 +102,8 @@ AlphaEarth, NDVI and TESSERA are all on the a480 grid (#20, #21), with MTBS labe
 | 006 | Seasonal window for NDVI (and Clay recipe B, Camp sensitivity only; Clay's primary input is a date-matched scene, 003): Jun 1 – Sep 30 median, high-aerosol (smoke) mask, per-tile clear-observation count. **The window follows the evaluation target:** MTBS used an *extended assessment* (same-season scenes about a year apart, including delayed mortality) at Camp, Creek, Dixie and Hermits Peak, and a Jun–Sep composite a year after the fire measures the same thing. Also gives the same season pre/post, the same window as NDVI and the most clear scenes. Marshall (MTBS *initial* assessment, March scenes) is a stated limitation. Event-timed windows answer a different question (rapid assessment), tracked as #45 | **Accepted 2026-11-15** (`docs/decisions/006-seasonal-window.md`, #20) |
 | 007 | MTBS label rules on the grid: −32768 is fill in dNBR/RdNBR at every fire; dnbr6 class 6 (cloud, shadow, missing) excluded from dNBR/RdNBR statistics and from `burned_frac`; `burned_frac` = classes 2–4 / (256 − class 6); coverage filter `n_valid >= 0.9 × 256` | **Accepted 2026-11-16** (`docs/decisions/007-mtbs-label-rules.md`, #22). Found there: 367 Dixie controls overlap other 2020–21 fires; #28 excludes them or reports both |
 | 008 | TESSERA dataset: v1.1 "dclimate" streamed from geotessera 0.11's Zarr store is the headline product (`tessera/`), every fire, 2017–2025; v1.0 "vultr" (the model behind the old 500 m results) kept for the primary pairs only (`tessera_v1/`), as a comparison. Never mix the two | **Accepted 2026-11-19** (`docs/decisions/008-tessera-dataset.md`, #21). Found there: the old low TESSERA r came from the misregistered 500 m grid, not the model (v1.0 on a480: Dixie 0.55 → 0.89, Creek 0.78 → 0.92; AlphaEarth reproduces its old r to ±0.003). v1.1 has gaps mostly in 2017; apply the ≥ 90% coverage filter |
+| 009 | Severity metric rules: Pearson r (and Spearman) of primary-pair cosine distance vs `dnbr_mean` on `inside_perimeter` tiles; products compared on the **shared** tile set (own tiles as a check); 95% spatial block bootstrap with 5.76 km blocks, the same as 004's CV blocks (no interval below 10 blocks); per-class breakdown by `dnbr6_mode` with neighbouring-class AUC | **Accepted 2026-11-19** (`docs/decisions/009-severity-metric-rules.md`, #29). Found there: TESSERA beats AlphaEarth at Camp, Creek and Dixie (CIs on the difference exclude 0), tie at Hermits Peak; Marshall has no within-perimeter signal (limitation); both products saturate between Moderate and High; AlphaEarth's unburned tiles move at Creek |
+| 010 | Clay inference (amends 003): 64 px chip step (75% overlap), Hann-weighted blend of the inner 30 × 30 tokens, bf16, nodata = **any** spectral band 0, Zarr patch maps (80 m, 1,024-d, float16) in `gs://geo-embeddings-clay-usw1/clay_embeddings/` | **Accepted 2026-11-19** (`docs/decisions/010-clay-inference.md`, #25). 12 runs in 1.23 VM hours (~$0.90); no chip seams left; within-chip token similarity ≈ 0.6 (Clay v0: 0.999), so 80 m tokens carry local detail |
 
 ## Open questions
 
