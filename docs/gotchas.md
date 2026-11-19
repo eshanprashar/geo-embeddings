@@ -19,7 +19,7 @@ Measured against the MTBS dNBR actually under each TESSERA cell (2026-11-13):
 | Marshall | 9 m | 98% | 1.00 |
 | Hermits Peak | 140 m | 70% | 0.94 |
 
-So TESSERA correlations before the canonical grid (see `docs/plans/2026-12-conference.md`, decision 001) understate TESSERA, badly at Dixie. Never join two products on `tile_id` unless they were built on the same grid.
+So TESSERA correlations before the canonical grid (see `docs/plans/2026-12-conference.md`, decision 001) understate TESSERA, badly at Dixie. Confirmed in #21: the same v1.0 model on the a480 grid gives r = 0.89 at Dixie (was 0.55) and 0.92 at Creek (was 0.78); see decision 008. Never join two products on `tile_id` unless they were built on the same grid.
 
 ### MTBS rasters are CONUS Albers, not UTM or WGS84
 MTBS dNBR / RdNBR / dnbr6 GeoTIFFs are in ESRI:102039 (USA Contiguous Albers Equal Area, USGS) with 30 m pixels whose corners sit at 15 m mod 30 (e.g. x = −2,000,015). A tile nests exactly on MTBS pixels only if its size is a multiple of 30 m **and** its corners are at 15 m mod 30 in that CRS. 500 m tiles split MTBS pixels (16.67 per side).
@@ -76,17 +76,18 @@ Batch exports can sit in the queue for hours before running. Launch them early a
 ## TESSERA
 
 ### TESSERA is streamed from a Zarr store; the NPY tile pipeline is retired (#21)
-geotessera ≥ 0.10 reads embeddings from a public Zarr store (one array per UTM zone, anonymous HTTPS, served from Source Cooperative's S3 bucket), so nothing is downloaded up front. `extract_tessera_embeddings.py` reads strips of rows over each fire's a480 ring, each strip limited to the columns that hold grid tiles, so 82–90% of what it reads lies inside the ring. A full run (5 fires, every year) is ~140 GB over the network and took about 2 h on the Mac at ~20 MB/s. Notes:
+geotessera ≥ 0.10 reads embeddings from a public Zarr store (one array per UTM zone, anonymous HTTPS, served from Source Cooperative's S3 bucket), so nothing is downloaded up front. `extract_tessera_embeddings.py` reads strips of rows over each fire's a480 ring, each strip limited to the columns that hold grid tiles, so 82–90% of what it reads lies inside the ring. The #21 run (2026-11-18) read 156 GB for v1.1 (44 fire-years) in 2.1 h, and 35 GB for v1.0 (10 primary-pair fire-years) in 0.4 h, at 21–22 MB/s on the Mac with 6 strips prefetched. Dixie alone is half of it (9 GB a year). Notes:
 - Chunks are 32 × 32 pixels × 128 bands (128 KB as int8) inside 4096 × 4096 shards. int8 barely compresses: Camp 2018 moved 1.5 GB over the network for 1.6 GB decoded.
 - `GeoTesseraZarr.iter_region` / `read_region` read **one UTM zone**, the zone of the bbox centre, and each zone's tiles stop at the zone line (the neighbour zone holds the rest). Every ring lies in one zone (Dixie's east edge is 0.16° from the zone 10/11 line); the extractor raises if a grid ever spans two.
 - Missing pixels have a **non-finite scale** (NaN = water or no source data in v1.1, +inf = never written), not an all-zero vector. The extractor drops both, and all-zero vectors too.
+- The store holds 2017–2025. `FIRES[...]['all_years']` runs to 2025 for every fire but Camp, so `tessera/` has 2025 at four fires while the a480 AlphaEarth and NDVI exports (#20) stop at 2024. Check the year exists in both products before pairing them.
 - The 2026-11 NPY tile pipeline (`download_tessera_tiles.py` on the Mac, `scp` to a VM, `fetch_embeddings` tile by tile, ~200 GB on disk) is gone. Its notes on the TESSERA server blocking cloud IPs and on `fetch_mosaic_for_region` apply to the NPY API only.
 
 ### TESSERA dataset versions are different feature spaces: pin one
 The Zarr store publishes several model runs: v1.0 "vultr" (`zarr/v1`, the legacy model), v1.1 "dclimate" (`zarr/v1.1-dclimate`, the 0.11 default), v1.1 "cambridge", and v2 betas. Embeddings from different runs do not interoperate: at Camp 2018 the same tile's v1.0 and v1.1 median embeddings have cosine similarity ≈ 0 (−0.09 to 0.02). The legacy 500 m files (`{fire}_tessera_{year}_500.parquet`) are **v1.0**: recomputed v1.0 medians match them at cosine ≥ 0.9999. The a480 headline product is pinned in `constants.py` (`TESSERA_PRODUCTS`), and each output's parquet metadata records its dataset. Never compute a distance between embeddings from two datasets.
 
-### v1.1 has gaps in some fire-years
-v1.1 "dclimate" leaves some pixels without an embedding (non-finite scale) where v1.0 has values, e.g. 119,856 pixels inside the Camp ring in 2017, leaving 154 of 4,398 tiles below 90% full. Apply the decision 001 coverage filter (`n_pixels >= 0.9 × 2304`) before comparing products; the coverage table in `results/a480_checks/coverage.csv` lists every fire-year.
+### v1.1 has gaps, almost all in 2017
+v1.1 "dclimate" leaves some pixels without an embedding (non-finite scale) where v1.0 has values. In 2017 the gaps are large: Creek 1.64 M pixels (7,956 of 10,004 tiles ≥ 90% full), Dixie 1.27 M (23,244 of 24,700; 9 tiles empty), Hermits Peak 0.74 M (8,417 of 9,346), Camp 0.12 M (4,244 of 4,398). From 2018 on, every fire-year has ≥ 99.5% of tiles ≥ 90% full. v1.0 has at most 45 missing pixels per fire-year. 2017 is in no primary pair, but it is in Camp's sensitivity pairs (2017→2018, 2017→2019): apply the decision 001 coverage filter (`n_pixels >= 0.9 × 2304`) before comparing products or years. `results/a480_checks/coverage.csv` lists every fire-year, and `data/processed/tessera/_extract_log.jsonl` the pixel counts.
 
 ---
 
