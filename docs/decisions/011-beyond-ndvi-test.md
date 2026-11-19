@@ -1,6 +1,6 @@
 # 011: Beyond-NDVI test: how Q1 and Q2 are measured
 
-**Status:** Proposed
+**Status:** Accepted (2026-11-19)
 **Date:** 2026-11-19 · **Issue:** #31 · **Builds on:** 004 (models, folds, LOFO), 006 (NDVI window), 007 (labels), 009 (tile set, block bootstrap)
 
 ## Context
