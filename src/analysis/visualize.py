@@ -1,6 +1,10 @@
 """
 visualize.py — Step 4 of the RQ1 analysis pipeline.
 
+LEGACY (500 m grids). Superseded on the canonical a480 grid by
+src/analysis/severity_a480.py (#29, decision 009). Kept unchanged so the old
+numbers in results/severity_a480/old_vs_new.md can be reproduced.
+
 Figures produced:
   1. Scatter plots: cosine distance vs dNBR per fire, both models overlaid
   2. Correlation bar chart: Pearson r across fires, grouped by model

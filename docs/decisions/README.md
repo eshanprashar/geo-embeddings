@@ -16,6 +16,7 @@ Keep this table current: add a row when a record is written, and update the stat
 | [006](006-seasonal-window.md) | Jun 1 – Sep 30 median composites, high-aerosol (smoke) mask, `ndvi_n_obs` | Accepted 2026-11-15 | #20 | #24 |
 | [007](007-mtbs-label-rules.md) | MTBS labels on the grid: −32768 is fill at every fire, class 6 excluded from dNBR stats and `burned_frac`, label schema | Accepted 2026-11-16 | #22 | #28, #29 |
 | [008](008-tessera-dataset.md) | TESSERA dataset: v1.1 "dclimate" streamed from the Zarr store; v1.0 kept for primary pairs as a comparison | Accepted 2026-11-19 | #21 | #28, #29, #30, #31, #32 |
+| [009](009-severity-metric-rules.md) | Severity metrics: `dnbr_mean` inside the perimeter, shared tile set (own tiles as a check), 5.76 km spatial block bootstrap CIs, same blocks as #30 (none below 10 blocks), neighbouring-class AUC | Accepted 2026-11-19 | #29 | #30, #31, #32 |
 
 ## Handoff to downstream issues
 

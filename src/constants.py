@@ -262,6 +262,7 @@ CLAY_S2_BANDS = {
 }
 CLAY_CHIP_PX = 256        # Clay chip side (px at 10 m)
 CLAY_GSD_M = 10
+CLAY_EXPECTED_PATCHES = 36  # ~80 m patches in a full 480 m tile (decision 001)
 # Recipe A target day (month, day), the same in the pre and post year: MTBS scene
 # day-of-year (decision 006 table); Marshall's MTBS scenes are March, so mid-July.
 CLAY_TARGET_DATE = {
