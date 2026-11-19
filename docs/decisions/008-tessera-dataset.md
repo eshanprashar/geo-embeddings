@@ -1,6 +1,6 @@
 # 008: TESSERA dataset: v1.1 "dclimate", streamed from the Zarr store
 
-**Status:** Proposed
+**Status:** Accepted (2026-11-19)
 **Date:** 2026-11-18 · **Issue:** #21
 
 ## Context
