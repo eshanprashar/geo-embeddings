@@ -19,6 +19,7 @@ Keep this table current: add a row when a record is written, and update the stat
 | [008](008-tessera-dataset.md) | TESSERA dataset: v1.1 "dclimate" streamed from the Zarr store; v1.0 kept for primary pairs as a comparison | Accepted 2026-11-19 | #21 | #28, #29, #30, #31, #32 |
 | [009](009-severity-metric-rules.md) | Severity metrics: `dnbr_mean` inside the perimeter, shared tile set (own tiles as a check), 5.76 km spatial block bootstrap CIs, same blocks as #30 (none below 10 blocks), neighbouring-class AUC | Accepted 2026-11-19 | #29 | #30, #31, #32 |
 | [010](010-clay-inference.md) | Clay inference: 64 px chip step (75% overlap), Hann-weighted blend, bf16, any band = 0 is nodata, Zarr patch maps in the bucket (amends 003) | Accepted 2026-11-19 | #25 | #26 |
+| [011](011-beyond-ndvi-test.md) | Beyond-NDVI test: Q1 r of cosine distance / ‖d‖ with NDVI loss; Q2 ΔNDVI alone vs ΔNDVI + embedding PCs (ΔNDVI bypasses the PCA) on shared tiles and the same folds, gain with paired block-bootstrap CIs; LOFO Δr is the transfer gain | Accepted 2026-11-19 | #31 | #32, #34 |
 | [012](012-clay-go-no-go.md) | Clay go/no-go at Camp: go (r = 0.931 [0.910, 0.948], scar visible); Clay is the third headline product at all five fires, recipe B stays Camp sensitivity, #45 unblocked | Proposed | #26 | #27, #28, #29, #30, #31, #32, #34, #45 |
 
 ## Handoff to downstream issues

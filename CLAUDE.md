@@ -111,6 +111,7 @@ geo-embeddings/
 │       ├── zonal_severity.py        # Step 2: MTBS severity per tile (legacy 500 m grid)
 │       ├── zonal_severity_a480.py   # MTBS severity + extent labels on the a480 grid (decision 007)
 │       ├── block_cv.py              # Difference vector → PCA → linear model, block CV + leave-one-fire-out (decision 004)
+│       ├── beyond_ndvi.py           # Q1 (embedding change vs ΔNDVI) and Q2 (severity ~ ΔNDVI vs ΔNDVI + embedding PCs) (decision 011)
 │       ├── correlate.py             # Step 3: cosine distance vs severity (legacy 500 m)
 │       ├── visualize.py             # Step 4: maps, scatter plots, tables (legacy 500 m)
 │       ├── recovery_trajectory.py   # RQ3: distance from baseline, every year
@@ -178,6 +179,7 @@ python src/data/export_s2_clay.py --inventory                         # Clay rec
 python src/data/export_s2_clay.py --export --fire camp_fire --recipe A B   # S2 GeoTIFFs → gs://geo-embeddings-clay-usw1/s2_composites/
 python src/data/export_s2_clay.py --status | --manifest | --quicklooks
 python src/analysis/block_cv.py --product alphaearth                  # PCA + block CV + leave-one-fire-out → results/block_cv/alphaearth/
+python src/analysis/beyond_ndvi.py                                    # Q1 + Q2 beyond-NDVI tables and figures → results/beyond_ndvi/ (~5 min)
 scripts/clay-vm create && scripts/clay-vm push && scripts/clay-vm setup     # GPU VM (costs money; 6 h hard stop)
 scripts/clay-vm ssh "cd ~/geo-embeddings && ~/clay-env/bin/python src/data/clay_inference.py --fire camp_fire --years 2018 2019 --recipe A B"
 scripts/clay-vm ssh "cd ~/geo-embeddings && ~/clay-env/bin/python src/data/clay_inference.py --manifest"   # or --check (seams + PCA png)
@@ -213,6 +215,7 @@ python src/data/ingest_clay.py --report                                   # cove
 | `src/analysis/severity_a480.py` | Severity metrics on a480 (decision 009): per-tile table, Pearson/Spearman with spatial block-bootstrap CIs, class AUC, old vs new. Replaces the legacy `cosine_distance` → `correlate` → `visualize` chain |
 | `src/data/export_s2_clay.py` | Sentinel-2 Clay input imagery: frame, cloud + smoke mask, recipe A/B, manifest (decision 003) |
 | `src/analysis/block_cv.py` | Evaluation framework (decision 004): `tile_table()` (labels, coverage, other-fire controls), `change_data()`, block folds, leave-one-fire-out |
+| `src/analysis/beyond_ndvi.py` | Beyond-NDVI test (decision 011): Q1 r of cosine distance and ‖d‖ with NDVI loss (block-bootstrap CIs); Q2 ΔNDVI alone vs embedding alone vs ΔNDVI + embedding PCs on the same tiles and folds, gain with paired block-bootstrap CIs, LOFO + within fire |
 | `src/data/clay_inference.py` | Clay v1.5 on the GPU VM: 64 px chip step, Hann blend, nodata rule, Zarr patch maps + manifest in `clay_embeddings/` (decision 010) |
 | `src/data/ingest_clay.py` | Clay patches → a480 tiles (decisions 001, 005): centre-in mean/std/min/max, QA column (`clear_frac` A / `n_obs_mean` B), `n_nan_patches`, one-tile numpy check |
 | `scripts/clay-vm` | The only way to make the Clay VM: bakes in `--max-run-duration=6h` → STOP and the size limits |
