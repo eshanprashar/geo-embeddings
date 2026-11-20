@@ -1,6 +1,6 @@
 # 012: Clay go/no-go at Camp: go
 
-**Status:** Proposed
+**Status:** Accepted (2026-11-19)
 **Date:** 2026-11-19 · **Issue:** #26 (epic #23) · **Builds on:** 003 (recipe), 009 (severity metric rules), 010 (inference)
 
 ## Context
