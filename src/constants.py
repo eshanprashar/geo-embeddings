@@ -274,6 +274,17 @@ CLAY_TARGET_DATE = {
 }
 CLAY_BUCKET = "geo-embeddings-clay-usw1"
 CLAY_BUCKET_PREFIX = "s2_composites"
+# Clay patch maps (decision 010, #25) and their a480 tile tables (#26)
+CLAY_EMBED_PREFIX = "clay_embeddings"                       # gs://{CLAY_BUCKET}/{prefix}/{fire}_{year}_{recipe}.zarr
+CLAY_EMBED_LOCAL_DIR = DATA_ROOT / "raw" / "clay_embeddings"  # local copies of the Zarr maps (#26)
+CLAY_EMBED_MANIFEST = PROCESSED_DIR / "clay_embeddings" / "manifest.csv"
+CLAY_DIM = 1024
+CLAY_PATCH_M = 80
+# a480 product directory → Clay recipe (decision 003): A is the headline for every
+# fire; B (Jun–Sep median) exists for Camp only, as a sensitivity result.
+CLAY_PRODUCTS = {"clay": "A", "clay_b": "B"}
+# Tile QA column per recipe: tile mean of the patch QA layer (band 11 mean over the patch)
+CLAY_QA_COLUMN = {"A": "clear_frac", "B": "n_obs_mean"}
 
 # Native units in a full 480 m tile, per product (decision 001). The coverage
 # filter keeps a tile when n_pixels >= GRID_COVERAGE_MIN x this.
@@ -283,6 +294,7 @@ EXPECTED_N_PIXELS = {
     "tessera": TESSERA_EXPECTED_PIXELS,     # 10 m pixels (one source: TESSERA_EXPECTED_PIXELS)
     "tessera_v1": TESSERA_EXPECTED_PIXELS,  # legacy v1.0 model (decision 008)
     "clay": CLAY_EXPECTED_PATCHES,          # ~80 m patches
+    "clay_b": CLAY_EXPECTED_PATCHES,        # Camp recipe B, sensitivity only (decision 003)
     "ndvi": 256,         # 30 m Landsat pixels
 }
 GRID_COVERAGE_MIN = 0.9

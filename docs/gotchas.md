@@ -134,6 +134,9 @@ v1.1 "dclimate" leaves some pixels without an embedding (non-finite scale) where
 ### `gcloud config list` asks to enable the Cloud Resource Manager API
 With `geo-embeddings-clay` as the active project, `gcloud config list` prompts to enable `cloudresourcemanager.googleapis.com` and warns about a missing `environment` tag. Neither is needed for Compute Engine or Cloud Storage; answer N.
 
+### Clay `n_views` is 16, 12 or 9 inside the image, not always 16
+Decision 010 says "about 16 views per patch". With a 64 px (8-patch) step and the outer token ring dropped (token positions 1–30 of 0–31 kept), a patch at position ≡ 0 or 7 (mod 8) along an axis lands on the dropped ring in one of its four chips. So 2 in 8 positions per axis get 3 views, and a patch gets 4 × 4 = 16, 3 × 4 = 12 or 3 × 3 = 9 views, in the ratio 36 : 24 : 4 (Camp: 156k : 115k : 21k). That is the design, not missing chips. Fewer than 9 occurs only near the image edge, outside the grid ring (#26).
+
 ### `gcloud storage du` over Zarr stores is slow
 A Zarr store is hundreds of small objects. Listing sizes of `clay_embeddings/` takes minutes; read `size_mb` from the run records or the manifest instead.
 
@@ -143,6 +146,8 @@ A Zarr store is hundreds of small objects. Listing sizes of `clay_embeddings/` t
 
 ### Canonical-grid outputs share one contract
 Per-tile products on the a480 grid are `data/processed/{product}/{fire}_{year}_a480.parquet` with `fire_key, year, tile_id, n_pixels` + values (`embedding` list column for embeddings), one row per grid tile, unweighted mean of native pixels whose centres fall in the tile. Decision 005 adds per-dimension `embedding_std`, `embedding_min`, `embedding_max` (and `ndvi_std`, `ndvi_min`, `ndvi_max`) over the same pixels; std is null when `n_pixels < 2`. Full spec in `docs/decisions/001-canonical-grid.md` and `docs/decisions/005-tile-pooling-stats.md`. Select `embedding` by name; it is no longer the only list column. The AlphaEarth `A00`…`A63` layout below is legacy.
+
+Clay (#26) adds `n_nan_patches` and a QA column whose name depends on the recipe: `clear_frac` in `clay/` (recipe A) and `n_obs_mean` in `clay_b/` (recipe B, Camp only). `clay_b` is a sensitivity product: never compute a distance between `clay` and `clay_b` embeddings.
 
 ### AlphaEarth vs TESSERA embedding schema mismatch
 AlphaEarth parquet has 64 **separate columns** (`A00`…`A63`), because GEE `reduceRegions` names each output column after its band. TESSERA has a single `embedding` **list column** (128 floats). The metadata columns (`fire_key`, `year`, `tile_id`, `grid_col`, `grid_row`, `centroid_lon`, `centroid_lat`) match. Reshape at load time:

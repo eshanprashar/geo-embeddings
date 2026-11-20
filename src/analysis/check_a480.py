@@ -1,5 +1,5 @@
 """
-check_a480.py — sanity checks for the a480 outputs: AlphaEarth + NDVI (#20), TESSERA (#21).
+check_a480.py — sanity checks for the a480 outputs: AlphaEarth + NDVI (#20), TESSERA (#21), Clay (#26).
 
   1. Coverage: every output has exactly the grid's tiles, in grid order; counts
      of empty tiles and of tiles at >= 90% of the expected n_pixels.
@@ -7,7 +7,9 @@ check_a480.py — sanity checks for the a480 outputs: AlphaEarth + NDVI (#20), T
   3. Camp cosine distance 2018 → 2019 per tile for each embedding product,
      mapped over the perimeter: it should look like the burn scar. Also prints
      the median distance for clean burned vs clean control tiles, and a
-     TESSERA-vs-AlphaEarth scatter of the per-tile distances.
+     scatter of each product's per-tile distances against AlphaEarth's, and a
+     one-row Camp panel (MTBS dNBR beside each product's distance) for the
+     Clay go/no-go (#26).
   4. Primary-pair cosine distance vs MTBS dNBR per fire and embedding product
      (Pearson and Spearman), on tiles every product covers. "touches perimeter"
      (frac_in_perimeter > 0) mirrors the legacy perimeter-clipped 500 m grid,
@@ -15,7 +17,7 @@ check_a480.py — sanity checks for the a480 outputs: AlphaEarth + NDVI (#20), T
 
 Writes to results/a480_checks/ (gitignored): coverage.csv, n_pixels_hist.png,
 {fire}_{product}_cosine_2018_2019.png, camp_fire_cosine_scatter_2018_2019.png,
-severity_r.csv.
+camp_fire_panel_2018_2019.png, severity_r.csv.
 
 Usage (from the project root):
     python src/analysis/check_a480.py
@@ -41,7 +43,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 from scipy import stats
 
 from constants import FIRE_PERIMETERS_DIR, FIRE_YEAR_CONFIG, FIRES, GRID_CRS, INTERIM_DIR, PROCESSED_DIR
-from constants import TESSERA_EXPECTED_PIXELS, TESSERA_PRODUCTS
+from constants import CLAY_EXPECTED_PATCHES, CLAY_PRODUCTS, CLAY_QA_COLUMN, TESSERA_EXPECTED_PIXELS, TESSERA_PRODUCTS
 from grid import load_grid
 from export_a480 import PRODUCTS as EE_PRODUCTS
 from ingest_a480 import STAGING_DIR
@@ -62,8 +64,9 @@ MTBS_FULL = 0.9 * 256  # decision 007 coverage filter on MTBS pixels
 
 # product → expected n_pixels of a full tile; years checked per product
 EXPECTED = {**{p: s["expected_pixels"] for p, s in EE_PRODUCTS.items()},
-            **{p: TESSERA_EXPECTED_PIXELS for p in TESSERA_PRODUCTS}}
-EMBEDDINGS = ["alphaearth", *TESSERA_PRODUCTS]
+            **{p: TESSERA_EXPECTED_PIXELS for p in TESSERA_PRODUCTS},
+            **{p: CLAY_EXPECTED_PATCHES for p in CLAY_PRODUCTS}}
+EMBEDDINGS = ["alphaearth", *TESSERA_PRODUCTS, *CLAY_PRODUCTS]
 YEARS = list(range(2017, 2026))  # TESSERA has 2025; absent files are reported, not errors
 
 
@@ -78,7 +81,8 @@ def coverage() -> pd.DataFrame:
                     rows.append({"product": product, "fire": fire_key, "year": year, "present": False})
                     continue
                 std_col = "ndvi_std" if product == "ndvi" else "embedding_std"
-                extra = ["ndvi_n_obs"] if product == "ndvi" else []
+                extra = (["ndvi_n_obs"] if product == "ndvi" else
+                         [CLAY_QA_COLUMN[CLAY_PRODUCTS[product]]] if product in CLAY_PRODUCTS else [])
                 df = pd.read_parquet(path, columns=["tile_id", "n_pixels", std_col, *extra])
                 n = df["n_pixels"].to_numpy()
                 rows.append({
@@ -92,7 +96,8 @@ def coverage() -> pd.DataFrame:
                     "n_pixels_p5": float(np.percentile(n, 5)),
                     "n_pixels_median": float(np.median(n)),
                     "n_pixels_p95": float(np.percentile(n, 95)),
-                    "n_obs_mean": float(df["ndvi_n_obs"].mean()) if extra else np.nan,
+                    "n_obs_mean": float(df["ndvi_n_obs"].mean()) if product == "ndvi" else np.nan,
+                    "qa_mean": float(df[extra[0]].mean()) if extra else np.nan,  # ndvi_n_obs / Clay QA
                 })
     return pd.DataFrame(rows)
 
@@ -187,6 +192,44 @@ def cosine_scatter(fire_key: str, pre: int, post: int, cos: dict[str, np.ndarray
     plt.close(fig)
 
 
+PANEL_LABELS = {"alphaearth": "AlphaEarth", "tessera": "TESSERA v1.1", "tessera_v1": "TESSERA v1.0",
+                "clay": "Clay (recipe A)", "clay_b": "Clay (recipe B, sensitivity)"}
+
+
+def camp_panel(fire_key: str, pre: int, post: int, cos: dict[str, np.ndarray], path: Path) -> None:
+    """MTBS dNBR beside each product's cosine distance, one map each (the Clay go/no-go figure, #26).
+
+    Tiles a product covers < 90% in either year, or with MTBS n_valid < 231, are grey.
+    Each product has its own colour scale (0 to its 99th percentile): distances are
+    not comparable across feature spaces, the spatial pattern is.
+    """
+    grid = load_grid(fire_key)
+    sev = grid[["tile_id"]].merge(pd.read_parquet(INTERIM_DIR / "mtbs" / f"{fire_key}_severity_a480.parquet"),
+                                  on="tile_id", how="left", validate="1:1")
+    labels_ok = sev["n_valid"].fillna(0).to_numpy() >= MTBS_FULL
+    perim = gpd.read_file(FIRE_PERIMETERS_DIR / f"{fire_key}_perimeter.geojson").to_crs(GRID_CRS)
+    shown = [p for p in ("alphaearth", "tessera", "clay", "clay_b") if p in cos]
+    fig, axes = plt.subplots(1, len(shown) + 1, figsize=(3.6 * (len(shown) + 1), 4.2), squeeze=False)
+    panels = [("dnbr", "MTBS dNBR (tile mean)", np.where(labels_ok, sev["dnbr_mean"].to_numpy(float), np.nan), "YlOrRd")]
+    for p in shown:
+        _, n_min = tile_cosine(p, fire_key, pre, post)
+        v = np.where(labels_ok & (n_min >= FULL * EXPECTED[p]), cos[p], np.nan)
+        panels.append((p, f"{PANEL_LABELS[p]}\ncosine distance {pre}→{post}", v, "Reds"))
+    for ax, (key, title, v, cmap) in zip(axes[0], panels):
+        g = grid.assign(v=v)
+        lo = 0 if key != "dnbr" else np.nanpercentile(v, 1)
+        g.plot(column="v", ax=ax, cmap=cmap, vmin=lo, vmax=np.nanpercentile(v, 99), legend=True,
+               legend_kwds={"shrink": 0.6}, missing_kwds={"color": "#dddddd"})
+        perim.boundary.plot(ax=ax, color="#222", linewidth=0.6)
+        ax.set_title(title, fontsize=9, loc="left")
+        ax.set_axis_off()
+    fig.suptitle(f"{fire_key}: a480 tiles (outline = MTBS perimeter; grey = below the coverage filter; "
+                 "own colour scale per panel)", fontsize=9, x=0.01, ha="left")
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+
+
 def severity_r(products: list[str]) -> pd.DataFrame:
     """Primary-pair cosine distance vs dNBR per fire and product, on one tile set per fire."""
     rows = []
@@ -258,6 +301,8 @@ def main() -> None:
                                       args.out_dir / f"camp_fire_{product}_cosine_{pre}_{post}.png")
     if "alphaearth" in cos and len(cos) > 1:
         cosine_scatter("camp_fire", pre, post, cos, args.out_dir / f"camp_fire_cosine_scatter_{pre}_{post}.png")
+    if cos:
+        camp_panel("camp_fire", pre, post, cos, args.out_dir / f"camp_fire_panel_{pre}_{post}.png")
 
     r = severity_r(EMBEDDINGS)
     if len(r):

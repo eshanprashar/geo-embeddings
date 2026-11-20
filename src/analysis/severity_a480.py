@@ -6,7 +6,9 @@ for the poster. Rules are decision 009 (docs/decisions/009-severity-metric-rules
 
   - Pair: each fire's primary year pair (FIRE_YEAR_CONFIG). Fire-year pairs are #32.
   - Products: alphaearth, tessera (v1.1, decision 008) and clay once #26 writes it.
-    tessera_v1 (legacy model) is used only in the old-vs-new table.
+    tessera_v1 (legacy model) is used only in the old-vs-new table. clay_b (Camp,
+    Clay recipe B; decision 003) is a sensitivity product: scored against clay (A)
+    on the shared tiles plus its own coverage, never a headline product.
   - Tiles: headline subset inside_perimeter (decision 001). A tile counts when every
     compared product has n_pixels >= 0.9 x expected in both years and the labels have
     n_valid >= 231 (decision 007; n_valid_rdnbr >= 231 as well for RdNBR targets).
@@ -24,6 +26,7 @@ Outputs:
   results/severity_a480/
     severity_r.csv        Pearson + Spearman with block-bootstrap CIs
     severity_delta_r.csv  r(product) - r(alphaearth), paired bootstrap CI
+    sensitivity_r.csv     clay_b vs clay (Camp recipe B vs A), r and paired difference, when clay_b exists
     class_summary.csv     distance by dnbr6_mode class
     class_auc.csv         AUC between neighbouring classes
     old_vs_new.csv / .md  500 m results → a480 (grid + reducer + labels, then model)
@@ -65,6 +68,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 HEADLINE_PRODUCTS = ["alphaearth", "tessera", "clay"]  # used when their files exist
 COMPARISON_PRODUCT = "tessera_v1"                      # old-vs-new table only (decision 008)
+SENSITIVITY_PRODUCTS = {"clay_b": "clay"}              # sensitivity product → headline product it is set against
 EXPECTED = EXPECTED_N_PIXELS   # n_pixels of a full tile per product (decision 001; src/constants.py)
 COVERAGE = GRID_COVERAGE_MIN   # decision 001
 LABEL_MIN_VALID = 0.9 * 256    # decision 007: 231 pixels
@@ -116,7 +120,7 @@ def tile_cosine(product: str, fire_key: str, pre: int, post: int, tile_ids: np.n
 def build_tiles(fire_key: str) -> pd.DataFrame:
     """One row per grid tile: grid flags, MTBS labels, and per product cos_/n_min_/ok_ columns."""
     pre, post = FIRE_YEAR_CONFIG[fire_key]["primary"]
-    products = available(HEADLINE_PRODUCTS + [COMPARISON_PRODUCT], fire_key, pre, post)
+    products = available(HEADLINE_PRODUCTS + [COMPARISON_PRODUCT] + list(SENSITIVITY_PRODUCTS), fire_key, pre, post)
     grid = load_grid(fire_key)
     df = pd.DataFrame(grid.drop(columns="geometry"))
     df["fire_key"], df["pre_year"], df["post_year"] = fire_key, pre, post
@@ -296,6 +300,48 @@ def severity_r(tiles: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, pd.DataFra
     return pd.DataFrame(rows), pd.DataFrame(delta_rows)
 
 
+def sensitivity_r(tiles: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """
+    Each sensitivity product against its headline product (clay_b vs clay), on the
+    headline shared tiles that the sensitivity product also covers. Rows per fire ×
+    subset × target: r with CI for both, and the paired difference (sensitivity − base)
+    on the same resampled blocks.
+    """
+    from scipy import stats
+
+    rows = []
+    for fire_key, df in tiles.items():
+        pair = f"{df['pre_year'].iat[0]}→{df['post_year'].iat[0]}"
+        for sens, base in SENSITIVITY_PRODUCTS.items():
+            if f"cos_{sens}" not in df.columns or f"cos_{base}" not in df.columns:
+                continue
+            group = headline_products(df) + [sens]
+            for subset in SUBSETS:
+                for target in TARGETS:
+                    m = tile_mask(df, group, subset, target)
+                    d = df[m]
+                    y = d[target].to_numpy(float)
+                    x = {p: d[f"cos_{p}"].to_numpy() for p in (base, sens)}
+                    blocks, w = _boot_setup(d)
+                    base_row = {"fire": fire_key, "pair": pair, "subset": subset, "target": target, "n": int(m.sum()),
+                                "n_blocks": int(blocks.max()) + 1 if len(blocks) else 0}
+                    fns = {"pearson": stats.pearsonr, "spearman": stats.spearmanr}
+                    est = {k: {p: float(fn(x[p], y)[0]) if len(y) > 2 else np.nan for p in x} for k, fn in fns.items()}
+                    boots = {k: boot_r(x, y, blocks, w, k == "spearman") if w is not None else None for k in fns}
+                    for p in (base, sens, f"{sens}-{base}"):
+                        row = {**base_row, "product": p}
+                        for k in fns:
+                            if p in x:
+                                row[f"{k}_r"] = est[k][p]
+                                b = boots[k][p] if boots[k] else None
+                            else:
+                                row[f"{k}_r"] = est[k][sens] - est[k][base]
+                                b = boots[k][sens] - boots[k][base] if boots[k] else None
+                            row[f"{k}_lo"], row[f"{k}_hi"] = ci(b) if b is not None else (np.nan, np.nan)
+                        rows.append(row)
+    return pd.DataFrame(rows)
+
+
 def _auc(lo: np.ndarray, hi: np.ndarray) -> float:
     """P(a tile of the higher class has the larger value); ties count half."""
     from scipy import stats
@@ -383,7 +429,8 @@ def old_vs_new(tiles: dict[str, pd.DataFrame], r: pd.DataFrame) -> pd.DataFrame:
 # colour never carries identity alone.
 # ---------------------------------------------------------------------------
 COLOURS = {"alphaearth": "#2a78d6", "tessera": "#eb6834", "clay": "#1baf7a"}
-LABELS = {"alphaearth": "AlphaEarth", "tessera": "TESSERA v1.1", "clay": "Clay", "tessera_v1": "TESSERA v1.0"}
+LABELS = {"alphaearth": "AlphaEarth", "tessera": "TESSERA v1.1", "clay": "Clay", "tessera_v1": "TESSERA v1.0",
+          "clay_b": "Clay (recipe B)"}
 INK, INK_2, GRID_INK, SURFACE = "#0b0b0b", "#52514e", "#e4e3df", "#fcfcfb"
 TARGET_LABELS = {"dnbr_mean": "dNBR (tile mean)", "rdnbr_mean": "RdNBR (tile mean)",
                  "dnbr_median": "dNBR (tile median)", "rdnbr_median": "RdNBR (tile median)"}
@@ -625,6 +672,9 @@ def main() -> None:
     auc.to_csv(args.out_dir / "class_auc.csv", index=False)
     ovn.to_csv(args.out_dir / "old_vs_new.csv", index=False)
     write_old_vs_new_md(ovn, args.out_dir / "old_vs_new.md")
+    sens = sensitivity_r(tiles)
+    if len(sens):
+        sens.to_csv(args.out_dir / "sensitivity_r.csv", index=False)
 
     head = r[(r["subset"] == HEADLINE_SUBSET) & (r["target"] == HEADLINE_TARGET)]
     pd.set_option("display.width", 200)
@@ -634,6 +684,11 @@ def main() -> None:
     d = delta[(delta["subset"] == HEADLINE_SUBSET) & (delta["target"] == HEADLINE_TARGET)]
     print("\nr(product) − r(alphaearth), shared tiles:")
     print(d[["fire", "product", "n", "pearson_delta", "pearson_lo", "pearson_hi"]].round(3).to_string(index=False))
+    if len(sens):
+        s = sens[(sens["subset"] == HEADLINE_SUBSET) & (sens["target"] == HEADLINE_TARGET)]
+        print("\nSensitivity (Camp Clay recipe B vs A), shared tiles + recipe B coverage:")
+        print(s[["fire", "product", "n", "pearson_r", "pearson_lo", "pearson_hi", "spearman_r"]].round(3)
+              .to_string(index=False))
     print("\nAUC between neighbouring dnbr6 classes:")
     print(auc.pivot_table(index=["fire", "classes"], columns="product", values="auc", sort=False).round(3).to_string())
     print("\nOld vs new:")
