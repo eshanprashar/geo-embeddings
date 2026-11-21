@@ -4,7 +4,9 @@ severity_a480.py — cosine distance vs MTBS severity on the canonical a480 grid
 Replaces the legacy 500 m pipeline (cosine_distance.py → correlate.py → visualize.py)
 for the poster. Rules are decision 009 (docs/decisions/009-severity-metric-rules.md):
 
-  - Pair: each fire's primary year pair (FIRE_YEAR_CONFIG). Fire-year pairs are #32.
+  - Pair: each fire's primary year pair (FIRE_YEAR_CONFIG). --pair scores a fire-year
+    pair (E−1→E0, E0→E+1; decision 002, #32) with the same rules, into its own --out-dir;
+    the cross-pair comparison itself is fire_year_a480.py.
   - Products: alphaearth, tessera (v1.1, decision 008) and clay once #26 writes it.
     tessera_v1 (legacy model) is used only in the old-vs-new table. clay_b (Camp,
     Clay recipe B; decision 003) is a sensitivity product: scored against clay (A)
@@ -23,6 +25,7 @@ for the poster. Rules are decision 009 (docs/decisions/009-severity-metric-rules
 Outputs:
   data/interim/severity_a480/{fire}_primary.parquet   per-tile cosine distance, labels, coverage flags
                                                       (rebuilt every run; about a second for all fires)
+  data/interim/severity_a480/{fire}_{pre}_{post}.parquet   the same for a fire-year pair (--pair)
   results/severity_a480/
     severity_r.csv        Pearson + Spearman with block-bootstrap CIs
     severity_delta_r.csv  r(product) - r(alphaearth), paired bootstrap CI
@@ -38,6 +41,7 @@ Usage (from the project root):
   python src/analysis/severity_a480.py                        # every table and figure
   python src/analysis/severity_a480.py --fire camp_fire --no-figures
   python src/analysis/severity_a480.py --cloud-check          # only the Clay cloud check (#69)
+  python src/analysis/severity_a480.py --pair e0_e_plus1 --out-dir results/severity_a480_e0_e_plus1
 """
 
 import argparse
@@ -65,6 +69,7 @@ from constants import (  # noqa: E402
     PROCESSED_DIR,
 )
 from grid import load_grid  # noqa: E402
+from utils import PAIR_NAMES, fire_year_pairs  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
@@ -94,8 +99,11 @@ def product_path(product: str, fire_key: str, year: int) -> Path:
     return PROCESSED_DIR / product / f"{fire_key}_{year}_a480.parquet"
 
 
-def tile_path(fire_key: str) -> Path:
-    return TILE_DIR / f"{fire_key}_primary.parquet"
+def tile_path(fire_key: str, pair: tuple[int, int] | None = None) -> Path:
+    """Per-tile table of a year pair: {fire}_primary.parquet for the primary pair, else {fire}_{pre}_{post}.parquet."""
+    if pair is None or tuple(pair) == tuple(FIRE_YEAR_CONFIG[fire_key]["primary"]):
+        return TILE_DIR / f"{fire_key}_primary.parquet"
+    return TILE_DIR / f"{fire_key}_{pair[0]}_{pair[1]}.parquet"
 
 
 def available(products: list[str], fire_key: str, pre: int, post: int) -> list[str]:
@@ -123,10 +131,19 @@ def tile_cosine(product: str, fire_key: str, pre: int, post: int, tile_ids: np.n
     return cos, n_min
 
 
-def build_tiles(fire_key: str) -> pd.DataFrame:
-    """One row per grid tile: grid flags, MTBS labels, and per product cos_/n_min_/ok_ columns."""
-    pre, post = FIRE_YEAR_CONFIG[fire_key]["primary"]
-    products = available(HEADLINE_PRODUCTS + [COMPARISON_PRODUCT] + list(SENSITIVITY_PRODUCTS), fire_key, pre, post)
+def build_tiles(fire_key: str, pair: tuple[int, int] | None = None, products: list[str] | None = None,
+                write: bool = True) -> pd.DataFrame:
+    """
+    One row per grid tile: grid flags, MTBS labels, and per product cos_/n_min_/ok_ columns.
+
+    pair: (pre, post); default the primary pair. products: default every product with both
+    years on disk; a given list must all be on disk. write=False leaves tile_path() untouched.
+    """
+    pre, post = pair if pair is not None else FIRE_YEAR_CONFIG[fire_key]["primary"]
+    if products is None:
+        products = available(HEADLINE_PRODUCTS + [COMPARISON_PRODUCT] + list(SENSITIVITY_PRODUCTS), fire_key, pre, post)
+    elif missing := sorted(set(products) - set(available(products, fire_key, pre, post))):
+        raise FileNotFoundError(f"{fire_key} {pre}→{post}: no a480 files for {missing}")
     grid = load_grid(fire_key)
     df = pd.DataFrame(grid.drop(columns="geometry"))
     df["fire_key"], df["pre_year"], df["post_year"] = fire_key, pre, post
@@ -147,8 +164,9 @@ def build_tiles(fire_key: str) -> pd.DataFrame:
         df[f"ok_{p}"] = (n_min >= COVERAGE * EXPECTED[p]) & ~np.isnan(cos)
         logger.info(f"{fire_key} {p} {pre}→{post}: {int(df[f'ok_{p}'].sum()):,}/{len(df):,} tiles ≥ 90% covered")
 
-    TILE_DIR.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(tile_path(fire_key), index=False)
+    if write:
+        TILE_DIR.mkdir(parents=True, exist_ok=True)
+        df.to_parquet(tile_path(fire_key, (pre, post)), index=False)
     return df
 
 
@@ -745,7 +763,8 @@ def figures(tiles, r, summary, ovn, fig_dir: Path) -> None:
         fig_scatter(tiles, r, target, fig_dir / f"scatter_{target}.png")
     fig_classes(tiles, summary, fig_dir / "class_distributions.png")
     fig_r(r, fig_dir / "r_by_fire.png")
-    fig_old_vs_new(ovn, fig_dir / "old_vs_new.png")
+    if len(ovn):
+        fig_old_vs_new(ovn, fig_dir / "old_vs_new.png")
 
 
 # ---------------------------------------------------------------------------
@@ -775,14 +794,24 @@ def write_old_vs_new_md(ovn: pd.DataFrame, path: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Cosine distance vs MTBS severity on the a480 grid (#29).")
     parser.add_argument("--fire", nargs="+", choices=list(FIRES), default=list(FIRES))
+    parser.add_argument("--pair", choices=list(PAIR_NAMES), default="primary",
+                        help="year pair (decision 002); a fire-year pair needs its own --out-dir")
     parser.add_argument("--out-dir", type=Path, default=OUT_DIR)
     parser.add_argument("--no-figures", action="store_true")
     parser.add_argument("--cloud-check", action="store_true",
                         help="Only the Clay cloud check (#69): cloud_check.csv / .md; no other table or figure.")
     args = parser.parse_args()
+    primary = args.pair == "primary"
+    if args.cloud_check and not primary:
+        parser.error(f"--cloud-check is primary-pair only: {CLOUD_PRODUCT} has no fire-year files (decision 002)")
+    if not primary and args.out_dir.resolve() == OUT_DIR.resolve():
+        parser.error(f"--pair {args.pair}: {OUT_DIR} holds the primary-pair headline; pass another --out-dir")
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
-    tiles = {f: build_tiles(f) for f in args.fire}
+    fires = [f for f in args.fire if args.pair in fire_year_pairs(FIRE_YEAR_CONFIG[f])]
+    if skipped := sorted(set(args.fire) - set(fires)):
+        logger.info(f"{args.pair} equals the primary pair at {skipped}; skipped")
+    tiles = {f: build_tiles(f, fire_year_pairs(FIRE_YEAR_CONFIG[f])[args.pair]) for f in fires}
     if args.cloud_check:
         cc = cloud_check(tiles)
         if cc.empty:
@@ -794,13 +823,14 @@ def main() -> None:
         return
     r, delta = severity_r(tiles)
     summary, auc = class_tables(tiles)
-    ovn = old_vs_new(tiles, r)
+    ovn = old_vs_new(tiles, r) if primary else pd.DataFrame()  # legacy and v1.0 results exist for primary pairs only
     r.to_csv(args.out_dir / "severity_r.csv", index=False)
     delta.to_csv(args.out_dir / "severity_delta_r.csv", index=False)
     summary.to_csv(args.out_dir / "class_summary.csv", index=False)
     auc.to_csv(args.out_dir / "class_auc.csv", index=False)
-    ovn.to_csv(args.out_dir / "old_vs_new.csv", index=False)
-    write_old_vs_new_md(ovn, args.out_dir / "old_vs_new.md")
+    if primary:
+        ovn.to_csv(args.out_dir / "old_vs_new.csv", index=False)
+        write_old_vs_new_md(ovn, args.out_dir / "old_vs_new.md")
     sens = sensitivity_r(tiles)
     if len(sens):
         sens.to_csv(args.out_dir / "sensitivity_r.csv", index=False)
@@ -820,8 +850,9 @@ def main() -> None:
               .to_string(index=False))
     print("\nAUC between neighbouring dnbr6 classes:")
     print(auc.pivot_table(index=["fire", "classes"], columns="product", values="auc", sort=False).round(3).to_string())
-    print("\nOld vs new:")
-    print((args.out_dir / "old_vs_new.md").read_text())
+    if primary:
+        print("\nOld vs new:")
+        print((args.out_dir / "old_vs_new.md").read_text())
 
     if not args.no_figures:
         figures(tiles, r, summary, ovn, args.out_dir / "figures")
