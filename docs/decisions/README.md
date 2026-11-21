@@ -22,6 +22,7 @@ Keep this table current: add a row when a record is written, and update the stat
 | [011](011-beyond-ndvi-test.md) | Beyond-NDVI test: Q1 r of cosine distance / ‖d‖ with NDVI loss; Q2 ΔNDVI alone vs ΔNDVI + embedding PCs (ΔNDVI bypasses the PCA) on shared tiles and the same folds, gain with paired block-bootstrap CIs; LOFO Δr is the transfer gain | Accepted 2026-11-19 | #31 | #32, #34 |
 | [012](012-clay-go-no-go.md) | Clay go/no-go at Camp: go (r = 0.931 [0.910, 0.948], scar visible); Clay is the third headline product at all five fires, recipe B stays Camp sensitivity, #45 unblocked | Accepted 2026-11-19 | #26 | #27, #28, #29, #30, #31, #32, #34, #45 |
 | [013](013-extent-metric-rules.md) | Extent metrics: burned vs control from `tile_table()`, training-free cosine-distance AUC on shared tiles with 5.76 km block-bootstrap CIs; harder test A = low-severity burned (headline), B = partly burned (second row); ΔNDVI reference; trained AUC read from block_cv | Accepted 2026-11-20 | #28 | #34 |
+| [014](014-event-timed-clay-pair.md) | Event-timed Clay pair at Camp (amends 003): pre 1 Oct – 7 Nov 2018, post 26 Nov – 31 Dec 2018, clearest date under 003's mask (ties → nearer the event), stop-and-ask checks; product `clay_event` scored against `clay` with 009/013 rules on the same tiles | Proposed | #45 | #34 |
 
 ## Handoff to downstream issues
 
