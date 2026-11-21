@@ -107,6 +107,7 @@ geo-embeddings/
 │   │
 │   └── analysis/
 │       ├── severity_a480.py         # Cosine distance vs MTBS severity on a480: r + block-bootstrap CIs, classes, old vs new (decision 009)
+│       ├── extent_a480.py           # Burned vs unburned AUC on a480: training-free + harder tests, block-bootstrap CIs, trained AUC from block_cv (decision 013)
 │       ├── cosine_distance.py       # Step 1: pre/post cosine distance per tile (legacy 500 m)
 │       ├── zonal_severity.py        # Step 2: MTBS severity per tile (legacy 500 m grid)
 │       ├── zonal_severity_a480.py   # MTBS severity + extent labels on the a480 grid (decision 007)
@@ -180,6 +181,7 @@ python src/data/export_s2_clay.py --export --fire camp_fire --recipe A B   # S2 
 python src/data/export_s2_clay.py --status | --manifest | --quicklooks
 python src/analysis/block_cv.py --product alphaearth                  # PCA + block CV + leave-one-fire-out → results/block_cv/alphaearth/
 python src/analysis/beyond_ndvi.py                                    # Q1 + Q2 beyond-NDVI tables and figures → results/beyond_ndvi/ (~5 min)
+python src/analysis/extent_a480.py                                    # extent AUC tables and figures → results/extent_a480/ (~1 min; needs block_cv results, --block-cv-dir from a worktree)
 scripts/clay-vm create && scripts/clay-vm push && scripts/clay-vm setup     # GPU VM (costs money; 6 h hard stop)
 scripts/clay-vm ssh "cd ~/geo-embeddings && ~/clay-env/bin/python src/data/clay_inference.py --fire camp_fire --years 2018 2019 --recipe A B"
 scripts/clay-vm ssh "cd ~/geo-embeddings && ~/clay-env/bin/python src/data/clay_inference.py --manifest"   # or --check (seams + PCA png)
@@ -213,6 +215,7 @@ python src/data/ingest_clay.py --report                                   # cove
 | `src/analysis/zonal_severity.py` | MTBS severity per tile (borrows the AlphaEarth grid; legacy) |
 | `src/analysis/zonal_severity_a480.py` | MTBS severity and extent labels on the a480 grid (decision 007) |
 | `src/analysis/severity_a480.py` | Severity metrics on a480 (decision 009): per-tile table, Pearson/Spearman with spatial block-bootstrap CIs, class AUC, old vs new. Replaces the legacy `cosine_distance` → `correlate` → `visualize` chain |
+| `src/analysis/extent_a480.py` | Extent metrics (decision 013): groups from `block_cv.tile_table()`, training-free cosine-distance AUC (burned, low-severity burned, partly burned, with other-fire controls) on the shared tiles with block-bootstrap CIs and paired differences, ΔNDVI reference, Clay cloud check, trained LOFO/block-CV AUC read from `results/block_cv/` |
 | `src/data/export_s2_clay.py` | Sentinel-2 Clay input imagery: frame, cloud + smoke mask, recipe A/B, manifest (decision 003) |
 | `src/analysis/block_cv.py` | Evaluation framework (decision 004): `tile_table()` (labels, coverage, other-fire controls), `change_data()`, block folds, leave-one-fire-out |
 | `src/analysis/beyond_ndvi.py` | Beyond-NDVI test (decision 011): Q1 r of cosine distance and ‖d‖ with NDVI loss (block-bootstrap CIs); Q2 ΔNDVI alone vs embedding alone vs ΔNDVI + embedding PCs on the same tiles and folds, gain with paired block-bootstrap CIs, LOFO + within fire |
