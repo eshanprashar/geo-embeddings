@@ -283,8 +283,17 @@ CLAY_PATCH_M = 80
 # a480 product directory → Clay recipe (decision 003): A is the headline for every
 # fire; B (Jun–Sep median) exists for Camp only, as a sensitivity result.
 CLAY_PRODUCTS = {"clay": "A", "clay_b": "B"}
+# Event-timed Camp pair (decision 014, #45): one single-date image just before ignition
+# (Epre) and one just after containment (Epost), both 2018, so files are named by role,
+# not year: data/processed/clay_event/camp_fire_{pre,post}_a480.parquet. A Camp-only
+# sensitivity product set against `clay`; never a distance across the two.
+CLAY_EVENT_PRODUCT = "clay_event"
+CLAY_EVENT_ROLE = {"Epre": "pre", "Epost": "post"}                     # recipe → file key
+CLAY_EVENT_WINDOWS = {"camp_fire": {"Epre": ("2018-10-01", "2018-11-07"),  # both days included
+                                    "Epost": ("2018-11-26", "2018-12-31")}}
+CLAY_EVENT_YEAR = {"camp_fire": 2018}                                  # year of both images
 # Tile QA column per recipe: tile mean of the patch QA layer (band 11 mean over the patch)
-CLAY_QA_COLUMN = {"A": "clear_frac", "B": "n_obs_mean"}
+CLAY_QA_COLUMN = {"A": "clear_frac", "B": "n_obs_mean", "Epre": "clear_frac", "Epost": "clear_frac"}
 
 # Native units in a full 480 m tile, per product (decision 001). The coverage
 # filter keeps a tile when n_pixels >= GRID_COVERAGE_MIN x this.
@@ -295,6 +304,7 @@ EXPECTED_N_PIXELS = {
     "tessera_v1": TESSERA_EXPECTED_PIXELS,  # legacy v1.0 model (decision 008)
     "clay": CLAY_EXPECTED_PATCHES,          # ~80 m patches
     "clay_b": CLAY_EXPECTED_PATCHES,        # Camp recipe B, sensitivity only (decision 003)
+    "clay_event": CLAY_EXPECTED_PATCHES,    # Camp event-timed pair, sensitivity only (decision 014)
     "ndvi": 256,         # 30 m Landsat pixels
 }
 GRID_COVERAGE_MIN = 0.9

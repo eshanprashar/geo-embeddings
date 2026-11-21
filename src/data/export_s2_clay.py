@@ -11,6 +11,9 @@ pre-registered choice rule, the mask and the export frame. In short:
             (decision 006), plus n_obs
   rule      A for every fire if A qualifies at all 5 fires, else B for every
             fire; Camp gets both
+  Epre/Epost  event-timed Camp pair (decision 014, #45): the clearest date (ties →
+            nearer the event) in 1 Oct – 7 Nov 2018 and in 26 Nov – 31 Dec 2018,
+            built like recipe A; a sensitivity product, chosen by --event-inventory
 
 Frame (per fire, reused for every year and recipe): the fire's UTM zone, 10 m
 pixels with the origin on a multiple of 20 m (the Sentinel-2 granule lattice,
@@ -23,6 +26,8 @@ Usage (from the project root):
     python src/data/export_s2_clay.py --mask-report --fire dixie_fire --years 2020
     python src/data/export_s2_clay.py --inventory                    # clear-date inventory, 10 fire-years
     python src/data/export_s2_clay.py --export --fire camp_fire --recipe A B
+    python src/data/export_s2_clay.py --event-inventory              # decision 014 dates (Camp)
+    python src/data/export_s2_clay.py --export --fire camp_fire --recipe Epre Epost
     python src/data/export_s2_clay.py --status
     python src/data/export_s2_clay.py --manifest                     # bucket listing → manifest.csv
     python src/data/export_s2_clay.py --quicklooks
@@ -49,6 +54,8 @@ from constants import (
     CLAY_BUCKET,
     CLAY_BUCKET_PREFIX,
     CLAY_CHIP_PX,
+    CLAY_EVENT_WINDOWS,
+    CLAY_EVENT_YEAR,
     CLAY_GSD_M,
     CLAY_S2_BANDS,
     CLAY_TARGET_DATE,
@@ -89,6 +96,12 @@ OUT_DIR = PROCESSED_DIR / "clay_inputs"
 TASK_LOG = DATA_ROOT / "raw" / "gee_tasks" / "s2_clay_tasks.jsonl"
 QUICKLOOK_PX = 1400
 FILE_DIM_PX = 20 * CLAY_CHIP_PX  # Earth Engine splits GeoTIFFs into 5,120 px parts on the chip lattice
+
+# Decision 014 (event-timed Camp pair)
+EVENT_TIE_DECIMALS = 3      # clear fractions equal at 0.1% are a tie → the date nearer the event
+EVENT_STOP_CLEAR = 0.80     # stop and ask if the chosen date's ring clear fraction is below this
+EVENT_STOP_GAP = 0.05       # ... or if clean burned tiles are this much less clear than clean controls
+EVENT_DATES = f"{QA_DIR}/event_dates.csv"
 
 
 # ---------------------------------------------------------------------------
@@ -247,6 +260,84 @@ def mask_report(fire_key: str, year: int, scale: int = 60) -> pd.DataFrame:
     return df
 
 
+def group_geometries(fire_key: str) -> dict[str, ee.Geometry]:
+    """Clean burned (frac_in_perimeter == 1) and clean control (outside, ≥ 480 m) tiles, as in 003's mask check."""
+    g = load_grid(fire_key)
+    sel = {"burned": g["frac_in_perimeter"] == 1,
+           "control": (g["frac_in_perimeter"] == 0) & (g["dist_to_perimeter_m"] >= 480)}
+    return {k: ee.Geometry(mapping(shapely.union_all(g.loc[m].geometry.to_numpy())), opt_proj=GRID_CRS,
+                           opt_geodesic=False) for k, m in sel.items()}
+
+
+def event_date_stats(fire_key: str, recipe: str, scale: int = GROUP_SCALE_M) -> pd.DataFrame:
+    """
+    Decision 014 inventory for one window: per acquisition date, the ring clear fraction
+    (the rule), data share, clear fraction on clean burned tiles and clean controls,
+    SCL 2 (dark area / terrain shadow), 3 (cloud shadow) and 11 (snow) shares of the
+    ring, AOT p90 over SCL-clear ring pixels, mean solar zenith and the orbit(s).
+    One stacked reduceRegion per region (gotcha: concurrent aggregations).
+    """
+    fr = frame(fire_key)
+    ring = ring_geometry(fire_key)
+    start, end = (date.fromisoformat(d) for d in CLAY_EVENT_WINDOWS[fire_key][recipe])
+    col = s2_collection(ring, start, end + timedelta(days=1))  # end exclusive
+    days = acquisition_dates(col)
+    logger.info(f"{fire_key} {recipe}: {len(days)} dates {start} – {end}")
+    stack, aot = [], []
+    for i, day in enumerate(days):
+        im = date_mosaic(col, day)
+        data = has_data(im).unmask(0)
+        scl = im.select("SCL")
+        stack += [data.rename(f"data_{i}"), clear(im).unmask(0).rename(f"clear_{i}"),
+                  scl.eq(2).unmask(0).rename(f"scl2_{i}"), scl.eq(3).unmask(0).rename(f"scl3_{i}"),
+                  scl.eq(11).unmask(0).rename(f"scl11_{i}")]
+        aot.append(im.select("AOT").multiply(AOT_SCALE).updateMask(data.And(scl_ok(im))).rename(f"aot_{i}"))
+    img = ee.Image.cat(stack)
+    kw = dict(crs=fr["crs"], scale=scale, maxPixels=1e10, tileScale=8)
+    ring_means = img.reduceRegion(ee.Reducer.mean(), ring, **kw).getInfo()
+    clear_img = img.select([f"clear_{i}" for i in range(len(days))])
+    groups = {k: clear_img.reduceRegion(ee.Reducer.mean(), geom, **kw).getInfo()
+              for k, geom in group_geometries(fire_key).items()}
+    pct = ee.Image.cat(aot).reduceRegion(ee.Reducer.percentile([90]), ring, crs=fr["crs"], scale=60,
+                                         maxPixels=1e10, tileScale=8).getInfo()
+    props = {k: col.aggregate_array(k).getInfo()
+             for k in ("system:index", "MEAN_SOLAR_ZENITH_ANGLE", "SENSING_ORBIT_NUMBER", "SPACECRAFT_NAME")}
+    meta = pd.DataFrame(props)
+    meta["date"] = [f"{i[:4]}-{i[4:6]}-{i[6:8]}" for i in meta["system:index"]]
+    rows = []
+    for i, day in enumerate(days):
+        m = meta[meta["date"] == day]
+        rows.append({
+            "fire": fire_key, "recipe": recipe, "date": day,
+            "data": ring_means[f"data_{i}"], "clear": ring_means[f"clear_{i}"],
+            "clear_burned": groups["burned"][f"clear_{i}"], "clear_control": groups["control"][f"clear_{i}"],
+            "scl2_dark": ring_means[f"scl2_{i}"], "scl3_shadow": ring_means[f"scl3_{i}"],
+            "scl11_snow": ring_means[f"scl11_{i}"], "aot_p90": pct.get(f"aot_{i}"),
+            "sun_zenith": float(m["MEAN_SOLAR_ZENITH_ANGLE"].mean()), "granules": len(m),
+            "orbits": ";".join(str(o) for o in sorted(set(m["SENSING_ORBIT_NUMBER"]))),
+            "spacecraft": ";".join(sorted(set(m["SPACECRAFT_NAME"]))),
+        })
+    return pd.DataFrame(rows)
+
+
+def event_choice(inv: pd.DataFrame) -> pd.DataFrame:
+    """
+    Decision 014: per window, the highest ring clear fraction; a tie (equal at 0.1%) goes
+    to the date nearer the event (latest pre, earliest post). Flags the stop-and-ask checks.
+    """
+    out = []
+    for recipe, g in inv.groupby("recipe", sort=False):
+        g = g.assign(_clear=g["clear"].round(EVENT_TIE_DECIMALS))
+        g = g.sort_values(["_clear", "date"], ascending=[False, recipe == "Epost"])
+        best = g.iloc[0].drop("_clear").copy()
+        best["burned_minus_control"] = best["clear_burned"] - best["clear_control"]
+        best["below_95"] = best["clear"] < 0.95
+        best["stop_low_clear"] = best["clear"] < EVENT_STOP_CLEAR
+        best["stop_mask_gap"] = best["burned_minus_control"] < -EVENT_STOP_GAP
+        out.append(best)
+    return pd.DataFrame(out).reset_index(drop=True)
+
+
 def candidate_dates(fire_key: str, year: int) -> tuple[date, date]:
     m, d = CLAY_TARGET_DATE[fire_key]
     target = date(year, m, d)
@@ -336,7 +427,7 @@ def task_name(fire_key: str, year: int, recipe: str) -> str:
 def export(fire_key: str, year: int, recipe: str, dates: list[str], meta: dict, dry_run: bool) -> None:
     fr = frame(fire_key)
     name = task_name(fire_key, year, recipe)
-    image = recipe_a_image(fire_key, dates[0]) if recipe == "A" else recipe_b_image(fire_key, year)
+    image = recipe_b_image(fire_key, year) if recipe == "B" else recipe_a_image(fire_key, dates[0])  # A, Epre, Epost
     prefix = f"{CLAY_BUCKET_PREFIX}/{name}/{name}"
     record = {
         "task": name, "fire": fire_key, "year": year, "recipe": recipe, "dates": dates,
@@ -488,10 +579,12 @@ def main() -> None:
     p = argparse.ArgumentParser(description="Sentinel-2 imagery for Clay (decision 003).")
     p.add_argument("--fire", choices=[*FIRES, "all"], default="all")
     p.add_argument("--years", type=int, nargs="+", default=None)
-    p.add_argument("--recipe", nargs="+", choices=["A", "B"], default=["B"])
+    p.add_argument("--recipe", nargs="+", choices=["A", "B", "Epre", "Epost"], default=["B"])
     p.add_argument("--frames", action="store_true", help="Print the export frame per fire.")
     p.add_argument("--mask-report", action="store_true", help="Per-date mask shares and AOT, Jun–Sep.")
     p.add_argument("--inventory", action="store_true", help="Clear-date inventory + recipe A pairs.")
+    p.add_argument("--event-inventory", action="store_true",
+                   help="Decision 014: every date in the event windows + the chosen pre/post dates (Camp).")
     p.add_argument("--export", action="store_true", help="Launch exports (A uses the inventory's pairs).")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--status", action="store_true")
@@ -535,6 +628,31 @@ def main() -> None:
         print(pairs.round(3).to_string(index=False))
         all_a = bool(pairs["qualifies"].all()) and len(pairs) == len(FIRES)
         print(f"\nRecipe A qualifies at all 5 fires: {all_a} → use recipe {'A' if all_a else 'B'}")
+    elif args.event_inventory:
+        pd.set_option("display.width", 250)
+        for f in [f for f in fires if f in CLAY_EVENT_WINDOWS]:
+            inv = pd.concat([event_date_stats(f, r) for r in CLAY_EVENT_WINDOWS[f]], ignore_index=True)
+            os.makedirs(QA_DIR, exist_ok=True)
+            inv.to_csv(f"{QA_DIR}/event_inventory_dates.csv", index=False)
+            choice = event_choice(inv)
+            choice.to_csv(EVENT_DATES, index=False)
+            print(inv.round(4).to_string(index=False))
+            print("\nChosen (decision 014):")
+            print(choice.round(4).to_string(index=False))
+            if (choice["stop_low_clear"] | choice["stop_mask_gap"]).any():
+                print("\nSTOP: a decision 014 stop-and-ask check fired; discuss with the user before --export.")
+    elif args.export and set(args.recipe) & {"Epre", "Epost"}:
+        if not os.path.exists(EVENT_DATES):
+            raise SystemExit("No event dates: run --event-inventory first")
+        choice = pd.read_csv(EVENT_DATES).set_index("recipe")
+        if (choice["stop_low_clear"] | choice["stop_mask_gap"]).any():
+            raise SystemExit("A decision 014 stop-and-ask check fired (see event_dates.csv); not exporting")
+        for f in [f for f in fires if f in CLAY_EVENT_WINDOWS]:
+            for recipe in [r for r in args.recipe if r in ("Epre", "Epost")]:
+                day = choice.loc[recipe, "date"]
+                image = recipe_a_image(f, day)
+                meta = {"clear_frac_ring": ring_summary(f, image, "clear")}
+                export(f, CLAY_EVENT_YEAR[f], recipe, [day], meta, args.dry_run)
     elif args.export:
         pairs_path = f"{QA_DIR}/inventory_pairs.csv"
         pairs = pd.read_csv(pairs_path).set_index("fire") if os.path.exists(pairs_path) else None

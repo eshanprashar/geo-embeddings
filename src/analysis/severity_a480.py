@@ -8,7 +8,9 @@ for the poster. Rules are decision 009 (docs/decisions/009-severity-metric-rules
   - Products: alphaearth, tessera (v1.1, decision 008) and clay once #26 writes it.
     tessera_v1 (legacy model) is used only in the old-vs-new table. clay_b (Camp,
     Clay recipe B; decision 003) is a sensitivity product: scored against clay (A)
-    on the shared tiles plus its own coverage, never a headline product.
+    on the shared tiles plus its own coverage, never a headline product. So is
+    clay_event (Camp, event-timed pair 2018-11-06 → 2018-12-31; decision 014),
+    whose files are named pre/post instead of by year (PAIR_KEYS).
   - Tiles: headline subset inside_perimeter (decision 001). A tile counts when every
     compared product has n_pixels >= 0.9 x expected in both years and the labels have
     n_valid >= 231 (decision 007; n_valid_rdnbr >= 231 as well for RdNBR targets).
@@ -26,7 +28,7 @@ Outputs:
   results/severity_a480/
     severity_r.csv        Pearson + Spearman with block-bootstrap CIs
     severity_delta_r.csv  r(product) - r(alphaearth), paired bootstrap CI
-    sensitivity_r.csv     clay_b vs clay (Camp recipe B vs A), r and paired difference, when clay_b exists
+    sensitivity_r.csv     clay_b and clay_event vs clay (Camp), r and paired difference, when they exist
     class_summary.csv     distance by dnbr6_mode class
     class_auc.csv         AUC between neighbouring classes
     old_vs_new.csv / .md  500 m results → a480 (grid + reducer + labels, then model)
@@ -49,6 +51,8 @@ import pandas as pd
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from constants import (  # noqa: E402
+    CLAY_EVENT_PRODUCT,
+    CLAY_EVENT_ROLE,
     DATA_ROOT,
     DNBR6_CLASSES,
     FIRE_YEAR_CONFIG,
@@ -68,7 +72,10 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 HEADLINE_PRODUCTS = ["alphaearth", "tessera", "clay"]  # used when their files exist
 COMPARISON_PRODUCT = "tessera_v1"                      # old-vs-new table only (decision 008)
-SENSITIVITY_PRODUCTS = {"clay_b": "clay"}              # sensitivity product → headline product it is set against
+# sensitivity product → headline product it is set against (decisions 003, 014)
+SENSITIVITY_PRODUCTS = {"clay_b": "clay", CLAY_EVENT_PRODUCT: "clay"}
+# Products whose pair is not the fire's primary years: file keys (pre, post) instead of years (decision 014)
+PAIR_KEYS = {CLAY_EVENT_PRODUCT: tuple(CLAY_EVENT_ROLE.values())}
 EXPECTED = EXPECTED_N_PIXELS   # n_pixels of a full tile per product (decision 001; src/constants.py)
 COVERAGE = GRID_COVERAGE_MIN   # decision 001
 LABEL_MIN_VALID = 0.9 * 256    # decision 007: 231 pixels
@@ -84,8 +91,13 @@ TILE_DIR = INTERIM_DIR / "severity_a480"
 OUT_DIR = Path("results/severity_a480")
 
 
-def product_path(product: str, fire_key: str, year: int) -> Path:
+def product_path(product: str, fire_key: str, year: int | str) -> Path:
     return PROCESSED_DIR / product / f"{fire_key}_{year}_a480.parquet"
+
+
+def pair_keys(product: str, pre: int, post: int) -> tuple[int | str, int | str]:
+    """File keys of a product's pre and post images: the primary years, or PAIR_KEYS (e.g. clay_event pre/post)."""
+    return PAIR_KEYS.get(product, (pre, post))
 
 
 def tile_path(fire_key: str) -> Path:
@@ -93,7 +105,7 @@ def tile_path(fire_key: str) -> Path:
 
 
 def available(products: list[str], fire_key: str, pre: int, post: int) -> list[str]:
-    return [p for p in products if product_path(p, fire_key, pre).exists() and product_path(p, fire_key, post).exists()]
+    return [p for p in products if all(product_path(p, fire_key, k).exists() for k in pair_keys(p, pre, post))]
 
 
 # ---------------------------------------------------------------------------
@@ -102,7 +114,7 @@ def available(products: list[str], fire_key: str, pre: int, post: int) -> list[s
 def tile_cosine(product: str, fire_key: str, pre: int, post: int, tile_ids: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Cosine distance of the tile-mean embeddings (grid order) and min n_pixels over the two years."""
     out = []
-    for year in (pre, post):
+    for year in pair_keys(product, pre, post):
         df = pd.read_parquet(product_path(product, fire_key, year), columns=["tile_id", "n_pixels", "embedding"])
         if not np.array_equal(df["tile_id"].to_numpy(), tile_ids):
             raise ValueError(f"{product} {fire_key} {year}: tiles differ from the grid file")
@@ -430,7 +442,7 @@ def old_vs_new(tiles: dict[str, pd.DataFrame], r: pd.DataFrame) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 COLOURS = {"alphaearth": "#2a78d6", "tessera": "#eb6834", "clay": "#1baf7a"}
 LABELS = {"alphaearth": "AlphaEarth", "tessera": "TESSERA v1.1", "clay": "Clay", "tessera_v1": "TESSERA v1.0",
-          "clay_b": "Clay (recipe B)"}
+          "clay_b": "Clay (recipe B)", CLAY_EVENT_PRODUCT: "Clay (event-timed)"}
 INK, INK_2, GRID_INK, SURFACE = "#0b0b0b", "#52514e", "#e4e3df", "#fcfcfb"
 TARGET_LABELS = {"dnbr_mean": "dNBR (tile mean)", "rdnbr_mean": "RdNBR (tile mean)",
                  "dnbr_median": "dNBR (tile median)", "rdnbr_median": "RdNBR (tile median)"}

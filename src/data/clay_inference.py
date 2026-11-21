@@ -38,6 +38,7 @@ Usage (on the VM, from ~/geo-embeddings, with ~/clay-env/bin/python):
     python src/data/clay_inference.py --fire camp_fire --years 2018 --recipe A --max-chip-rows 2 --no-upload --check-precision
     python src/data/clay_inference.py --fire camp_fire --years 2018 2019 --recipe A B
     python src/data/clay_inference.py --fire dixie_fire --years 2020 2022 --recipe A
+    python src/data/clay_inference.py --fire camp_fire --years 2018 --recipe Epre Epost     # decision 014 (#45)
     python src/data/clay_inference.py --manifest
     python src/data/clay_inference.py --check --fire camp_fire --years 2018 2019 --recipe A B   # seams + PCA png
 """
@@ -430,7 +431,8 @@ def main() -> None:
     p = argparse.ArgumentParser(description="Clay v1.5 patch embeddings (decision 003, #25).")
     p.add_argument("--fire", choices=list(FIRES))
     p.add_argument("--years", type=int, nargs="+")
-    p.add_argument("--recipe", nargs="+", choices=["A", "B"], default=["A"])
+    p.add_argument("--recipe", nargs="+", choices=["A", "B", "Epre", "Epost"], default=["A"],
+                   help="Epre/Epost: Camp's event-timed pair (decision 014), both --years 2018.")
     p.add_argument("--step", type=int, default=64, help="Chip step in px; must divide 256 and be a multiple of 8.")
     p.add_argument("--batch", type=int, default=32, help="Chips per forward pass.")
     p.add_argument("--max-chip-rows", type=int, default=0, help="Smoke test: only the first N chip rows.")
