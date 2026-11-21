@@ -1,6 +1,6 @@
 # 013: Extent metric rules: groups, harder tests, tile set, intervals
 
-**Status:** Proposed
+**Status:** Accepted (2026-11-20)
 **Date:** 2026-11-20 · **Issue:** #28 · **Builds on:** 001 (grid, clean control, AUC only), 004 (extent groups in `block_cv.tile_table()`, trained metric), 007 (labels), 009 (tile sets, block bootstrap)
 
 ## Context
