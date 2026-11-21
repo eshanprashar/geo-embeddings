@@ -31,10 +31,13 @@ Outputs:
     class_auc.csv         AUC between neighbouring classes
     old_vs_new.csv / .md  500 m results → a480 (grid + reducer + labels, then model)
     figures/*.png
+    cloud_check.csv / .md with --cloud-check only (#69): headline r on the headline set, minus Clay-cloudy
+                          tiles (plain), and minus tiles within 2.56 km of them (neighbourhood)
 
 Usage (from the project root):
   python src/analysis/severity_a480.py                        # every table and figure
   python src/analysis/severity_a480.py --fire camp_fire --no-figures
+  python src/analysis/severity_a480.py --cloud-check          # only the Clay cloud check (#69)
 """
 
 import argparse
@@ -49,12 +52,15 @@ import pandas as pd
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from constants import (  # noqa: E402
+    CLAY_CHIP_PX,
+    CLAY_GSD_M,
     DATA_ROOT,
     DNBR6_CLASSES,
     FIRE_YEAR_CONFIG,
     EXPECTED_N_PIXELS,
     FIRES,
     GRID_COVERAGE_MIN,
+    GRID_TILE_SIZE_M,
     INTERIM_DIR,
     PROCESSED_DIR,
 )
@@ -340,6 +346,118 @@ def sensitivity_r(tiles: dict[str, pd.DataFrame]) -> pd.DataFrame:
                             row[f"{k}_lo"], row[f"{k}_hi"] = ci(b) if b is not None else (np.nan, np.nan)
                         rows.append(row)
     return pd.DataFrame(rows)
+
+
+# ---------------------------------------------------------------------------
+# Cloud check (#69, a sensitivity result, never the headline)
+#
+# Clay recipe A embeds one Sentinel-2 scene per year, and cloud is QA only (decision
+# 003): cloudy pixels enter the encoder as they are. `clear_frac` (tile mean of the
+# patch clear fraction) flags a tile's own cloud. Within a 2.56 km chip every patch
+# attends to every other (decision 010), so a cloud can also move the embedding of a
+# clear tile up to about one chip width away. Two variants, reported separately:
+#   plain          drop tiles with clear_frac < 0.9 in either pair year
+#   neighbourhood  also drop tiles whose centre is within 2.56 km of such a tile's centre
+# Every product is scored on the same reduced tiles, so the change is like-for-like.
+# Only cloud on grid tiles is seen: a cloud just outside the 2 km ring is not.
+# ---------------------------------------------------------------------------
+CLOUD_PRODUCT = "clay"
+CLOUD_CLEAR_MIN = 0.9                          # cloudy: clear_frac below this in either year (#69)
+CLOUD_NEIGHBOUR_M = CLAY_CHIP_PX * CLAY_GSD_M  # 2,560 m: one Clay chip side
+CLOUD_VARIANTS = ["headline", "plain", "neighbourhood"]
+CLOUD_DIFFS = [("clay", "alphaearth"), ("clay", "tessera"), ("tessera", "alphaearth")]
+
+
+def cloud_flags(df: pd.DataFrame, fire_key: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(min clear_frac over the pair years, cloudy, near a cloudy tile incl. itself), in grid order."""
+    from scipy.spatial import cKDTree
+
+    pre, post = int(df["pre_year"].iat[0]), int(df["post_year"].iat[0])
+    clear = []
+    for year in (pre, post):
+        q = pd.read_parquet(product_path(CLOUD_PRODUCT, fire_key, year), columns=["tile_id", "clear_frac"])
+        if not np.array_equal(q["tile_id"].to_numpy(), df["tile_id"].to_numpy()):
+            raise ValueError(f"{CLOUD_PRODUCT} {fire_key} {year}: tiles differ from the grid file")
+        clear.append(q["clear_frac"].to_numpy(float))
+    clear_min = np.fmin(*clear)  # NaN only where n_pixels == 0, which fails coverage anyway
+    cloudy = clear_min < CLOUD_CLEAR_MIN
+    near = cloudy.copy()
+    if cloudy.any():
+        xy = np.c_[df["ix"].to_numpy(), df["iy"].to_numpy()].astype(float) * GRID_TILE_SIZE_M
+        dist, _ = cKDTree(xy[cloudy]).query(xy, distance_upper_bound=CLOUD_NEIGHBOUR_M * 1.001)
+        near = dist <= CLOUD_NEIGHBOUR_M
+    return clear_min, cloudy, near
+
+
+def cloud_check(tiles: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """
+    Headline r (inside the perimeter, shared tiles, dnbr_mean) per fire on the headline set and on the
+    two cloud-reduced sets, with block-bootstrap CIs, and paired differences between products.
+    """
+    from scipy import stats
+
+    rows = []
+    for fire_key, df in tiles.items():
+        products = headline_products(df)
+        if CLOUD_PRODUCT not in products:
+            continue
+        _, cloudy, near = cloud_flags(df, fire_key)
+        base = tile_mask(df, products, HEADLINE_SUBSET, HEADLINE_TARGET)
+        drops = {"headline": np.zeros(len(df), bool), "plain": cloudy, "neighbourhood": near}
+        for variant in CLOUD_VARIANTS:
+            m = base & ~drops[variant]
+            d = df[m]
+            y = d[HEADLINE_TARGET].to_numpy(float)
+            x = {p: d[f"cos_{p}"].to_numpy() for p in products}
+            blocks, w = _boot_setup(d)
+            fns = {"pearson": stats.pearsonr, "spearman": stats.spearmanr}
+            est = {k: {p: float(fn(x[p], y)[0]) for p in products} for k, fn in fns.items()}
+            boots = {k: boot_r(x, y, blocks, w, k == "spearman") if w is not None else None for k in fns}
+            info = {"fire": fire_key, "variant": variant, "n": int(m.sum()), "n_dropped": int((base & ~m).sum()),
+                    "n_cloudy_grid": int(cloudy.sum()), "n_near_grid": int(near.sum()),
+                    "n_blocks": int(blocks.max()) + 1 if len(blocks) else 0}
+            pairs = [(p, None) for p in products] + [(a, b) for a, b in CLOUD_DIFFS if a in products and b in products]
+            for a, b in pairs:
+                row = {**info, "product": a if b is None else f"{a}-{b}"}
+                for k in fns:
+                    row[f"{k}_r"] = est[k][a] - (est[k][b] if b else 0.0)
+                    bb = None if boots[k] is None else boots[k][a] - (boots[k][b] if b else 0.0)
+                    row[f"{k}_lo"], row[f"{k}_hi"] = ci(bb) if bb is not None else (np.nan, np.nan)
+                rows.append(row)
+    out = pd.DataFrame(rows)
+    # change of each row against the headline set (point estimates; the tile sets are nested, not paired)
+    head = out[out["variant"] == "headline"].set_index(["fire", "product"])["pearson_r"]
+    out["pearson_change_vs_headline"] = out["pearson_r"].to_numpy() - head.reindex(
+        pd.MultiIndex.from_frame(out[["fire", "product"]])).to_numpy()
+    return out
+
+
+def write_cloud_check_md(cc: pd.DataFrame, path: Path) -> None:
+    def cell(r: pd.Series, signed: bool = False) -> str:
+        f = (lambda v: f"{v:+.3f}") if signed else (lambda v: f"{v:.3f}")
+        return f(r["pearson_r"]) + ("" if pd.isna(r["pearson_lo"]) else f" [{f(r['pearson_lo'])}, {f(r['pearson_hi'])}]")
+
+    cols = [("alphaearth", False), ("tessera", False), ("clay", False), ("clay-alphaearth", True),
+            ("clay-tessera", True)]
+    lines = ["| Fire | Tile set | n (dropped) | AlphaEarth | TESSERA v1.1 | Clay | Clay − AlphaEarth | Clay − TESSERA | "
+             "Clay − AlphaEarth, change vs headline |", "|---|---|---|---|---|---|---|---|---|"]
+    for (fire_key, variant), s in cc.groupby(["fire", "variant"], sort=False):
+        s = s.set_index("product")
+        cells = [cell(s.loc[p], signed) if p in s.index else "" for p, signed in cols]
+        gap = s.loc["clay-alphaearth", "pearson_change_vs_headline"] if "clay-alphaearth" in s.index else np.nan
+        lines.append(f"| {FIRE_YEAR_CONFIG[fire_key]['label']} | {variant} | {int(s['n'].iat[0]):,} "
+                     f"({int(s['n_dropped'].iat[0]):,}) | " + " | ".join(cells) +
+                     f" | {'' if variant == 'headline' or pd.isna(gap) else f'{gap:+.3f}'} |")
+    lines += [
+        "",
+        f"Pearson r of primary-pair cosine distance vs `{HEADLINE_TARGET}`, `{HEADLINE_SUBSET}`, decision 009 rules "
+        "(shared tiles, 95% spatial block bootstrap, 5.76 km blocks; differences on the same resampled blocks; no CI "
+        "below 10 blocks). **headline:** the decision 009 set. **plain:** minus tiles whose Clay `clear_frac` is "
+        f"< {CLOUD_CLEAR_MIN} in either pair year. **neighbourhood:** also minus tiles whose centre is within "
+        f"{CLOUD_NEIGHBOUR_M:,} m (one Clay chip) of such a tile. Every product is scored on the same tiles in each "
+        "row. A sensitivity result (#69), not the headline. Spearman is in `cloud_check.csv`.",
+    ]
+    path.write_text("\n".join(lines) + "\n")
 
 
 def _auc(lo: np.ndarray, hi: np.ndarray) -> float:
@@ -659,10 +777,21 @@ def main() -> None:
     parser.add_argument("--fire", nargs="+", choices=list(FIRES), default=list(FIRES))
     parser.add_argument("--out-dir", type=Path, default=OUT_DIR)
     parser.add_argument("--no-figures", action="store_true")
+    parser.add_argument("--cloud-check", action="store_true",
+                        help="Only the Clay cloud check (#69): cloud_check.csv / .md; no other table or figure.")
     args = parser.parse_args()
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
     tiles = {f: build_tiles(f) for f in args.fire}
+    if args.cloud_check:
+        cc = cloud_check(tiles)
+        if cc.empty:
+            raise SystemExit(f"No {CLOUD_PRODUCT} files for the chosen fires")
+        cc.to_csv(args.out_dir / "cloud_check.csv", index=False)
+        write_cloud_check_md(cc, args.out_dir / "cloud_check.md")
+        print((args.out_dir / "cloud_check.md").read_text())
+        logger.info(f"Wrote {args.out_dir}/cloud_check.csv, cloud_check.md")
+        return
     r, delta = severity_r(tiles)
     summary, auc = class_tables(tiles)
     ovn = old_vs_new(tiles, r)
