@@ -1,6 +1,6 @@
 # 014: Held-out fires: selection criteria, choice and evaluation rules
 
-**Status:** Proposed
+**Status:** Accepted (2026-11-21)
 **Date:** 2026-11-21 · **Issue:** #80 · **Builds on:** 001 (grid), 003 (Clay input), 004 (trained readouts), 007 (labels), 009 (severity metrics), 011 (beyond-NDVI test), 013 (extent metrics) · **Evidence:** [`docs/research/2026-11-held-out-fires/survey.md`](../research/2026-11-held-out-fires/survey.md)
 
 ## Context

@@ -22,7 +22,7 @@ Keep this table current: add a row when a record is written, and update the stat
 | [011](011-beyond-ndvi-test.md) | Beyond-NDVI test: Q1 r of cosine distance / ‖d‖ with NDVI loss; Q2 ΔNDVI alone vs ΔNDVI + embedding PCs (ΔNDVI bypasses the PCA) on shared tiles and the same folds, gain with paired block-bootstrap CIs; LOFO Δr is the transfer gain | Accepted 2026-11-19 | #31 | #32, #34 |
 | [012](012-clay-go-no-go.md) | Clay go/no-go at Camp: go (r = 0.931 [0.910, 0.948], scar visible); Clay is the third headline product at all five fires, recipe B stays Camp sensitivity, #45 unblocked | Accepted 2026-11-19 | #26 | #27, #28, #29, #30, #31, #32, #34, #45 |
 | [013](013-extent-metric-rules.md) | Extent metrics: burned vs control from `tile_table()`, training-free cosine-distance AUC on shared tiles with 5.76 km block-bootstrap CIs; harder test A = low-severity burned (headline), B = partly burned (second row); ΔNDVI reference; trained AUC read from block_cv | Accepted 2026-11-20 | #28 | #34 |
-| [014](014-held-out-fires.md) | Held-out fires: seven selection criteria; Cameron Peak (CO 2020), Moose (ID 2022), Schneider Springs (WA 2021); train on the five, test once, no tuning, reported separately; drop rule by data availability (26 Nov) | Proposed | #80 | held-out stage issues, #34 |
+| [014](014-held-out-fires.md) | Held-out fires: seven selection criteria; Cameron Peak (CO 2020), Moose (ID 2022), Schneider Springs (WA 2021); train on the five, test once, no tuning, reported separately; drop rule by data availability (26 Nov) | Accepted 2026-11-21 | #80 | held-out stage issues, #34 |
 
 ## Handoff to downstream issues
 
