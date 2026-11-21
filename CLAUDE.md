@@ -180,8 +180,12 @@ python src/analysis/check_a480.py --staging                           # coverage
 python src/data/export_s2_clay.py --inventory                         # Clay recipe A clear-date inventory (decision 003)
 python src/data/export_s2_clay.py --export --fire camp_fire --recipe A B   # S2 GeoTIFFs → gs://geo-embeddings-clay-usw1/s2_composites/
 python src/data/export_s2_clay.py --status | --manifest | --quicklooks
-python src/analysis/block_cv.py --product alphaearth                  # PCA + block CV + leave-one-fire-out → results/block_cv/alphaearth/
-python src/analysis/beyond_ndvi.py                                    # Q1 + Q2 beyond-NDVI tables and figures → results/beyond_ndvi/ (~5 min)
+python src/analysis/block_cv.py --product alphaearth                  # PCA + block CV + leave-one-fire-out → results/block_cv/alphaearth/ (saves parts/ per fire)
+python src/analysis/block_cv.py --product clay --stage within --fires dixie_fire &   # Clay (~13 h): split into processes (gotchas) ...
+python src/analysis/block_cv.py --product clay --stage within --fires creek_fire hermits_peak_fire marshall_fire camp_fire &
+python src/analysis/block_cv.py --product clay --stage lofo &
+python src/analysis/block_cv.py --product clay --resume               # ... then assemble the saved parts (seconds); --resume also restarts a crashed run
+python src/analysis/beyond_ndvi.py                                    # Q1 + Q2 beyond-NDVI tables and figures → results/beyond_ndvi/ (~5 min without Clay; ~7 h with Clay, mostly its 4,096-dim check)
 python src/analysis/extent_a480.py                                    # extent AUC tables and figures → results/extent_a480/ (~1 min; needs block_cv results, --block-cv-dir from a worktree)
 scripts/clay-vm create && scripts/clay-vm push && scripts/clay-vm setup     # GPU VM (costs money; 6 h hard stop)
 scripts/clay-vm ssh "cd ~/geo-embeddings && ~/clay-env/bin/python src/data/clay_inference.py --fire camp_fire --years 2018 2019 --recipe A B"

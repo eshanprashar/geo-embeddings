@@ -54,6 +54,13 @@ Two traps in `block_cv.py` (#30) that each cost a full rerun:
 ### Neighbouring tiles are not independent: p-values and iid intervals mislead
 Residuals of cosine distance regressed on dNBR stay correlated for kilometres (0.7–0.8 between adjacent tiles; 0.2–0.3 at 4.8 km at Creek and Dixie). The legacy `correlate.py` p-values (≈ 0) mean nothing, and a tile-level bootstrap gives intervals 2–3× too narrow. Use the 5.76 km spatial block bootstrap in `severity_a480.py` (decision 009); with fewer than 10 blocks (Marshall inside the perimeter has 4) report no interval. Blocks are `floor(ix / 12), floor(iy / 12)` on the global lattice: indices are negative at every fire, so use `//` or `np.floor_divide`, never `int(ix / 12)` or `np.trunc`, which shift every block boundary by one block.
 
+### LOFO R² of a joint model can jump when a few tiles change
+The inner CV picks the Ridge penalty from a grid in powers of ten. Under LOFO, a small change in the training tiles can move that choice by a decade or more. When Clay joined the shared set in #69, 4 tiles left the training fires:
+- Dixie ΔNDVI + TESSERA: penalty 10⁵ → 10⁴, R² 0.765 → 0.927.
+- Camp ΔNDVI + TESSERA mean+stats: 10⁻² → 10⁵, R² 0.945 → 0.863.
+
+Δr moved by 0.007 or less in both. Quote Δr (the transfer gain) beside any LOFO R² for a joint model, and expect a single LOFO R² to move between runs (decision 011, "Update with Clay").
+
 ### Block-bootstrap Spearman must re-rank each resample
 Ranking all tiles once and taking Pearson of those fixed ranks in each resample looks like a harmless speed-up. At Camp it moved the lower bound of TESSERA's Spearman interval from 0.847 to 0.893. `severity_a480.boot_r` re-ranks every resample exactly: a tile drawn c times gets the mid-rank of its c copies, and ties share a rank. Check any new bootstrap shortcut against resampling the tiles explicitly.
 
@@ -185,6 +192,17 @@ geotessera 0.8+ requires Python ≥ 3.12. `pip index versions geotessera` run wi
 
 ### A worktree's `results/` is empty
 `results/` is gitignored and relative to the working directory, unlike `data/` (shared through `DATA_ROOT`). A new worktree therefore has no `results/block_cv/` and the like, even when the main checkout does. Scripts that read another issue's results take a path flag (`extent_a480.py --block-cv-dir ../geo-embeddings/results/block_cv`); do not re-run a 12-minute sweep just to get its CSVs (#28).
+
+### Clay makes `block_cv.py` a 13-hour run: split it and keep the parts
+Clay has 1,024 mean dims and 4,096 mean+stats dims, against 64 for AlphaEarth. The PCA cost grows faster than the column count. At Dixie, within-fire severity took 1.2 h with mean features and 6.3 h with mean+stats. A single process uses about 2 of 8 cores and would take ~12–13 h. Before #69 it saved nothing until the end, so a crash late in the run lost everything.
+
+`block_cv.py` now saves each fire and the LOFO scores to `results/block_cv/{product}/parts/` as they finish:
+- `--stage within --fires …` and `--stage lofo` run pieces in separate processes;
+- `--resume` reuses the saved parts and assembles the outputs.
+
+Split and assembled results are byte-identical to a single run (tested on ΔNDVI). In #69 Dixie alone took 12 h 52 min, the other four fires 13 h, and LOFO 4 h 42 min.
+
+Do not run other heavy jobs beside it. Each process's numpy uses every core, so `beyond_ndvi.py` (6 h 49 min with Clay, mostly its 4,096-dim check) and the block CV slowed each other all night. Peak memory footprints: LOFO 11.5 GB, Dixie 7.9 GB, `beyond_ndvi.py` 14.8 GB, on a 16 GB Mac (no swapping).
 
 ### Poetry makes a separate venv per worktree
 Poetry keys virtualenvs on the project path, so each new worktree needs `poetry install` (a few minutes) before scripts run.

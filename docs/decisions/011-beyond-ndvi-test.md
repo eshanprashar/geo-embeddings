@@ -109,6 +109,94 @@ Pearson r, inside the perimeter, 95% block-bootstrap CI:
   - Under LOFO, it raises B's R² in 7 of the 8 large-fire cells (+0.016 to +0.086; Dixie AlphaEarth −0.018). In #30 it lowered the embedding alone under LOFO.
   - It is reported as a check, not the main model.
 
+## Update with Clay (2026-11-21, #69)
+
+Clay v1.5 (recipe A, decisions 003 and 010) re-run through the same command. Nothing in the rules changes. The results above are kept as they were; the changes they need are listed under "What changes for AlphaEarth and TESSERA".
+
+```shell
+python src/analysis/beyond_ndvi.py      # → results/beyond_ndvi/ (6 h 49 min with Clay, run beside the Clay block CV)
+```
+
+Almost all of the runtime is Clay's 4,096-dim mean+stats check (2 h 13 min for its LOFO alone). Peak memory footprint was 14.8 GB.
+
+Shared inside-perimeter tiles with Clay in the set: Camp 2,641, Creek 6,657 (−1), Dixie 16,873, Marshall 104 (−3), Hermits Peak 6,133. The penalty grid binds in 0 of 320 score rows. The Landsat 9 check is unchanged.
+
+### Q1 with Clay
+
+Pearson r, inside the perimeter, 95% block-bootstrap CI:
+
+| Fire | Clay cos vs NDVI loss | Clay ‖d‖ vs NDVI loss | Clay cos vs dNBR | AlphaEarth cos vs NDVI loss | TESSERA cos vs NDVI loss |
+|---|---|---|---|---|---|
+| Camp | 0.902 [0.875, 0.924] | 0.897 [0.867, 0.922] | 0.931 [0.910, 0.948] | 0.855 | 0.904 |
+| Creek | 0.871 [0.850, 0.891] | 0.950 [0.939, 0.960] | 0.858 [0.833, 0.883] | 0.693 | 0.912 |
+| Dixie | 0.842 [0.815, 0.868] | 0.933 [0.923, 0.942] | 0.846 [0.825, 0.868] | 0.837 | 0.901 |
+| Hermits Peak | 0.824 [0.786, 0.854] | 0.841 [0.793, 0.880] | 0.752 [0.708, 0.794] | 0.791 | 0.796 |
+| Marshall (n = 104) | 0.524 | 0.244 | −0.066 | 0.127 | 0.037 |
+
+- Clay's cosine distance shares 68–81% of its variance with NDVI loss at the large fires, inside the 48–83% range of the other two products. The Q1 reading does not change.
+- **Clay is the opposite of TESSERA on ‖d‖.** For Clay, ‖d‖ tracks NDVI loss as well as cosine distance or better (Creek 0.950 vs 0.871, Dixie 0.933 vs 0.842). Cosine distance stays the training-free readout (004). r(‖d‖, dNBR) is not computed here.
+- Hermits Peak is Clay's weakest fire against dNBR (0.752, against 0.816 for both other products). The #69 cloud check (`severity_a480.py --cloud-check`) shows the gap does not close when Clay-cloudy tiles go.
+
+### Q2 with Clay
+
+**Within fire (block CV), k = all:**
+
+| Fire | ΔNDVI alone | + Clay | ΔR² | Folds > 0 |
+|---|---|---|---|---|
+| Camp | 0.949 | 0.996 | +0.047 [+0.037, +0.065] | 15/15 |
+| Creek | 0.959 | 0.991 | +0.032 [+0.026, +0.038] | 15/15 |
+| Dixie | 0.938 | 0.995 | +0.058 [+0.051, +0.065] | 15/15 |
+| Hermits Peak | 0.744 | 0.938 | +0.193 [+0.145, +0.245] | 15/15 |
+| Marshall | −0.181 | 0.570 | +0.751 (no CI) | 12/12 |
+
+- Clay ties TESSERA within fire. Median gain over five fires: Clay +0.058, TESSERA +0.055, AlphaEarth +0.041.
+- As for the other products, B is at most 0.001 above the embedding alone.
+- At k = 10 the gain is +0.039, the same as TESSERA's.
+
+**Leave-one-fire-out (headline), k = all:**
+
+| Fire | ΔNDVI alone R² (r) | Clay alone R² (r) | ΔNDVI + Clay R² (r) | ΔR² | Δr |
+|---|---|---|---|---|---|
+| Camp | 0.893 (0.976) | 0.962 (0.993) | 0.972 (0.994) | +0.079 [+0.058, +0.114] | **+0.018 [+0.013, +0.026]** |
+| Creek | 0.854 (0.980) | 0.975 (0.988) | 0.978 (0.989) | +0.124 [+0.114, +0.135] | **+0.009 [+0.007, +0.012]** |
+| Dixie | 0.744 (0.969) | 0.947 (0.987) | 0.931 (0.988) | +0.187 [+0.164, +0.212] | **+0.019 [+0.015, +0.023]** |
+| Hermits Peak | 0.562 (0.868) | 0.679 (0.898) | 0.682 (0.899) | +0.120 [+0.054, +0.181] | **+0.032 [+0.005, +0.058]** |
+| Marshall | −6.340 (0.118) | 0.028 (0.715) | 0.143 (0.725) | +6.482 | +0.607 |
+
+- **Clay is the only product whose transfer gain (Δr) has a CI above 0 at all four large fires, including California.** On a new fire, Clay alone ranks tiles better than ΔNDVI alone (r 0.987–0.993 vs 0.969–0.980 in California).
+- **How this relates to Kamran et al.** They found AlphaEarth has "no consistent advantage" over a spectral-index baseline for ordering severity. We find the same for AlphaEarth, and for TESSERA, in California. With Clay the conclusion is different: a model trained on other fires ranks severity better with Clay than with ΔNDVI alone, at every large fire. They did not test Clay, so this is a new result, not a contradiction of their AlphaEarth finding.
+- **The difference appears only in the trained, transferred model.** Clay's training-free cosine distance does not beat the index: r with dNBR is 0.931, 0.858 and 0.846 in California, against 0.969–0.980 for NDVI loss. Kamran et al.'s comparison is training-free, so on that comparison Clay would likely land where AlphaEarth did.
+- **Calibration transfers too.** LOFO ΔNDVI alone tilts by class: High is under-predicted and Unburned-to-Low over-predicted (Creek −125 / +76 dNBR, Dixie −166 / +60). With Clay added, the bias in California is almost flat across classes, with a per-fire offset (Camp +21 to +32, Creek −13 to +9, Dixie −58 to −35; `q2_classes.csv`). That flat bias is why Clay's LOFO R² is high and stable. At Hermits Peak the tilt remains (+104 Unburned-to-Low, 0 High).
+- **It needs k = all.** At k = 10, Clay's LOFO gain is negative at Dixie (ΔR² −0.104, Δr −0.006) and Hermits Peak (ΔR² −0.214). Median over the four large fires: ΔR² −0.056, Δr −0.013. Ten PCs of 1,024 dimensions lose what transfers.
+- **One possible reason, not tested:** recipe A is a single Sentinel-2 scene matched to the MTBS scene's day of year (±30 days, decision 003). ΔNDVI is a Jun–Sep median, and AlphaEarth and TESSERA are annual. Clay's input is the closest in time to the scenes dNBR was made from. Camp's recipe B (Jun–Sep median, `clay_b/`) is the existing data that could test this. It would be a new run, so it is not done here.
+- **Mean + stats (005), k = all:** within fire it lowers Clay slightly (Camp 0.996 → 0.989, Creek 0.991 → 0.986, Hermits Peak 0.938 → 0.927; Dixie ties). Under LOFO it ties in California (±0.002) and raises Hermits Peak (0.682 → 0.744).
+
+### What changes for AlphaEarth and TESSERA
+
+Every AlphaEarth and TESSERA row is within ±0.003 of the results above, except these:
+
+| Row | Was | Now | Why |
+|---|---|---|---|
+| LOFO Dixie, ΔNDVI + TESSERA, k = all | R² 0.765, ΔR² +0.021 [−0.002, +0.043], Δr −0.010 [−0.017, −0.005] | R² 0.927, ΔR² +0.183 [+0.154, +0.212], Δr −0.005 [−0.011, +0.001] | Inner CV now picks penalty 10⁴, not 10⁵ |
+| LOFO Camp, ΔNDVI + TESSERA mean+stats, k = all | R² 0.945 | R² 0.863 | Inner CV now picks 10⁵, not 10⁻² |
+| Marshall, every row | n = 107 | n = 104 | Three tiles fail Clay's coverage. r moves by up to 0.045 (TESSERA cos vs dNBR 0.130 → 0.175); LOFO ΔNDVI alone −6.404 → −6.340 |
+| Q1 ring rows, Creek and Dixie | | up to +0.005 | The ring loses 8 and 10 tiles |
+
+Both TESSERA changes are penalty flips. Losing 4 tiles from the training fires moves the inner-CV choice by one or more powers of ten. Δr moves by 0.007 or less in both, so the ranking reading holds and the instability is in calibration, as the Results already said. Three sentences above no longer hold:
+- **"below 0 (CI excludes 0) … at Dixie for TESSERA"** (LOFO bullets): TESSERA's Δr at Dixie now has a CI that includes 0. Creek, for both products, still excludes 0.
+- **The Dixie TESSERA example of unstable LOFO R² (0.744 / 0.930 / 0.765):** it is now 0.744 / 0.930 / 0.927. Creek AlphaEarth (0.854 / 0.891 / 0.772) still shows the effect. The Dixie row going away under a 4-tile change is itself the clearest example.
+- **"raises B's R² in 7 of the 8 large-fire cells"** (mean + stats check): now 5 of 8. Camp TESSERA (0.897 → 0.863) and Dixie TESSERA (0.927 → 0.839) now go down, as does Dixie AlphaEarth (−0.018).
+
+### Consequences of the update
+
+- **Poster message for Q2:**
+  - Within a fire, all three embeddings explain most of what ΔNDVI misses.
+  - Transferred to a new fire, AlphaEarth and TESSERA do not improve the ranking in California.
+  - Clay does, at every large fire (Δr +0.009 to +0.032), and only at k = all.
+  - Framing: for AlphaEarth we reproduce Kamran et al. (no consistent advantage over a spectral index). Clay, which they did not test, points to a different conclusion: a trained model transferred to a new fire ranks severity better with Clay than with ΔNDVI alone. This is our new result.
+- The penalty flips mean a single LOFO R² for the joint model should not be quoted without its r. Δr is the number to quote, as 004 already says.
+- Clay's LOFO gain at k = all against its loss at k = 10 is a feature-count result, not a separate model. Report both, as for the other products.
+
 ## Alternatives considered
 
 - **ΔNDVI inside the PCA** (PCA of [ΔNDVI, d]). At k = 10, ΔNDVI would be blended into the components, so B would no longer contain ΔNDVI whole and could score below A for that reason alone. Lost; identical at k = all.
@@ -128,7 +216,7 @@ Pearson r, inside the perimeter, 95% block-bootstrap CI:
   - Embedding change shares 48–83% of its variance with NDVI loss at the large fires: largely, but not only, greenness.
   - Q1 cannot separate greenness from severity where ΔNDVI ≈ dNBR, which is why Q2 is the test.
 - The ΔNDVI baseline and dNBR are both Landsat. The California gains are measured against a near-copy of the target; a non-Landsat reference (e.g. CBI plots) is a post-conference item.
-- **When Clay lands (#26),** re-run the same command. Clay joins the shared set, so every row may move slightly.
+- **When Clay lands (#26),** re-run the same command. Clay joins the shared set, so every row may move slightly. Done in #69: see "Update with Clay".
 - **RdNBR as a cross-fire target** may stabilise LOFO R² for the joint model. Not done here (009 reports RdNBR for the training-free r only).
 - `block_cv.cv_predict` and `Reducer` take `keep=` (columns that bypass the PCA). `change_data` takes a precomputed tile table. Default behaviour, and #30's numbers, are unchanged.
 - #32 (fire-year condition) can reuse `beyond_ndvi.fire_data()` and the paired bootstrap for other year pairs.
