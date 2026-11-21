@@ -33,6 +33,14 @@ Track cosine distance to the pre-fire baseline annually from the fire year throu
 | Marshall | CO | 2021 | ~6K | Ecosystem transfer test |
 | Hermits Peak | NM | 2022 | 341K | Ecosystem transfer test |
 
+**Held-out fires** (decision 014; never in headline runs or five-fire medians): train on the five above, test once on each.
+
+| Fire | State | Year | Acres | Region |
+|------|-------|------|-------|--------|
+| Cameron Peak | CO | 2020 | 209K | Southern Rockies subalpine |
+| Moose | ID | 2022 | 142K | Northern Rockies mixed conifer |
+| Schneider Springs | WA | 2021 | 115K | Eastern Cascades dry conifer |
+
 All years span 2017–2024 (full AlphaEarth embedding availability).
 
 ---
@@ -83,6 +91,7 @@ geo-embeddings/
 ├── docs/
 │   ├── plans/                       # Workplans (active: 2026-12-conference.md)
 │   ├── decisions/                   # Decision records NNN-title.md
+│   ├── research/                    # Dated research notes behind decisions (e.g. 2026-11-held-out-fires/ for 014)
 │   ├── gotchas.md                   # Known pitfalls and fixes
 │   ├── glossary.md                  # Project jargon: fire science, data, engineering, modeling, business
 │   └── papers/                      # Reference papers (gitignored)
@@ -247,6 +256,9 @@ AlphaEarth and TESSERA produce **annual** (calendar-year) embeddings. For fires 
 | Dixie | Jul 2021 | 2020 | 2022 |
 | Marshall | Dec 2021 | 2020 | 2022 |
 | Hermits Peak | Apr 2022 | 2021 | 2023 |
+| *Cameron Peak (held out)* | Aug 2020 | 2019 | 2021 |
+| *Moose (held out)* | Jul 2022 | 2021 | 2023 |
+| *Schneider Springs (held out)* | Aug 2021 | 2020 | 2022 |
 
 ### Sensitivity Analysis (±1 Year)
 
