@@ -183,8 +183,13 @@ With copy-on-write (pandas 3), `df["ok"].to_numpy(bool)` may return a read-only 
 ### The system `pip` hides geotessera ≥ 0.8
 geotessera 0.8+ requires Python ≥ 3.12. `pip index versions geotessera` run with the system Python 3.11 lists 0.7.5 as the latest. Check PyPI or the Poetry venv (Python 3.13) instead.
 
-### A worktree's `results/` is empty
-`results/` is gitignored and relative to the working directory, unlike `data/` (shared through `DATA_ROOT`). A new worktree therefore has no `results/block_cv/` and the like, even when the main checkout does. Scripts that read another issue's results take a path flag (`extent_a480.py --block-cv-dir ../geo-embeddings/results/block_cv`); do not re-run a 12-minute sweep just to get its CSVs (#28).
+### Git worktrees share `results/` through a symlink
+`results/` is gitignored and scripts write to it by a relative path, so each worktree used to have its own copy: a new worktree saw none of the main checkout's results (#28), and `git worktree remove` deleted the worktree's own (#21, #25, #28, #29). `start-issue` now makes `results` in each worktree a symlink to `../geo-embeddings/results` (#75); for a worktree made by hand, run `ln -s ../geo-embeddings/results results`. `git worktree remove` deletes only the link. The `/results` line in `.gitignore` (no trailing slash) ignores the link too.
+
+- **Same risk as `data/interim/`:** two issues running the same script write the same `results/` folder and overwrite each other. Issues that run the same script at the same time need distinct output dirs (the a480 scripts take `--out-dir`, the legacy ones `--results-dir`).
+- **Deleting is shared too:** `rm -r results/<something>` in a worktree deletes it in the main checkout.
+- **Older worktrees** made before #75 still have a real `results/` directory; `start-issue` warns and leaves it. Once its session is idle: `rsync -a results/ ../geo-embeddings/results/ && rm -r results && ln -s ../geo-embeddings/results results`.
+- `--block-cv-dir` and similar path flags stay useful for reading results from somewhere else.
 
 ### Poetry makes a separate venv per worktree
 Poetry keys virtualenvs on the project path, so each new worktree needs `poetry install` (a few minutes) before scripts run.
