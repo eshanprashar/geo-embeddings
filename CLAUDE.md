@@ -106,7 +106,7 @@ geo-embeddings/
 │   │   └── ingest_clay.py           # Clay Zarr patch maps → {clay,clay_b}/{fire}_{year}_a480.parquet (#26)
 │   │
 │   └── analysis/
-│       ├── severity_a480.py         # Cosine distance vs MTBS severity on a480: r + block-bootstrap CIs, classes, old vs new (decision 009)
+│       ├── severity_a480.py         # Cosine distance vs MTBS severity on a480: r + block-bootstrap CIs, classes, old vs new (decision 009); --cloud-check (#69)
 │       ├── cosine_distance.py       # Step 1: pre/post cosine distance per tile (legacy 500 m)
 │       ├── zonal_severity.py        # Step 2: MTBS severity per tile (legacy 500 m grid)
 │       ├── zonal_severity_a480.py   # MTBS severity + extent labels on the a480 grid (decision 007)
@@ -172,6 +172,7 @@ python src/data/ingest_a480.py --force                                # replace 
 python src/analysis/check_a480.py                                     # coverage + sanity plots → results/a480_checks/
 python src/analysis/zonal_severity_a480.py                            # MTBS labels on a480 → interim/mtbs/{fire}_severity_a480.parquet
 python src/analysis/severity_a480.py                                  # severity r + CIs, class tables, old vs new, figures → results/severity_a480/ (~2.5 min)
+python src/analysis/severity_a480.py --cloud-check                    # Clay cloud check (#69): r without Clay-cloudy tiles, plain and 2.56 km neighbourhood → cloud_check.{csv,md} (~30 s)
 python src/data/extract_tessera_embeddings.py --staging --check-tile auto   # TESSERA on a480 → data/interim/a480_staging/tessera/
 python src/data/extract_tessera_embeddings.py --product tessera_v1 --fire dixie_fire --years 2020 2022 --staging   # legacy v1.0 model
 python src/analysis/check_a480.py --staging                           # coverage, Camp maps, primary-pair r vs dNBR
