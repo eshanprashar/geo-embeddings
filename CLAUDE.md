@@ -43,13 +43,14 @@ Durable state lives in GitHub and in repo files, never only in a chat.
 
 - **Plans** live in `docs/plans/`. The orchestrator session writes a plan and breaks it into GitHub issues and sub-issues. **Only the orchestrator edits `docs/plans/`.** Issue sessions never touch the plan: they report scope changes on their issue and decisions in decision records, and the orchestrator syncs the plan from those.
 - **One issue = one session = one worktree.** Each issue uses the template in `.github/ISSUE_TEMPLATE/task.md` (Context, Goal, Out of scope, Read first, Tasks, Definition of done, Decisions made, Scope changes). Start a session by reading the issue with its comments (`gh issue view N --comments`), including any `Handoff from #N` section, then everything under "Read first".
-- **Start an issue:** `start-issue N` (`scripts/start-issue`, symlinked onto PATH) creates or reuses the worktree `../geo-embeddings-N` on `<type>/<N>-<slug>`, opens it in a new VS Code window, and starts Claude there with a prompt to read the issue and its Read-first list (a git-excluded `.vscode/tasks.json` folder-open task; reopening the folder runs `claude --continue`). `--no-open` creates the worktree only.
+- **Start an issue:** `start-issue N` (`scripts/start-issue`, symlinked onto PATH) creates or reuses the worktree `../geo-embeddings-N` on `<type>/<N>-<slug>`, links its `results` to the main checkout's `results/` (symlink `../geo-embeddings/results`; a worktree whose `results/` is a real directory is left alone with a warning), opens it in a new VS Code window, and starts Claude there with a prompt to read the issue and its Read-first list (a git-excluded `.vscode/tasks.json` folder-open task; reopening the folder runs `claude --continue`). `--no-open` creates the worktree only.
 - **Worktrees by hand:** branch from `main` as `<type>/<issue>-<slug>` (e.g. `feat/18-canonical-grid`) in a sibling directory:
   ```shell
   git fetch && git worktree add ../geo-embeddings-18 -b feat/18-canonical-grid origin/main
   cd ../geo-embeddings-18 && poetry install
+  ln -s ../geo-embeddings/results results   # share the main checkout's results/
   ```
-  All worktrees share the same `data/` (see `docs/gotchas.md`). Remove a worktree after its PR merges: `git worktree remove ../geo-embeddings-18`.
+  All worktrees share the same `data/` (through `DATA_ROOT`) and the same `results/` (through the symlink); see `docs/gotchas.md`. Removing a worktree deletes only its `results` link, never the results. Remove a worktree after its PR merges: `git worktree remove ../geo-embeddings-18`.
 - **Scope changes:** if the work turns out bigger, smaller or different than the issue says, stop and agree the change with the user. Then (1) comment on the issue with what changed and why, (2) update the issue's "Scope changes" section, (3) open sub-issues for split-off work. The orchestrator picks scope changes up from the issue, so the issue must be accurate.
 - **Decisions** that shape results or are costly to reverse get a record in `docs/decisions/NNN-title.md` (format in `docs/decisions/README.md`), plus a line in the issue's "Decisions made" and a row in the index in `docs/decisions/README.md`. When a decision is accepted, add a `## Handoff from #N` section to the body of each downstream issue (see the README).
 - **Accepting a decision** happens on the PR: the user writes `accept NNN` in a PR comment or review, and the session sets the record's status to `Accepted (YYYY-MM-DD)` and updates the index in `docs/decisions/README.md` in the same PR, before merge. Without that, the record stays `Proposed`.
@@ -124,7 +125,7 @@ geo-embeddings/
 │
 ├── notebooks/                       # Exploration only
 │
-└── data/                            # Gitignored; shared by all worktrees
+└── data/                            # Gitignored; shared by all worktrees (as is results/, via symlink)
     ├── raw/        (fire_perimeters/, mtbs_fire_severity/, ndvi/, {product}_a480/, clay_embeddings/ (local Zarr copies))
     ├── interim/    (per-step cache: {model}/{fire}_cosine.parquet, mtbs/{fire}_severity.parquet, mtbs/{fire}_severity_a480.parquet, severity_a480/{fire}_primary.parquet)
     └── processed/  (grid/{fire}_a480.parquet; alphaearth/, tessera/, tessera_v1/, ndvi/, clay/ (recipe A), clay_b/ (Camp recipe B): one parquet per fire × year; clay_inputs/ and clay_embeddings/ manifests)
@@ -186,7 +187,7 @@ python src/analysis/block_cv.py --product clay --stage within --fires creek_fire
 python src/analysis/block_cv.py --product clay --stage lofo &
 python src/analysis/block_cv.py --product clay --resume               # ... then assemble the saved parts (seconds); --resume also restarts a crashed run
 python src/analysis/beyond_ndvi.py                                    # Q1 + Q2 beyond-NDVI tables and figures → results/beyond_ndvi/ (~5 min without Clay; ~7 h with Clay, mostly its 4,096-dim check)
-python src/analysis/extent_a480.py                                    # extent AUC tables and figures → results/extent_a480/ (~1 min; needs block_cv results, --block-cv-dir from a worktree)
+python src/analysis/extent_a480.py                                    # extent AUC tables and figures → results/extent_a480/ (~1 min; needs block_cv results in results/block_cv/)
 scripts/clay-vm create && scripts/clay-vm push && scripts/clay-vm setup     # GPU VM (costs money; 6 h hard stop)
 scripts/clay-vm ssh "cd ~/geo-embeddings && ~/clay-env/bin/python src/data/clay_inference.py --fire camp_fire --years 2018 2019 --recipe A B"
 scripts/clay-vm ssh "cd ~/geo-embeddings && ~/clay-env/bin/python src/data/clay_inference.py --manifest"   # or --check (seams + PCA png)
@@ -277,6 +278,6 @@ Camp Fire (Nov 2018) is ~83% pre-fire in the 2018 annual composite. Comparing `c
 - `event_id` in each `FIRES` entry starts as `None` and is populated by `create_fire_geos.py` after the first MTBS lookup. Downstream scripts should use the saved GeoJSON, not re-filter MTBS.
 - AlphaEarth and NDVI exports go to Google Drive via GEE batch tasks (they can queue for hours); ingest with the matching `ingest_*.py`. TESSERA is streamed from a public Zarr store with geotessera ≥ 0.11 (no tile downloads) and written locally as parquet.
 - TESSERA datasets (model runs) are separate feature spaces. `TESSERA_PRODUCTS` in constants maps each output directory to its dataset: `tessera/` is the pinned headline (v1.1 dclimate), `tessera_v1/` the legacy v1.0 model for primary-pair years only. Never compare embeddings across them.
-- Analysis steps write intermediate outputs to `data/interim/` (cached per step). If a file exists, the step skips recomputation — use `--force` to override. `data/` is shared across worktrees, so do not overwrite outputs another issue depends on.
+- Analysis steps write intermediate outputs to `data/interim/` (cached per step). If a file exists, the step skips recomputation — use `--force` to override. `data/` and `results/` are shared across worktrees, so do not overwrite outputs another issue depends on.
 - Before creating new files, check if an existing module can be extended.
 - Update this `CLAUDE.md` whenever the repo structure, tooling, workflow or research design changes.
