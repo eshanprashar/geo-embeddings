@@ -1,6 +1,6 @@
 # 002: Fire-year condition: E−1→E0 and E0→E+1 pairs as a sensitivity result
 
-**Status:** Proposed
+**Status:** Accepted (2026-11-21)
 **Date:** 2026-11-21 · **Issue:** #32 · **Builds on:** 004 (extent groups, other-fire rule), 007 (labels), 008 (TESSERA v1.1, 2017 gaps), 009 (severity rules, block bootstrap), 013 (extent rules)
 
 Written before any fire-year metric was computed. The rules and the expectation below are fixed; results are added in a Results section without changing them. A rule that has to change after results exist is recorded there as a deviation, with the reason.

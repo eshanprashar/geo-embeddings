@@ -11,7 +11,7 @@ Keep this table current: add a row when a record is written, and update the stat
 | # | Decision | Status | Issue | Downstream handoff |
 |---|---|---|---|---|
 | [001](001-canonical-grid.md) | Canonical 480 m grid on the MTBS lattice, 2 km ring, output contract (amended by 005) | Accepted 2026-11-15 | #19 | #20, #21, #22, #26, #28, #29, #30 |
-| [002](002-fire-year-condition.md) | Fire-year condition: E−1→E0 and E0→E+1 pairs for AlphaEarth and TESSERA as a sensitivity result; primary pairs stay the headline; cross-pair tile set and union control window for paired differences; expectation and verdict rule fixed before running | Proposed | #32 | #34 |
+| [002](002-fire-year-condition.md) | Fire-year condition: E−1→E0 and E0→E+1 pairs for AlphaEarth and TESSERA as a sensitivity result; primary pairs stay the headline; cross-pair tile set and union control window for paired differences; expectation and verdict rule fixed before running | Accepted 2026-11-21 | #32 | #34 |
 | [003](003-clay-input.md) | Clay input: Sentinel-2 date-matched scene (A) for every fire if it qualifies for all 10 fire-years, else Jun–Sep median (B); outcome A; Camp runs both; S2 cloud + smoke mask; model inputs, chip lattice, nodata patch rule | Accepted 2026-11-18 | #24 | #25, #26 |
 | [004](004-change-readouts.md) | Difference vector → PCA → linear model; LOFO headline, block CV b = 12 tiles (5.76 km), k = all headline (k = 10 reported), r beside R² under LOFO, mean-only default, other-fire control rule | Accepted 2026-11-19 | #30 | #28, #29, #31, #32 |
 | [005](005-tile-pooling-stats.md) | Tile pooling stores per-dimension std, min and max alongside the mean (amends 001) | Accepted 2026-11-15 | #38 | #20, #21, #26 |
