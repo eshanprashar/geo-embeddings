@@ -1,6 +1,6 @@
 # Workplan: December 2026 conference
 
-**Status:** draft for review · **Owner:** Eshan · **Last updated:** 2026-11-19
+**Status:** draft for review · **Owner:** Eshan · **Last updated:** 2026-11-21
 
 ## Goal
 
@@ -43,12 +43,14 @@ The abstract sets the scope. Each claim maps to work:
 - Clay for extra years (sensitivity pairs).
 - Event-timed Clay pair for Camp (#45): just before ignition vs just after containment, next to the summer pair. Shows what timing the input buys, which only Clay can do. 25–29 Nov block, the go/no-go was a go (decision 012, 19 Nov).
 - Recovery teaser for Camp (not in the abstract).
+- **Held-out fires** (scope change 21 Nov, #80, decision 014): Cameron Peak (CO 2020), Moose (ID 2022), Schneider Springs (WA 2021). Train on the five, test once on each; reported separately, never in the headline. Dropped first if the freeze is at risk.
+- **Same-scene S2 index control** (#78): is Clay's transfer gain over ΔNDVI the model or its input (date-matched scene with SWIR)? Sets the poster's Q2 wording.
 
 ### Won't (for December)
 
 - Pre-fire severity prediction (Experiment 2).
 - Timing / day-of-burn prediction.
-- Small fires, burned-area mapping beyond our five fires.
+- Small fires; burned-area mapping beyond our five fires and the three held-out fires (014).
 - Python library (post-conference, December 2026).
 
 ## Workstreams and issues
@@ -71,7 +73,12 @@ Dependencies flow downward; items at the same level can run in parallel sessions
    ├── 3c. PCA + spatial block CV framework #30 ✓
    ├── 3d. Beyond-NDVI test #31 ✓
    ├── 3e. Fire-year condition #32
-   └── 3f. Clay through the analysis (trained models, beyond-NDVI rows, cloud check) #69
+   ├── 3f. Clay through the analysis (trained models, beyond-NDVI rows, cloud check) #69
+   └── 3g. Same-scene S2 index control (Should) #78
+5. Held-out fires (Should; decision 014, #80; needs 1–3 code, not results)
+   ├── 5a. Setup: FIRES flag, perimeters, grid, MTBS labels (on the grid by 25 Nov; cut-off 26 Nov)
+   ├── 5b. AlphaEarth + NDVI exports (start first) · 5c. TESSERA · 5d. Clay (VM, cost approval)
+   └── 5e. Held-out evaluation (results by 28 Nov)
 4. Deliverables #33
    ├── 4a. Poster #34
    ├── 4b. Geoburst slides #35
@@ -85,8 +92,8 @@ AlphaEarth, NDVI and TESSERA are all on the a480 grid (#20, #21), with MTBS labe
 | Week | Dates | Focus | Checkpoint |
 |---|---|---|---|
 | 1 | 13–19 Nov | 0; 1 (grid spec + implementation); launch 1a exports; 2a imagery spike | Grid decision record written; Earth Engine exports queued |
-| 2 | 20–26 Nov | 1b, 1c; 2b on Camp; 3c, 3d on existing data | **24 Nov Clay go/no-go:** Camp Clay change vs MTBS on the grid. Done 19 Nov: go (decision 012) |
-| 3 | 27 Nov–3 Dec | Finish full runs; 3a–3e; 4a | **30 Nov results frozen; 3 Dec poster submitted for print** |
+| 2 | 20–26 Nov | 1b, 1c; 2b on Camp; 3c, 3d on existing data; 3g; 5a–5d (held-out data) | **24 Nov Clay go/no-go:** Camp Clay change vs MTBS on the grid. Done 19 Nov: go (decision 012) |
+| 3 | 27 Nov–3 Dec | Finish full runs; 3a–3e; 5e (by 28 Nov); 4a | **30 Nov results frozen; 3 Dec poster submitted for print** |
 | 4 | 4–10 Dec | 4b; 4c; rehearse | Talk rehearsed |
 
 **25–29 Nov is a full-time work block** (7–8 h/day over Thanksgiving). Plan it as the crunch. Clay is already on all fires (2b, 2c done 19 Nov), so the block goes to the remaining analysis (3e, 3f), #45 if time allows, and the poster, so results can freeze on 30 Nov.
@@ -108,6 +115,7 @@ AlphaEarth, NDVI and TESSERA are all on the a480 grid (#20, #21), with MTBS labe
 | 011 | Beyond-NDVI test: Q1 is r of cosine distance (and ‖d‖) with NDVI loss; Q2 compares ΔNDVI alone with ΔNDVI + embedding PCs (ΔNDVI bypasses the PCA) on shared tiles and the same folds; the gain gets a paired spatial block-bootstrap CI; under leave-one-fire-out, Δr is the transfer gain; medians over five fires and over the four large fires | **Accepted 2026-11-19** (`docs/decisions/011-beyond-ndvi-test.md`, #31). Within fire the embedding gains in 15/15 folds at every large fire; on a new fire no ranking gain in California (agrees with Kamran et al.), TESSERA +0.065 at Hermits Peak; joint-model LOFO R² is unstable (calibration across fires; RdNBR is the next test) |
 | 012 | Clay go/no-go at Camp: **go**. Clay v1.5 recipe A is the third headline product at all five fires; recipe B stays a Camp sensitivity result; #45's precondition is met | **Accepted 2026-11-19** (`docs/decisions/012-clay-go-no-go.md`, #26). Camp Clay r 0.931 [0.910, 0.948] (AlphaEarth 0.869, TESSERA 0.916); Creek 0.858, Dixie 0.846, Hermits Peak 0.752 (below both; cloud check in #69). Clay loses 0–3 tiles per fire to coverage |
 | 013 | Extent metric rules: burned vs control from `tile_table()` (004); training-free AUC of cosine distance on shared tiles with 5.76 km block-bootstrap CIs and paired differences; harder test A = low-severity burned (headline harder test), B = partly burned (second row); ΔNDVI reference row; Clay cloud check reported, not filtered; trained AUC read from `block_cv.py` | **Accepted 2026-11-20** (`docs/decisions/013-extent-metric-rules.md`, #28). AlphaEarth leads on training-free extent (CIs on the difference exclude 0 at Camp, Creek, Hermits Peak; tie at Dixie) because TESSERA's and Clay's controls change more, partly real regrowth on older fires; test A widens the gaps (Hermits Peak 0.927 / 0.833 / 0.756); the other-fire rule matters only at Dixie; trained extent saturates |
+| 014 | Held-out fires: seven criteria (extended MTBS, forest in a new region, no overlapping fire, 2017–2024, CONUS grid, ≥ ~50K acres, no confounding post-fire land use); Cameron Peak, Moose, Schneider Springs; train on the five, test once, no tuning, reported separately; Clay only where recipe A qualifies | **Accepted 2026-11-21** (`docs/decisions/014-held-out-fires.md`, #80, PR #81); evidence in `docs/research/2026-11-held-out-fires/` |
 
 ## Open questions
 

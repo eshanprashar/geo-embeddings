@@ -1,0 +1,292 @@
+# MTBS wildfires >= 40,000 acres, ignition 2017-2026, from MTBS layer 62 (queried 2026-11-20)
+# state | ignition | name | acres | assessment | type | pre scene | post scene
+AZ | 2017-06-07 | FRYE                         |    54,178 | Extended | Wildfire | 803503720160714 | 803503720180618
+UT | 2017-06-17 | BRIANHEAD                    |    74,260 | Extended | Wildfire | 803803420150919 | 803803420180911
+CA | 2017-06-26 | ISLAND                       |    62,884 | Extended | Wildfire | 804503120160720 | 804503120180710
+AK | 2017-06-27 | CAMPBELL RIVER               |   161,363 | Extended | Wildfire | A07WEQ20160723_30m | B07WEQ20180621_30m
+AK | 2017-07-02 | BOULDER CREEK                |    40,369 | Extended | Wildfire | A06WXV20160805_30m | B06WXV20180724_30m
+AK | 2017-07-03 | WHITE MOUNTAIN CREEK         |    97,960 | Extended | Wildfire | A07WEQ20160723_30m | B07WEQ20180621_30m
+NV | 2017-07-03 | TRUCKEE                      |    98,419 | Initial | Wildfire | 804303220160807 | 804303220170810
+NV | 2017-07-04 | DRY GULCH                    |    55,094 | Initial | Wildfire | 804003120160717 | 804003120170805
+AK | 2017-07-09 | BEAR MOUNTAIN                |    48,058 | Extended | Wildfire | 806801420150804 | 806701420180704
+NV | 2017-07-09 | ROOSTERS COMB                |   217,340 | Initial | Wildfire | 804103220160809 | 804103220170812
+CA | 2017-07-10 | GARZA                        |    48,477 | Initial | Wildfire | 804203520160816 | 804203520170718
+CA | 2017-07-11 | LONG VALLEY                  |    80,503 | Initial | Wildfire | 804303220160807 | 804303220170810
+OR | 2017-07-12 | CHETCO BAR                   |   194,761 | Extended | Wildfire | 804603120170714 | 804603120180701
+AK | 2017-07-14 | NOWITNA                      |    53,691 | Extended | Wildfire | 807201520150731 | 807201520180723
+MT | 2017-07-14 | MEYERS                       |    68,734 | Extended | Wildfire | 804002820160802 | 804002820180723
+NV | 2017-07-15 | SNOWSTORM                    |   153,432 | Initial | Wildfire | 804103120160910 | 804103120170913
+MT | 2017-07-15 | LOLO PEAK                    |    62,337 | Extended | Wildfire | 804102820160724 | 804102820180730
+ID | 2017-07-15 | POWERLINE                    |    45,405 | Initial | Wildfire | 804202820160731 | 804202820170803
+CA | 2017-07-16 | DETWILER                     |    83,375 | Extended | Wildfire | 804303420160823 | 804303420180813
+MT | 2017-07-19 | BRIDGE COULEE                |   222,645 | Initial | Wildfire | 803702720160829 | 803702720170731
+WA | 2017-07-23 | DIAMOND CREEK                |   117,619 | Extended | Wildfire | 804502620150702 | 804502620180624
+MT | 2017-07-24 | RICE RIDGE                   |   171,675 | Extended | Wildfire | 804102720160724 | 804102720180730
+CA | 2017-07-26 | STEELE                       |    49,157 | Initial | Wildfire | 804403120160814 | 804403120170817
+ID | 2017-07-29 | HIGHLINE                     |    93,679 | Extended | Wildfire | 804102820160724 | 804102820180730
+OR | 2017-08-02 | CINDER BUTTE                 |    53,153 | Initial | Wildfire | 804403020170801 | 804403020170817
+ID | 2017-08-04 | POWERLINE                    |    54,349 | Initial | Wildfire | 803903020160928 | 803903020171017
+ID | 2017-08-04 | MAMMOTH CAVE                 |    50,410 | Initial | Wildfire | 804003020160818 | 804003020170821
+OR | 2017-08-09 | NENA SPRINGS                 |    70,053 | Initial | Wildfire | 804502920170808 | 804502920170824
+CA | 2017-08-12 | OAK                          |    95,627 | Extended | Wildfire | 804603120170714 | 804603120180701
+WA | 2017-08-12 | NORSE PEAK                   |    50,992 | Extended | Wildfire | 804602720160913 | 804602720180903
+MT | 2017-08-30 | SARTIN DRAW                  |    91,520 | Initial | Wildfire | 803502820160916 | 803502820171005
+NV | 2017-08-30 | TOHAKUM 2                    |    92,729 | Initial | Wildfire | 804303220160908 | 804303220170911
+WY | 2017-08-31 | DEER CREEK                   |    90,111 | Initial | Wildfire | 803502920160916 | 803502920171005
+OR | 2017-09-02 | EAGLE CREEK                  |    48,787 | Extended | Wildfire | 804602820160812 | 804602820180818
+CA | 2017-10-09 | ATLAS                        |    51,629 | Extended | Wildfire | 804403320170716 | 804403320180719
+CA | 2017-10-09 | NUNS                         |    56,839 | Extended | Wildfire | 804403320170716 | 804403320180719
+CA | 2017-12-04 | THOMAS                       |   282,076 | Extended | Wildfire | 804203620170616 | 804203620180619
+SD | 2017-12-11 | LEGION LAKE                  |    54,850 | Extended | Wildfire | 803303020170601 | 803303020180604
+FL | 2018-04-10 | BUZZARD                      |    61,611 | Initial (SS) | Wildfire | None | 801504220180606
+OK | 2018-04-12 | RHEA                         |   277,724 | Initial | Wildfire | A14SME20170423_30m | A14SME20180418_30m
+NM | 2018-04-12 | 206                          |    40,246 | Initial | Wildfire | 803103720180403 | 803103720180505
+OK | 2018-04-12 | 34 COMPLEX                   |    57,492 | Initial | Wildfire | A14SMF20180408_30m | A14SMF20180418_30m
+CO | 2018-04-17 | BADGER HOLE                  |    49,177 | Initial | Wildfire | 803103420170315 | 803103420180505
+NM | 2018-04-22 | OK BAR                       |    60,481 | Initial | Wildfire | 803403820180408 | 803403820180510
+TX | 2018-05-08 | MALLARD                      |    75,512 | Initial | Wildfire | 803003620180412 | 803003620180514
+NM | 2018-05-22 | BUZZARD                      |    51,028 | Extended | Wildfire | 803403720171014 | 803403720191020
+CO | 2018-06-01 | 416                          |    55,178 | Extended | Wildfire | 803503420170919 | 803503420190909
+AK | 2018-06-04 | ZITZIANA RIVER               |    70,320 | Extended | Wildfire | 807201420170805 | 807101520190820
+AK | 2018-06-06 | DULBY HOT SPRINGS            |    43,491 | Extended | Wildfire | B04WFT20170704_30m | A04WFT20190818_30m
+AK | 2018-06-07 | MOOSEHEART                   |    54,661 | Extended | Wildfire | 807201420170805 | 807101520190820
+OR | 2018-06-21 | BOXCAR 0410 RN               |    99,850 | Initial | Wildfire | 804502920170621 | 804502920180710
+CO | 2018-06-27 | SPRING CREEK                 |   107,022 | Extended | Wildfire | 803303420170719 | 803303420190709
+CA | 2018-06-30 | COUNTY                       |    92,393 | Initial | Wildfire | 804403320180601 | 804403320180719
+UT | 2018-07-01 | DOLLAR RIDGE                 |    69,762 | Extended | Wildfire | 803703220160626 | 803703220190619
+NV | 2018-07-05 | MARTIN                       |   431,841 | Initial | Wildfire | 804203120170702 | 804203120180806
+WY | 2018-07-08 | TEREK                        |    43,895 | Initial | Wildfire | 803602920180625 | 803602920180812
+CA | 2018-07-13 | FERGUSON                     |    97,379 | Extended | Wildfire | 804203420180705 | 804203420190708
+OR | 2018-07-15 | TAYLOR CREEK                 |    57,460 | Extended | Wildfire | 804603120180701 | 804603120190720
+OR | 2018-07-16 | KLONDIKE                     |   178,184 | Extended | Wildfire | 804603120180701 | 804603020190720
+OR | 2018-07-16 | MILES                        |    40,310 | Extended | Wildfire | 804503020180710 | 804503020190729
+OR | 2018-07-17 | SUBSTATION 0730 RN           |    69,207 | Initial | Wildfire | 804502820180710 | 804502820180726
+WA | 2018-07-19 | BOYLSTON                     |    66,325 | Initial | Wildfire | 804502720180710 | 804502720180726
+CA | 2018-07-23 | CARR                         |   233,526 | Extended | Wildfire | 804503220180710 | 804503220190729
+ID | 2018-07-24 | BRUNEAU                      |    87,633 | Initial | Wildfire | 804103120170625 | 804103120180730
+ID | 2018-07-26 | GRASSY RIDGE                 |   106,102 | Initial | Wildfire | 803902920180716 | 803902920180902
+NV | 2018-07-26 | GOOSE CREEK                  |   131,550 | Initial | Wildfire | 804003120180707 | 804003120180808
+CA | 2018-07-27 | RANCH                        |   426,721 | Extended | Wildfire | 804503320170723 | 804503320190814
+CA | 2018-07-27 | RIVER                        |    48,885 | Extended | Wildfire | 804503320170723 | 804503320190814
+NV | 2018-07-27 | PERRY                        |    53,748 | Initial | Wildfire | 804303220170826 | 804303220180829
+WA | 2018-07-28 | COUGAR CREEK                 |    42,680 | Extended | Wildfire | A10UFU20170811_30m | A10UFU20190801_30m
+ID | 2018-07-29 | SHARPS                       |    63,923 | Initial | Wildfire | 804003020170805 | 804003020180824
+WA | 2018-07-29 | CRESCENT MOUNTAIN            |    53,264 | Extended | Wildfire | 804602620170730 | 804602620190805
+CA | 2018-08-09 | HIRZ                         |    46,660 | Extended | Wildfire | 804503220180710 | 804503220190729
+WA | 2018-08-11 | GRASS VALLEY                 |    76,057 | Initial | Wildfire | B11ULP20180808_30m | B11ULP20180821_30m
+OR | 2018-08-15 | WATSON CREEK                 |    62,165 | Extended | Wildfire | 804403020170817 | 804403020190807
+OR | 2018-08-17 | JENNIES PEAK 1039 RN         |    47,702 | Initial | Wildfire | 804402920180804 | 804402920180905
+OR | 2018-08-17 | STUBBLEFIELD 1008 RN         |    49,162 | Initial | Wildfire | 804502920180811 | 804502920180928
+NV | 2018-08-17 | SOUTH SUGARLOAF              |   241,278 | Initial | Wildfire | 804103120160910 | 804103120180916
+NV | 2018-08-18 | SHEEP CREEK                  |    58,436 | Initial | Wildfire | 804103220180730 | 804103220180916
+CA | 2018-09-05 | DELTA                        |    63,688 | Extended | Wildfire | 804503220180710 | 804503220190729
+UT | 2018-09-06 | POLE CREEK                   |   102,350 | Extended | Wildfire | 803803220180607 | 803803220190626
+WY | 2018-09-15 | ROOSEVELT                    |    55,290 | Extended | Wildfire | 803703020180718 | 803803020190728
+CA | 2018-11-08 | WOOLSEY                      |    97,955 | Initial | Wildfire | B11SLT20171215_30m | A11SLT20181215_30m
+CA | 2018-11-08 | CAMP                         |   153,619 | Extended | Wildfire | 804403220180719 | 804403220190722
+AK | 2019-06-05 | OLD GROUCH TOP               |   173,850 | Extended | Wildfire | 807501620160908 | 807501620200818
+AK | 2019-06-06 | SWAN LAKE                    |   164,759 | Extended | Wildfire | A06VUN20170806_30m | A05VPH20200728_30m
+AZ | 2019-06-08 | WOODBURY                     |   130,148 | Initial | Wildfire | 803603720180828 | 803603720190815
+AK | 2019-06-10 | NORTH RIVER                  |   110,985 | Extended | Wildfire | 807701420170707 | 807701420200816
+AK | 2019-06-18 | BLACK RIVER                  |   103,354 | Extended | Wildfire | 806701420180704 | 806601420200819
+AK | 2019-06-20 | WILDERNESS                   |    50,996 | Extended | Wildfire | 807201520170805 | 807201520200813
+AK | 2019-06-21 | BERGMAN CREEK                |    40,742 | Extended | Wildfire | 807401320180721 | 807501320200818
+AK | 2019-06-21 | LITTLE MUD RIVER             |    98,159 | Extended | Wildfire | 807201520170704 | 807201520200813
+AK | 2019-06-22 | HADWEENZIC RIVER             |    57,428 | Extended | Wildfire | B06WWU20180704_30m | B06WWU20200706_30m
+AK | 2019-06-22 | HESS CREEK                   |   181,319 | Extended | Wildfire | 807101420170713 | 807101420200705
+AK | 2019-06-22 | LITTLE CRAZY MOUNTAIN        |    78,237 | Extended | Wildfire | 806801420150804 | 806801420200817
+AK | 2019-06-23 | HURST CREEK                  |   139,315 | Extended | Wildfire | 807501620160908 | 807501620200818
+AK | 2019-06-23 | PAGE MOUNTAIN                |    52,249 | Extended | Wildfire | 807301620170929 | 807301620200921
+AK | 2019-06-26 | FORAKER                      |    48,159 | Extended | Wildfire | 807001620180911 | 807001620200815
+AK | 2019-07-09 | CHALKYITSIK COMPLEX          |   470,271 | Extended | Wildfire | 806801320170708 | 806801320200817
+AK | 2019-07-10 | GROUSE CREEK                 |    49,713 | Extended | Wildfire | 807201420180707 | 807101420200705
+AK | 2019-07-12 | SMITH CREEK                  |    71,948 | Extended | Wildfire | 807401720190606 | 807401720200912
+WA | 2019-07-18 | COLD CREEK                   |    43,758 | Initial | Wildfire | 804402820180719 | 804402820190807
+ID | 2019-07-22 | SHEEP                        |   107,207 | Initial | Wildfire | 803903020190719 | 803903020190804
+WA | 2019-08-02 | WILLIAMS FLATS               |    44,655 | Initial | Wildfire | B11ULP20180907_30m | B11ULP20190902_30m
+ID | 2019-08-06 | POT HOLE                     |    67,803 | Initial | Wildfire | 804103020180815 | 804103020190903
+CA | 2019-09-04 | WALKER                       |    58,769 | Extended | Wildfire | 804303220190715 | 804403220200724
+CA | 2019-10-23 | KINCADE                      |    77,724 | Extended | Wildfire | 804503320190424 | 804503320200426
+AK | 2020-05-31 | INGAKSLUGWAT HILLS           |    69,424 | Initial | Wildfire | 807901720180910 | 807801720200924
+AZ | 2020-06-06 | BIGHORN                      |   126,035 | Initial | Wildfire | 803603720190714 | 803603720200801
+AZ | 2020-06-08 | MANGUM                       |    71,583 | Extended | Wildfire | 803803420190813 | 803703520210827
+AZ | 2020-06-13 | BUSH                         |   212,384 | Initial | Wildfire | A12SVC20190813_30m | B12SVC20200802_30m
+UT | 2020-06-26 | CANAL                        |    74,857 | Initial | Wildfire | 803803320200612 | 803803320200714
+NV | 2020-07-08 | MEADOW VALLEY                |    59,266 | Initial | Wildfire | 803903420200705 | 803903420200806
+CA | 2020-07-22 | CALDWELL                     |    81,842 | Initial | Wildfire | 804403120190823 | 804403120200910
+CA | 2020-07-28 | RED SALMON COMPLEX           |   147,429 | Extended | Wildfire | A10TDL20200716_30m | A10TDL20210721_30m
+CO | 2020-07-31 | PINE GULCH                   |   138,178 | Extended | Wildfire | B12SYJ20190818_30m | A12SYJ20210812_30m
+CO | 2020-08-13 | CAMERON PEAK                 |   208,743 | Extended | Wildfire | 803403220180915 | 803403220210907
+CA | 2020-08-14 | LOYALTON                     |    45,522 | Initial | Wildfire | 804303220200802 | 804303220200903
+CA | 2020-08-15 | DOME                         |    43,612 | Initial | Wildfire | 803903620200806 | 803903620200822
+CA | 2020-08-16 | CZU AUG LIGHTNING            |    85,839 | Extended | Wildfire | 804403420200724 | 804403420210711
+CA | 2020-08-16 | SCU LIGHTNING COMPLEX        |   405,644 | Initial | Wildfire | 804403420190908 | 804403420201012
+OR | 2020-08-16 | INDIAN CREEK                 |    46,237 | Initial | Wildfire | 804203020200811 | 804203020200827
+CA | 2020-08-16 | RIVER                        |    51,566 | Extended | Wildfire | 804303520190512 | 804303520210501
+OR | 2020-08-16 | BEACHIE CREEK                |   194,483 | Extended | Wildfire | B10TEQ20200810_30m | A10TEQ20210810_30m
+CA | 2020-08-17 | HENNESSEY                    |   314,015 | Extended | Wildfire | 804403320200708 | 804403320210711
+CA | 2020-08-17 | AUGUST COMPLEX               | 1,067,970 | Extended | Wildfire | 804503220200715 | 804503220210718
+CA | 2020-08-17 | WALLBRIDGE                   |    55,152 | Extended | Wildfire | 804503320200731 | 804503320210718
+OR | 2020-08-17 | LIONSHEAD                    |   197,622 | Extended | Wildfire | B10TFQ20200810_30m | A10TFQ20210810_30m
+CA | 2020-08-17 | NORTH COMPLEX                |   316,524 | Extended | Wildfire | 804403220200809 | 804403220210711
+AZ | 2020-08-18 | GRIFFIN                      |    61,410 | Initial | Wildfire | 803603720191002 | 803603720201004
+CA | 2020-08-18 | W-5 COLD SPRINGS             |    84,096 | Extended | Wildfire | 804303220200802 | 804303220210805
+CA | 2020-08-19 | CASTLE                       |   174,347 | Extended | Wildfire | 804103520200804 | 804103520210807
+CA | 2020-08-19 | DOLAN                        |   124,343 | Extended | Wildfire | 804303520200428 | 804303520210501
+CA | 2020-08-21 | COLES FLAT                   |    41,111 | Initial | Wildfire | 804103520200804 | 804103520200905
+UT | 2020-08-21 | EAST FORK                    |   106,356 | Extended | Wildfire | 803703220180920 | 803703220210811
+WA | 2020-08-31 | EVANS CANYON                 |    76,285 | Initial | Wildfire | B10TFT20200830_30m | B10TFT20200909_30m
+MT | 2020-09-02 | SARPY                        |    51,605 | Initial | Wildfire | A13TCL20200817_30m | A13TCL20200906_30m
+MT | 2020-09-02 | HUFF                         |    41,768 | Initial | Wildfire | A13TCN20200810_30m | B13TCN20200904_30m
+CA | 2020-09-05 | CREEK                        |   381,529 | Extended | Wildfire | 804203420200827 | 804203420210830
+CA | 2020-09-06 | BOBCAT                       |   115,647 | Extended | Wildfire | 804103620200703 | 804103620210706
+WA | 2020-09-07 | COLD SPRINGS                 |   187,700 | Initial | Wildfire | B10UGU20200906_30m | B10UGU20200929_30m
+WA | 2020-09-07 | PEARL HILL                   |   217,908 | Initial | Wildfire | 804502720200901 | 804502720201003
+WA | 2020-09-07 | WHITNEY                      |   127,885 | Initial | Wildfire | B11TLN20200906_30m | B11TLN20201006_30m
+ID | 2020-09-07 | WOODHEAD                     |    98,917 | Extended | Wildfire | 804202920200726 | 804202920210713
+CA | 2020-09-08 | SLATER                       |   157,657 | Extended | Wildfire | A10TDM20200716_30m | B10TDM20210716_30m
+OR | 2020-09-08 | ARCHIE CREEK                 |   131,781 | Extended | Wildfire | 804603020200722 | 804603020210725
+OR | 2020-09-08 | BRATTAIN                     |    51,484 | Extended | Wildfire | 804403020200708 | 804403020210711
+OR | 2020-09-08 | HOLIDAY FARM                 |   174,243 | Extended | Wildfire | 804602920190720 | 804602920210725
+OR | 2020-09-08 | RIVERSIDE                    |   138,087 | Extended | Wildfire | 804602920190720 | 804602920210725
+ID | 2020-09-12 | BADGER                       |    86,896 | Extended | Wildfire | A11TQG20200714_30m | A11TQG20210709_30m
+WY | 2020-09-17 | MULLEN                       |   179,795 | Extended | Wildfire | 803403220200904 | 803503120210829
+CA | 2020-09-27 | ZOGG                         |    56,904 | Initial | Wildfire | B10TEK20200926_30m | B10TEK20201009_30m
+CA | 2020-09-27 | GLASS                        |    67,971 | Extended | Wildfire | 804503320200715 | 804503320210718
+CO | 2020-10-14 | EAST TROUBLESOME             |   193,717 | Extended | Wildfire | 803403220200904 | 803403220210907
+NM | 2021-05-20 | JOHNSON                      |    95,860 | Initial | Wildfire | B12SYB20210516_30m | B12SYB20210625_30m
+AZ | 2021-06-01 | MESCAL                       |    79,300 | Initial | Wildfire | B12SWB20210519_30m | B12SWB20210628_30m
+AZ | 2021-06-04 | TELEGRAPH                    |   187,117 | Extended | Wildfire | B12SVB20210519_30m | A12SVB20220509_30m
+AK | 2021-06-15 | DRY CREEK                    |    53,267 | Extended | Wildfire | 807201420200813 | 907201420220811
+AZ | 2021-06-17 | BACKBONE                     |    41,157 | Initial | Wildfire | 803703620210608 | 803703620210710
+AK | 2021-06-17 | CULTAS CREEK                 |    42,173 | Extended | Wildfire | A06WXT20200817_30m | A06WXT20220811_30m
+AZ | 2021-06-19 | RAFAEL                       |    75,698 | Initial | Wildfire | A12SUD20210616_30m | B12SUD20210711_30m
+AK | 2021-06-19 | MUNSON CREEK                 |    54,072 | Extended | Wildfire | 806801420200817 | 906801420220916
+CA | 2021-07-02 | SUGAR                        |   108,479 | Initial | Wildfire | 804303220200701 | 804303220210805
+CA | 2021-07-04 | TAMARACK                     |    70,279 | Extended | Wildfire | 804303320200701 | 804303320220707
+ID | 2021-07-05 | DIXIE                        |    45,239 | Extended | Wildfire | 804102820200719 | 904102820220717
+OR | 2021-07-06 | BOOTLEG                      |   413,425 | Extended | Wildfire | 804403020210625 | 804403020220714
+WA | 2021-07-07 | LICK CREEK                   |    80,319 | Initial | Wildfire | A11TMM20200829_30m | A11TMM20210916_30m
+ID | 2021-07-07 | SHOVEL CREEK                 |   109,743 | Initial | Wildfire | 804202820200827 | 804202820210830
+WA | 2021-07-07 | GREEN RIDGE                  |    44,577 | Extended | Wildfire | 804302820210704 | 804302820220723
+MT | 2021-07-08 | TRAIL CREEK                  |    62,475 | Extended | Wildfire | 804102820210706 | 904102820220717
+WA | 2021-07-08 | CEDAR CREEK                  |    58,650 | Extended | Wildfire | 804502620210702 | 904502620220729
+MT | 2021-07-10 | WOODS CREEK                  |    55,808 | Extended | Wildfire | 803902820210708 | 803902820220711
+WA | 2021-07-13 | SUMMIT TRAIL                 |    54,824 | Extended | Wildfire | 804402620210711 | 804402620220714
+CA | 2021-07-14 | DIXIE                        |   979,722 | Extended | Wildfire | 804403220200708 | 804403220220714
+WA | 2021-07-16 | CUB CREEK 2                  |    74,637 | Extended | Wildfire | 804502620210702 | 804502620220806
+MT | 2021-07-27 | P F                          |    66,446 | Initial | Wildfire | 803602820210719 | 803702820210811
+CA | 2021-07-30 | MCFARLAND                    |   121,476 | Extended | Wildfire | 804503220210718 | 804503220220721
+CA | 2021-07-31 | HAYPRESS                     |   204,379 | Extended | Wildfire | 804503120200715 | 804503120220721
+CA | 2021-07-31 | MONUMENT                     |   225,973 | Extended | Wildfire | 804503220210718 | 804503220220721
+CA | 2021-08-01 | ANTELOPE                     |   141,890 | Extended | Wildfire | 804503120210718 | 804503120220721
+CA | 2021-08-01 | MCCASH                       |    95,698 | Extended | Wildfire | 804503120210718 | 904603120220720
+OR | 2021-08-02 | SMITH                        |    50,712 | Extended | Wildfire | 804603020210725 | 804603020220728
+WA | 2021-08-04 | SCHNEIDER SPRINGS            |   114,703 | Extended | Wildfire | 804602720210725 | 804602720220728
+WA | 2021-08-04 | WHITMORE                     |    59,931 | Initial | Wildfire | 804502620210803 | 804402720210828
+MT | 2021-08-08 | RICHARD SPRING               |   168,686 | Initial | Wildfire | B13TCL20200921_30m | B13TCL20210926_30m
+ID | 2021-08-10 | BOUNDARY                     |    97,976 | Extended | Wildfire | 804102920200719 | 804102920220725
+CA | 2021-08-15 | CALDOR                       |   226,739 | Extended | Wildfire | 804303320210805 | 804303320220723
+OR | 2021-09-07 | COUGAR PEAK                  |    95,373 | Initial | Wildfire | 804403120200910 | 804403120210929
+CA | 2021-09-10 | WINDY                        |    97,802 | Extended | Wildfire | 804203520210611 | 804203520220614
+CA | 2021-09-12 | KNP COMPLEX                  |    90,072 | Extended | Wildfire | 804203520210611 | 804203520220614
+KS | 2021-12-15 | FOUR COUNTY                  |   122,878 | Initial | Wildfire | 802903320211209 | 802903320211225
+TX | 2022-03-17 | KIDD                         |    41,923 | Initial | Wildfire | A14SNA20220213_30m | A14SNA20220325_30m
+TX | 2022-03-30 | BORREGA                      |    54,552 | Initial | Wildfire | 902704120220325 | 902704120220410
+NM | 2022-04-06 | HERMITS PEAK                 |   351,782 | Extended | Wildfire | 803303520200913 | 803303520230906
+NM | 2022-04-17 | COOKS PEAK                   |    61,143 | Initial | Wildfire | 803303520210612 | 803303520220615
+NE | 2022-04-22 | ROAD 702                     |    45,160 | Initial | Wildfire | A14TLK20220420_30m | A14TLK20220510_30m
+NM | 2022-04-22 | CERRO PELADO                 |    45,605 | Initial | Wildfire | 803303520210612 | 803303520220530
+NM | 2022-05-14 | BLACK                        |   328,399 | Initial | Wildfire | 803403720200803 | 903403720220716
+AK | 2022-05-20 | 2022 OKLAHOMA AND STUART CRE |    63,651 | Initial | Prescribed Fire | 806801520150617 | 906701520220605
+AK | 2022-05-31 | EAST FORK                    |   169,400 | Extended | Wildfire | 807801620200924 | 907701720231004
+AK | 2022-06-05 | TATLAWIKSUK                  |   262,238 | Extended | Wildfire | 807301620190818 | 807201720230721
+AK | 2022-06-05 | HOG BUTTE                    |   206,009 | Extended | Wildfire | A05VML20200816_30m | B05VML20230826_30m
+AK | 2022-06-06 | AGHALUK MOUNTAIN             |   115,788 | Extended | Wildfire | 807401720190708 | 807401720230719
+AK | 2022-06-06 | STONY RIVER                  |    80,954 | Extended | Wildfire | A04VFP20210804_30m | A04VFP20230801_30m
+AK | 2022-06-06 | FOURTH OF JULY CREEK         |    52,222 | Extended | Wildfire | A04VFQ20200610_30m | A04VFQ20230722_30m
+AK | 2022-06-08 | SWIFT RIVER                  |    92,389 | Extended | Wildfire | 807201720200813 | 807201720230822
+AK | 2022-06-09 | KIKNIK                       |    99,643 | Extended | Wildfire | A04VEN20210804_30m | A04VEN20230722_30m
+AK | 2022-06-09 | IOWITHLA RIVER               |    43,389 | Extended | Wildfire | B04VEL20210528_30m | A04VEL20230602_30m
+AK | 2022-06-09 | DOOR MOUNTAIN                |   167,023 | Extended | Wildfire | A04VFN20200813_30m | A04VFN20230719_30m
+AK | 2022-06-09 | KOKTULI RIVER                |   296,617 | Extended | Wildfire | B04VFM20210925_30m | A04VFM20230927_30m
+AK | 2022-06-10 | APOON PASS                   |    89,306 | Extended | Wildfire | 907801620220602 | 907801620230621
+AK | 2022-06-17 | SCHILLING CREEK              |    54,243 | Extended | Wildfire | A06WVV20200922_30m | A06WVV20230930_30m
+AK | 2022-06-20 | CHITANANA                    |   105,682 | Extended | Wildfire | B05WNM20200821_30m | B05WNM20230902_30m
+AK | 2022-06-20 | BITZSHITINI                  |    77,518 | Extended | Wildfire | B05WNM20200818_30m | B05WNM20230902_30m
+AK | 2022-06-21 | RADIO CREEK                  |    46,182 | Extended | Wildfire | A04WFT20200928_30m | A04WFT20230930_30m
+AK | 2022-06-21 | DONUT                        |    72,295 | Extended | Wildfire | 807301520200820 | 907301520230805
+AK | 2022-06-21 | NORTH FORK                   |    60,264 | Extended | Wildfire | A06WVV20200922_30m | A06WVV20230930_30m
+AK | 2022-06-21 | LANSING CREEK                |    56,379 | Extended | Wildfire | A05WPQ20210805_30m | A05WPQ20230726_30m
+AK | 2022-06-22 | CAMP CREEK                   |    81,825 | Extended | Wildfire | 807501520200818 | 907301520230805
+AK | 2022-06-22 | CLEAR                        |    72,988 | Extended | Wildfire | B05WPM20210803_30m | B05WPM20230902_30m
+AK | 2022-06-26 | MUD RIVER                    |    49,994 | Extended | Wildfire | 807501520200818 | 807401520230719
+ID | 2022-07-17 | MOOSE                        |   142,291 | Extended | Wildfire | B11TQL20210717_30m | A11TQL20230801_30m
+CA | 2022-07-29 | MCKINNEY                     |    60,546 | Extended | Wildfire | A10TEM20210830_30m | B10TEM20230815_30m
+OR | 2022-08-01 | CEDAR CREEK                  |   136,259 | Extended | Wildfire | B10TEP20220721_30m | A10TEP20230721_30m
+ID | 2022-08-14 | ROSS FORK                    |    40,690 | Extended | Wildfire | 804102920220725 | 804003020230705
+OR | 2022-08-30 | DOUBLE CREEK                 |   170,868 | Extended | Wildfire | A11TNL20220730_30m | A11TNL20230715_30m
+CA | 2022-09-07 | MOSQUITO                     |    77,881 | Extended | Wildfire | 804303320220707 | 904303320230718
+NM | 2023-05-19 | PASS                         |    66,128 | Initial | Wildfire | A12SYB20230511_30m | B12SYB20230715_30m
+WA | 2023-07-21 | NEWELL ROAD                  |    61,843 | Initial | Wildfire | 804402820230717 | 904502820230801
+AK | 2023-07-24 | POGO MINE ROAD               |    51,191 | Extended | Wildfire | 906901520230724 | 806701520240805
+AK | 2023-07-25 | DELTA                        |    57,928 | Extended | Wildfire | 806901520220729 | 806701520240805
+AK | 2023-07-27 | CLEAR CREEK                  |    54,386 | Extended | Wildfire | 807001520210802 | 807001520240826
+CA | 2023-07-28 | YORK                         |    94,728 | Initial | Wildfire | A11SPU20230719_30m | A11SPU20230808_30m
+CA | 2023-08-15 | KELLY                        |    90,208 | Extended | Wildfire | 804603120230715 | 804603120240717
+NE | 2024-02-26 | BETTY'S WAY                  |    68,392 | Initial | Wildfire | A14TLL20240209_30m | A14TLL20240229_30m
+TX | 2024-02-26 | SMOKEHOUSE CREEK             | 1,047,245 | Initial | Wildfire | 803003520240224 | 803003520240311
+OK | 2024-02-27 | CATESBY FIRE                 |    83,917 | Initial | Wildfire | 902903520240225 | 902903520240312
+TX | 2024-02-27 | WINDY DEUCE                  |   145,994 | Initial | Wildfire | B14SKE20240224_30m | A14SKE20240310_30m
+AK | 2024-06-08 | MCDONALD                     |   157,743 | Extended | Wildfire | B06WVS20230721_30m | C06WVS20250801_30m
+AK | 2024-06-19 | MIDNIGHT                     |    68,851 | Extended | Wildfire | A07WDP20230710_30m | B07WDP20250727_30m
+CA | 2024-07-05 | LAKE                         |    41,216 | Extended | Wildfire | A11SKU20240430_30m | B11SKU20250420_30m
+OR | 2024-07-10 | FALLS                        |   150,282 | Extended | Wildfire | A11TLJ20230718_30m | B11TLJ20250712_30m
+OR | 2024-07-11 | COW VALLEY                   |   134,547 | Initial | Wildfire | A11TMJ20230824_30m | A11TMJ20240818_30m
+OR | 2024-07-17 | DURKEE                       |   293,656 | Initial | Wildfire | A11TMK20230814_30m | A11TMK20240818_30m
+WA | 2024-07-18 | SWAWILLA I                   |    53,784 | Extended | Wildfire | B11ULP20240607_30m | C11ULP20250531_30m
+OR | 2024-07-18 | BATTLE MOUNTAIN COMPLEX      |   180,508 | Initial | Wildfire | 904402920220823 | 904402920240828
+OR | 2024-07-22 | 0501 CRAZY CREEK             |    90,134 | Extended | Wildfire | A10TGQ20240612_30m | C10TGQ20250607_30m
+WA | 2024-07-22 | BIG HORN                     |    51,042 | Initial | Wildfire | B10TGR20240720_30m | A10TGR20240804_30m
+OR | 2024-07-22 | TELEPHONE                    |    52,860 | Initial | Wildfire | A11TLJ20230814_30m | A11TLJ20240818_30m
+WA | 2024-07-23 | RETREAT                      |    44,668 | Initial | Wildfire | A10TFS20230909_30m | B10TFS20240829_30m
+CA | 2024-07-24 | BOREL                        |    59,598 | Extended | Wildfire | A11SLV20240517_30m | C11SLV20250512_30m
+CA | 2024-07-24 | PARK                         |   431,350 | Initial | Wildfire | A10TEK20230827_30m | B10TEK20240826_30m
+OR | 2024-07-25 | HOLE IN THE GROUND           |    97,980 | Initial | Wildfire | A11TMH20240709_30m | A11TMH20240818_30m
+ID | 2024-08-06 | PADDOCK                      |   186,702 | Initial | Wildfire | 904202920240729 | 904202920240814
+OR | 2024-08-06 | WARNER PEAK                  |    66,560 | Initial | Wildfire | A10TGN20240801_30m | B10TGN20240826_30m
+ID | 2024-08-08 | MIDDLE FORK COMPLEX          |    48,896 | Extended | Complex | 904102920240706 | 804102920250701
+WY | 2024-08-21 | HOUSE DRAW                   |   167,888 | Initial | Wildfire | 803502920240805 | 803502920240906
+WY | 2024-08-22 | REMINGTON                    |   192,465 | Initial | Wildfire | 803502920210930 | 803502920240906
+WY | 2024-08-22 | FLAT ROCK                    |    50,755 | Initial | Wildfire | B13TDK20240818_30m | B13TDK20240828_30m
+ID | 2024-09-02 | RED ROCK                     |    88,339 | Extended | Wildfire | 804002920220718 | 804102920250717
+OR | 2024-09-02 | RAIL RIDGE                   |   181,109 | Extended | Wildfire | A10TGP20240612_30m | A10TGP20250530_30m
+ID | 2024-09-03 | LAVA                         |    86,752 | Extended | Wildfire | 804202920240705 | 904202920250716
+CA | 2024-09-06 | LINE                         |    44,971 | Extended | Wildfire | 804003620240707 | 804003620250710
+CA | 2024-09-08 | BRIDGE                       |    54,509 | Extended | Wildfire | 904003620240629 | 804003620250608
+WY | 2024-09-27 | ELK                          |    98,842 | Extended | Wildfire | B12TYQ20240801_30m | B12TYQ20250806_30m
+ND | 2024-10-05 | WILLIAMS CO WILDLAND FIRE    |    67,119 | Initial | Wildfire | A13UFP20241002_30m | A13UFP20241012_30m
+AZ | 2025-07-04 | DRAGON BRAVO                 |   148,455 | Extended | Wildfire | B12SUF20250620_30m | C12SUF20260620_30m
+OR | 2025-07-14 | CRAM                         |    96,498 | Initial | Wildfire | A10TFQ20250712_30m | A10TFQ20250729_30m
+OR | 2025-07-30 | ROCK CREEK                   |    44,571 | Initial | Wildfire | A11TMH20250726_30m | A11TMH20250815_30m
+CA | 2025-08-01 | GIFFORD                      |   130,896 | Initial | Wildfire | B10SGD20250729_30m | B10SGD20250818_30m
+NV | 2025-08-02 | JAKES                        |    82,900 | Initial | Wildfire | 804103120250717 | 804103120250818
+WY | 2025-08-14 | RED CANYON                   |   128,476 | Initial | Wildfire | B12TYP20250806_30m | A12TYP20250823_30m
+NV | 2025-08-16 | COTTONWOOD PEAK              |   137,796 | Initial | Wildfire | A11TNF20220925_30m | B11TNF20250924_30m
+OK | 2026-02-17 | RANGER ROAD                  |   280,127 | Initial | Wildfire | 902903420240225 | 802903420260222
+NE | 2026-03-13 | MORRILL                      |   645,316 | Initial (SS) | Wildfire | None | C13TFG20260402_30m
+NE | 2026-03-15 | COTTONWOOD                   |   132,350 | Initial | Wildfire | 903103220250313 | 903003220260325
+GA | 2026-04-18 | PINELAND ROAD                |    44,264 | Initial | Wildfire | 901703920230525 | 901703920260602
+KS | 2026-05-14 | MEADE LAKE                   |    46,581 | Initial | Wildfire | B14SLG20260511_30m | C14SLG20260519_30m
+NE | 2026-06-09 | SOUTH FORK                   |    40,153 | Initial | Wildfire | A13TFH20260606_30m | B13TFH20260626_30m
+UT | 2026-06-20 | IRON                         |    42,448 | Initial | Wildfire | C12TUK20250628_30m | C12TUK20260703_30m
+UT | 2026-06-22 | COTTONWOOD                   |    99,177 | Initial | Wildfire | 803803320250728 | 803803320260731
+UT | 2026-06-26 | BABYLON                      |   109,185 | Initial | Wildfire | 903603420250807 | 803603420260802
+CO | 2026-06-27 | FERRIS                       |    66,940 | Initial | Wildfire | A12SXG20250803_30m | C12SXG20260806_30m
+WA | 2026-07-16 | KAISER CANYON                |   144,048 | Initial | Wildfire | 804402720250823 | 904502620260825
+OR | 2026-07-16 | 0445 CROSSWHITE              |   363,950 | Initial | Wildfire | 904402920250916 | 904402920260919
+OR | 2026-07-16 | 0449 PORCUPINE RIDGE         |    84,724 | Initial | Wildfire | 904502920250822 | 904402920260818
+OR | 2026-07-16 | 0476 HOAG                    |    63,819 | Initial | Wildfire | 904502820250822 | 904402820260818
+WA | 2026-07-17 | MODRITE                      |    58,120 | Initial | Wildfire | C11ULP20250925_30m | C11UMP20260920_30m
+CA | 2026-07-18 | BISCAR                       |    69,691 | Initial | Wildfire | A10TGL20250729_30m | C10TGL20260801_30m
+OR | 2026-07-23 | BENCH                        |    68,744 | Initial | Wildfire | 804502920250729 | 904502920260809
