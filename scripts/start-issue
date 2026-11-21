@@ -13,12 +13,16 @@
 #   2. Creates ../<repo>-<N> as a worktree on that branch from origin/main
 #      (no upstream, so a bare `git push` can never target main). Reuses an
 #      existing worktree or branch for the issue if there is one.
-#   3. Writes .vscode/tasks.json with a folder-open task. The `code` CLI cannot
+#   3. Links the worktree's results/ to the main checkout's results/ (relative
+#      symlink ../<repo>/results), so every worktree reads and writes one
+#      results/ and `git worktree remove` deletes only the link. A worktree
+#      whose results/ is a real directory is left alone, with a warning.
+#   4. Writes .vscode/tasks.json with a folder-open task. The `code` CLI cannot
 #      run commands in a window's terminal, so VS Code itself starts Claude:
 #      first open: `poetry install`, then `claude "<prompt>"`;
 #      later opens: `claude --continue`.
 #      These helper files are git-excluded (shared .git/info/exclude).
-#   4. Opens the worktree in a new VS Code window.
+#   5. Opens the worktree in a new VS Code window.
 #
 # Clean up after the PR merges:  git worktree remove ../<repo>-<N>
 
@@ -90,6 +94,24 @@ else
     echo "Creating worktree $wt on new branch $branch (from origin/main)"
     git worktree add --quiet --no-track -b "$branch" "$wt" origin/main
   fi
+fi
+
+# --- Shared results/ -----------------------------------------------------------
+# results/ is gitignored and scripts write to it by a relative path, so without
+# this each worktree had its own copy, deleted by `git worktree remove`.
+link_target="../${repo_name}/results"
+mkdir -p "$main_dir/results"
+if [[ -L "$wt/results" ]]; then
+  current="$(readlink "$wt/results")"
+  [[ "$current" == "$link_target" ]] \
+    || echo "Note: $wt/results is a symlink to $current, not $link_target; leaving it."
+elif [[ -e "$wt/results" ]]; then
+  echo "Warning: $wt/results is a real directory, not shared with the main checkout."
+  echo "         Its contents are lost on \`git worktree remove\`. Once the session is idle:"
+  echo "           cd \"$wt\" && rsync -a results/ \"$link_target/\" && rm -r results && ln -s \"$link_target\" results"
+else
+  ln -s "$link_target" "$wt/results"
+  echo "Linked $wt/results -> $link_target"
 fi
 
 # --- Folder-open task that starts Claude --------------------------------------
