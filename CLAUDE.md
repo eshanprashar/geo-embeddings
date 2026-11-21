@@ -109,7 +109,7 @@ geo-embeddings/
 │   │   ├── extract_tessera_embeddings.py # TESSERA streamed (geotessera 0.11 Zarr) → a480 parquet (#21)
 │   │   ├── export_ndvi.py           # Landsat 8/9 Jun–Sep median NDVI via GEE → Drive
 │   │   ├── ingest_ndvi.py           # NDVI CSVs → parquet
-│   │   ├── export_a480.py           # AlphaEarth + NDVI on the a480 grid via GEE → Drive (#20)
+│   │   ├── export_a480.py           # AlphaEarth + NDVI (#20) and s2a, same-scene S2 NBR/NDVI on Clay's recipe A scenes (#78, decision 015), on the a480 grid via GEE → Drive
 │   │   ├── ingest_a480.py           # a480 Drive CSVs → {product}/{fire}_{year}_a480.parquet
 │   │   ├── export_s2_clay.py        # Sentinel-2 Clay inputs (decision 003): mask, inventory, GeoTIFFs → GCS (#24)
 │   │   ├── clay_inference.py        # Clay v1.5 patch embeddings on the GPU VM (decision 010) → Zarr in GCS (#25)
@@ -122,7 +122,7 @@ geo-embeddings/
 │       ├── zonal_severity.py        # Step 2: MTBS severity per tile (legacy 500 m grid)
 │       ├── zonal_severity_a480.py   # MTBS severity + extent labels on the a480 grid (decision 007)
 │       ├── block_cv.py              # Difference vector → PCA → linear model, block CV + leave-one-fire-out (decision 004)
-│       ├── beyond_ndvi.py           # Q1 (embedding change vs ΔNDVI) and Q2 (severity ~ ΔNDVI vs ΔNDVI + embedding PCs) (decision 011)
+│       ├── beyond_ndvi.py           # Q1 (embedding change vs ΔNDVI) and Q2 (severity ~ ΔNDVI vs ΔNDVI + embedding PCs) (decision 011); --baseline s2a_nbr|s2a_ndvi same-scene control (decision 015)
 │       ├── correlate.py             # Step 3: cosine distance vs severity (legacy 500 m)
 │       ├── visualize.py             # Step 4: maps, scatter plots, tables (legacy 500 m)
 │       ├── recovery_trajectory.py   # RQ3: distance from baseline, every year
@@ -137,7 +137,7 @@ geo-embeddings/
 └── data/                            # Gitignored; shared by all worktrees (as is results/, via symlink)
     ├── raw/        (fire_perimeters/, mtbs_fire_severity/, ndvi/, {product}_a480/, clay_embeddings/ (local Zarr copies))
     ├── interim/    (per-step cache: {model}/{fire}_cosine.parquet, mtbs/{fire}_severity.parquet, mtbs/{fire}_severity_a480.parquet, severity_a480/{fire}_primary.parquet)
-    └── processed/  (grid/{fire}_a480.parquet; alphaearth/, tessera/, tessera_v1/, ndvi/, clay/ (recipe A), clay_b/ (Camp recipe B): one parquet per fire × year; clay_inputs/ and clay_embeddings/ manifests)
+    └── processed/  (grid/{fire}_a480.parquet; alphaearth/, tessera/, tessera_v1/, ndvi/, s2a/ (same-scene S2 indices, primary pairs), clay/ (recipe A), clay_b/ (Camp recipe B): one parquet per fire × year; clay_inputs/ and clay_embeddings/ manifests)
 ```
 
 Results (`src/analysis/results/`, `results/`) are gitignored; poster figures that must be versioned go in `assets/`.
@@ -196,6 +196,11 @@ python src/analysis/block_cv.py --product clay --stage within --fires creek_fire
 python src/analysis/block_cv.py --product clay --stage lofo &
 python src/analysis/block_cv.py --product clay --resume               # ... then assemble the saved parts (seconds); --resume also restarts a crashed run
 python src/analysis/beyond_ndvi.py                                    # Q1 + Q2 beyond-NDVI tables and figures → results/beyond_ndvi/ (~5 min without Clay; ~7 h with Clay, mostly its 4,096-dim check)
+python src/data/export_a480.py --product s2a                          # same-scene S2 NBR/NDVI (decision 015) → Drive; --verify --fire camp_fire --years 2019
+python src/data/ingest_a480.py --product s2a --download               # → data/processed/s2a/{fire}_{year}_a480.parquet (10 primary fire-years)
+python src/analysis/beyond_ndvi.py --baseline s2a_nbr --features mean --out-dir results/beyond_ndvi_s2a_nbr     # decision 015 control (never write results/beyond_ndvi/)
+python src/analysis/beyond_ndvi.py --baseline s2a_ndvi --features mean --out-dir results/beyond_ndvi_s2a_ndvi
+python src/analysis/beyond_ndvi.py --baseline ndvi --also-cover s2a --features mean --out-dir results/beyond_ndvi_s2a_landsat   # Landsat reference on the reduced set
 python src/analysis/extent_a480.py                                    # extent AUC tables and figures → results/extent_a480/ (~1 min; needs block_cv results in results/block_cv/)
 scripts/clay-vm create && scripts/clay-vm push && scripts/clay-vm setup     # GPU VM (costs money; 6 h hard stop)
 scripts/clay-vm ssh "cd ~/geo-embeddings && ~/clay-env/bin/python src/data/clay_inference.py --fire camp_fire --years 2018 2019 --recipe A B"
@@ -233,7 +238,7 @@ python src/data/ingest_clay.py --report                                   # cove
 | `src/analysis/extent_a480.py` | Extent metrics (decision 013): groups from `block_cv.tile_table()`, training-free cosine-distance AUC (burned, low-severity burned, partly burned, with other-fire controls) on the shared tiles with block-bootstrap CIs and paired differences, ΔNDVI reference, Clay cloud check, trained LOFO/block-CV AUC read from `results/block_cv/` |
 | `src/data/export_s2_clay.py` | Sentinel-2 Clay input imagery: frame, cloud + smoke mask, recipe A/B, manifest (decision 003) |
 | `src/analysis/block_cv.py` | Evaluation framework (decision 004): `tile_table()` (labels, coverage, other-fire controls), `change_data()`, block folds, leave-one-fire-out |
-| `src/analysis/beyond_ndvi.py` | Beyond-NDVI test (decision 011): Q1 r of cosine distance and ‖d‖ with NDVI loss (block-bootstrap CIs); Q2 ΔNDVI alone vs embedding alone vs ΔNDVI + embedding PCs on the same tiles and folds, gain with paired block-bootstrap CIs, LOFO + within fire |
+| `src/analysis/beyond_ndvi.py` | Beyond-NDVI test (decision 011): Q1 r of cosine distance and ‖d‖ with NDVI loss (block-bootstrap CIs); Q2 ΔNDVI alone vs embedding alone vs ΔNDVI + embedding PCs on the same tiles and folds, gain with paired block-bootstrap CIs, LOFO + within fire. `--baseline s2a_nbr/s2a_ndvi`, `--also-cover s2a`, `--features mean`: the same-scene S2 control (decision 015) |
 | `src/data/clay_inference.py` | Clay v1.5 on the GPU VM: 64 px chip step, Hann blend, nodata rule, Zarr patch maps + manifest in `clay_embeddings/` (decision 010) |
 | `src/data/ingest_clay.py` | Clay patches → a480 tiles (decisions 001, 005): centre-in mean/std/min/max, QA column (`clear_frac` A / `n_obs_mean` B), `n_nan_patches`, one-tile numpy check |
 | `scripts/clay-vm` | The only way to make the Clay VM: bakes in `--max-run-duration=6h` → STOP and the size limits |

@@ -205,6 +205,7 @@ Both TESSERA changes are penalty flips. Losing 4 tiles from the training fires m
   - Framing: for AlphaEarth we reproduce Kamran et al. (no consistent advantage over a spectral index). Clay, which they did not test, ranks severity better than ΔNDVI alone when trained on other fires. Whether that comes from the model or from its date-matched, SWIR-bearing input is open until #78.
 - The penalty flips mean a single LOFO R² for the joint model should not be quoted without its r. Δr is the number to quote, as 004 already says.
 - Clay's LOFO gain at k = all against its loss at k = 10 is a feature-count result, not a separate model. Report both, as for the other products.
+- **2026-11-21:** the same-scene Sentinel-2 control for Clay's gain is pre-registered in [015](015-same-scene-s2-index-control.md) (#78). Its results are recorded there, not here.
 
 ## Alternatives considered
 
