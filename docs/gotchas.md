@@ -183,5 +183,8 @@ With copy-on-write (pandas 3), `df["ok"].to_numpy(bool)` may return a read-only 
 ### The system `pip` hides geotessera ≥ 0.8
 geotessera 0.8+ requires Python ≥ 3.12. `pip index versions geotessera` run with the system Python 3.11 lists 0.7.5 as the latest. Check PyPI or the Poetry venv (Python 3.13) instead.
 
+### A worktree's `results/` is empty
+`results/` is gitignored and relative to the working directory, unlike `data/` (shared through `DATA_ROOT`). A new worktree therefore has no `results/block_cv/` and the like, even when the main checkout does. Scripts that read another issue's results take a path flag (`extent_a480.py --block-cv-dir ../geo-embeddings/results/block_cv`); do not re-run a 12-minute sweep just to get its CSVs (#28).
+
 ### Poetry makes a separate venv per worktree
 Poetry keys virtualenvs on the project path, so each new worktree needs `poetry install` (a few minutes) before scripts run.
