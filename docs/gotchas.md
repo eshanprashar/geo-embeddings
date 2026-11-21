@@ -205,7 +205,7 @@ Clay has 1,024 mean dims and 4,096 mean+stats dims, against 64 for AlphaEarth. T
 - `--stage within --fires …` and `--stage lofo` run pieces in separate processes;
 - `--resume` reuses the saved parts and assembles the outputs.
 
-Split and assembled results are byte-identical to a single run (tested on ΔNDVI). In #69 Dixie alone took 12 h 52 min, the other four fires 13 h, and LOFO 4 h 42 min.
+Split and assembled results are byte-identical to a single run (tested on ΔNDVI). `--resume` checks product, block size, repeats and fire order, but not whether the input data changed since the parts were saved. After any re-ingest, delete `parts/` or run without `--resume`. In #69 Dixie alone took 12 h 52 min, the other four fires 13 h, and LOFO 4 h 42 min.
 
 Do not run other heavy jobs beside it. Each process's numpy uses every core, so `beyond_ndvi.py` (6 h 49 min with Clay, mostly its 4,096-dim check) and the block CV slowed each other all night. Peak memory footprints: LOFO 11.5 GB, Dixie 7.9 GB, `beyond_ndvi.py` 14.8 GB, on a 16 GB Mac (no swapping).
 

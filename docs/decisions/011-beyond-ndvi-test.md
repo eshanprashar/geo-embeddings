@@ -164,11 +164,19 @@ Pearson r, inside the perimeter, 95% block-bootstrap CI:
 | Marshall | −6.340 (0.118) | 0.028 (0.715) | 0.143 (0.725) | +6.482 | +0.607 |
 
 - **Clay is the only product whose transfer gain (Δr) has a CI above 0 at all four large fires, including California.** On a new fire, Clay alone ranks tiles better than ΔNDVI alone (r 0.987–0.993 vs 0.969–0.980 in California).
-- **How this relates to Kamran et al.** They found AlphaEarth has "no consistent advantage" over a spectral-index baseline for ordering severity. We find the same for AlphaEarth, and for TESSERA, in California. With Clay the conclusion is different: a model trained on other fires ranks severity better with Clay than with ΔNDVI alone, at every large fire. They did not test Clay, so this is a new result, not a contradiction of their AlphaEarth finding.
+- **How this relates to Kamran et al.** They found AlphaEarth has "no consistent advantage" over a spectral-index baseline for ordering severity. We find the same for AlphaEarth, and for TESSERA, in California. With Clay the conclusion is different: a model trained on other fires ranks severity better with Clay than with ΔNDVI alone, at every large fire. They did not test Clay. Whether the gain reflects the model or its input is not yet known: see "Confound" below and #78.
 - **The difference appears only in the trained, transferred model.** Clay's training-free cosine distance does not beat the index: r with dNBR is 0.931, 0.858 and 0.846 in California, against 0.969–0.980 for NDVI loss. Kamran et al.'s comparison is training-free, so on that comparison Clay would likely land where AlphaEarth did.
 - **Calibration transfers too.** LOFO ΔNDVI alone tilts by class: High is under-predicted and Unburned-to-Low over-predicted (Creek −125 / +76 dNBR, Dixie −166 / +60). With Clay added, the bias in California is almost flat across classes, with a per-fire offset (Camp +21 to +32, Creek −13 to +9, Dixie −58 to −35; `q2_classes.csv`). That flat bias is why Clay's LOFO R² is high and stable. At Hermits Peak the tilt remains (+104 Unburned-to-Low, 0 High).
 - **It needs k = all.** At k = 10, Clay's LOFO gain is negative at Dixie (ΔR² −0.104, Δr −0.006) and Hermits Peak (ΔR² −0.214). Median over the four large fires: ΔR² −0.056, Δr −0.013. Ten PCs of 1,024 dimensions lose what transfers.
-- **One possible reason, not tested:** recipe A is a single Sentinel-2 scene matched to the MTBS scene's day of year (±30 days, decision 003). ΔNDVI is a Jun–Sep median, and AlphaEarth and TESSERA are annual. Clay's input is the closest in time to the scenes dNBR was made from. Camp's recipe B (Jun–Sep median, `clay_b/`) is the existing data that could test this. It would be a new run, so it is not done here.
+- **Confound: Clay's input is closer to the target than the baseline's.** Clay's gain may come from its input rather than from the foundation model. Two differences point that way:
+  - **Timing:** recipe A is a single Sentinel-2 scene within ±30 days of the MTBS scene's day of year (decision 003). ΔNDVI is a Landsat Jun–Sep median, and AlphaEarth and TESSERA are annual.
+  - **Bands:** recipe A includes SWIR (B11, B12). dNBR is computed from NIR and SWIR on the MTBS scenes, and ΔNDVI has no SWIR.
+
+  Marshall fits this reading. Its MTBS scenes are from March, but Clay's target there is 15 July (decision 003), and Clay's LOFO R² at Marshall is 0.03.
+
+  The control is #78: a same-scene Sentinel-2 ΔNBR / ΔNDVI baseline. If Clay's gain survives that baseline, it is a new result; otherwise it comes from input timing and bands. Camp's recipe B (Jun–Sep median, `clay_b/`) would separate timing only, not bands.
+
+  The LOFO comparison between products stays a fair *product* comparison (each product as it is delivered), but Clay's lead is partly an input difference.
 - **Mean + stats (005), k = all:** within fire it lowers Clay slightly (Camp 0.996 → 0.989, Creek 0.991 → 0.986, Hermits Peak 0.938 → 0.927; Dixie ties). Under LOFO it ties in California (±0.002) and raises Hermits Peak (0.682 → 0.744).
 
 ### What changes for AlphaEarth and TESSERA
@@ -193,7 +201,8 @@ Both TESSERA changes are penalty flips. Losing 4 tiles from the training fires m
   - Within a fire, all three embeddings explain most of what ΔNDVI misses.
   - Transferred to a new fire, AlphaEarth and TESSERA do not improve the ranking in California.
   - Clay does, at every large fire (Δr +0.009 to +0.032), and only at k = all.
-  - Framing: for AlphaEarth we reproduce Kamran et al. (no consistent advantage over a spectral index). Clay, which they did not test, points to a different conclusion: a trained model transferred to a new fire ranks severity better with Clay than with ΔNDVI alone. This is our new result.
+  - **Provisional until #78:** if Clay's gain survives a same-scene ΔNBR baseline, it is a new result. Otherwise the gain comes from the input's timing and bands.
+  - Framing: for AlphaEarth we reproduce Kamran et al. (no consistent advantage over a spectral index). Clay, which they did not test, ranks severity better than ΔNDVI alone when trained on other fires. Whether that comes from the model or from its date-matched, SWIR-bearing input is open until #78.
 - The penalty flips mean a single LOFO R² for the joint model should not be quoted without its r. Δr is the number to quote, as 004 already says.
 - Clay's LOFO gain at k = all against its loss at k = 10 is a feature-count result, not a separate model. Report both, as for the other products.
 
