@@ -36,6 +36,8 @@ Outputs (results/block_cv/{product}/, gitignored):
   k_comparison.csv  every k, summarised over fires (LOFO median / mean R², r; within-fire median R²)
   block_size.{csv,png}  score vs block side b (mean features; k = all and k = 10)
   variogram.csv, variogram_fit.csv, variogram.png (with --variogram)
+  parts/            checkpoints: {fire}_{scores,folds,curve}.parquet and lofo_scores.parquet,
+                    each saved as soon as it is done (#69)
 
 The headline is leave-one-fire-out (summary.csv, fire = mean_over_fires); within-fire
 block CV is secondary.
@@ -44,6 +46,13 @@ Usage (from the project root):
   python src/analysis/block_cv.py --product alphaearth              # full sweep
   python src/analysis/block_cv.py --product alphaearth --variogram  # also re-derive block size
   python src/analysis/block_cv.py --product alphaearth --fires camp_fire --repeats 1
+  python src/analysis/block_cv.py --product clay --resume           # after a crash: reuse saved parts
+
+Splitting a slow product (Clay: ~10 h in one process) over processes gives the same files:
+  python src/analysis/block_cv.py --product clay --stage within --fires dixie_fire &
+  python src/analysis/block_cv.py --product clay --stage within --fires creek_fire hermits_peak_fire marshall_fire camp_fire &
+  python src/analysis/block_cv.py --product clay --stage lofo &
+  wait; python src/analysis/block_cv.py --product clay --resume     # joins the parts, writes every output
 """
 import argparse
 import logging
@@ -541,61 +550,77 @@ def reference_check(product: str) -> None:
         raise RuntimeError("Reference check failed: the join or pair logic is off")
 
 
-def sweep(product: str, fires: list[str], b: int, repeats: int, out_dir: Path) -> pd.DataFrame:
-    rows, folds, curve = [], [], []
-    pooled = {}  # (task, feature_set) → list of per-fire (fire, X, y, tile_ids)
-    for fire_key in fires:
-        pre, post = primary_pair(fire_key)
-        for feature_set in FEATURE_SETS:
-            t, D = change_data(product, fire_key, pre, post, feature_set)
-            if feature_set == FEATURE_SETS[0]:
-                logger.info("%s %d→%d: other MTBS fires in the window: %s", fire_key, pre, post,
-                            ", ".join(t.attrs["other_fires"]) or "none")
-            for task in TASKS:
-                m, y = task_rows(t, task)
-                X, y = D[m], y[m]
-                ix, iy = t["ix"].to_numpy()[m], t["iy"].to_numpy()[m]
-                blocks = assign_blocks(ix, iy, b)
-                pooled.setdefault((task, feature_set), []).append((fire_key, X, y, t["tile_id"].to_numpy()[m]))
-                info = {"product": product, "task": task, "features": feature_set, "fire": fire_key,
-                        "pre": pre, "post": post, "n_tiles": len(y), "n_blocks": len(np.unique(blocks)),
-                        "block_tiles": b, "n_dims": X.shape[1]}
-                if task == "extent":
-                    info |= {"n_burned": int((y == 1).sum()), "n_control": int((y == 0).sum())}
-                for scheme in ("block", "random"):
-                    for seed in range(repeats):
-                        res, splits = cv_predict(task, X, y, blocks, scheme, seed)
-                        if scheme == "block":
-                            folds += fold_report(task, y, blocks, splits, fire_key, feature_set, seed)
-                        for k, (pred, chosen, gains) in res.items():
-                            edge, binding = warn_edge(task, chosen, gains,
-                                                      f"{fire_key} {task} {feature_set} {scheme} k={k} rep {seed}")
-                            rows.append(info | {"scheme": scheme, "k": str(k), "repeat": seed, "n_folds": len(splits),
-                                                "penalty_median": float(np.median(chosen)), "penalty_at_edge": edge,
-                                                "penalty_binding": binding,
-                                                **metrics(task, y, pred, splits)})
-                if feature_set == "mean":  # score vs block size, one k
-                    for bb in BLOCK_SIZE_CURVE:
-                        g = assign_blocks(ix, iy, bb)
-                        for seed in range(repeats):
-                            res, splits = cv_predict(task, X, y, g, "block", seed, ks=curve_ks(X.shape[1]))
-                            for kc, (pred, *_) in res.items():
-                                curve.append(info | {"block_tiles": bb, "n_blocks": len(np.unique(g)),
-                                                     "n_folds": len(splits), "k": str(kc), "repeat": seed,
-                                                     **metrics(task, y, pred, splits)})
-                logger.info("%s %s %s: n=%d, %d blocks done", fire_key, task, feature_set, len(y),
-                            info["n_blocks"])
+def fire_tasks(product: str, fire_key: str, b: int, feature_sets=FEATURE_SETS):
+    """Yield (task, feature_set, X, y, ix, iy, tile_ids, info) for one fire, in the sweep's order."""
+    pre, post = primary_pair(fire_key)
+    for feature_set in feature_sets:
+        t, D = change_data(product, fire_key, pre, post, feature_set)
+        if feature_set == FEATURE_SETS[0]:
+            logger.info("%s %d→%d: other MTBS fires in the window: %s", fire_key, pre, post,
+                        ", ".join(t.attrs["other_fires"]) or "none")
+        for task in TASKS:
+            m, y = task_rows(t, task)
+            X, y = D[m], y[m]
+            ix, iy = t["ix"].to_numpy()[m], t["iy"].to_numpy()[m]
+            info = {"product": product, "task": task, "features": feature_set, "fire": fire_key,
+                    "pre": pre, "post": post, "n_tiles": len(y), "n_blocks": len(np.unique(assign_blocks(ix, iy, b))),
+                    "block_tiles": b, "n_dims": X.shape[1]}
+            if task == "extent":
+                info |= {"n_burned": int((y == 1).sum()), "n_control": int((y == 0).sum())}
+            yield task, feature_set, X, y, ix, iy, t["tile_id"].to_numpy()[m], info
 
-    # leave one fire out: each fire is the test set once; scores are on that fire.
-    # Training drops every tile on the test fire's grid (Camp and Dixie share 127 tiles).
-    if len(fires) > 2:
-        for (task, feature_set), parts in pooled.items():
+
+def within_fire(product: str, fire_key: str, b: int, repeats: int) -> tuple[list, list, list]:
+    """Block and random CV on one fire, and the score-vs-block-size curve: (score rows, fold rows, curve rows)."""
+    rows, folds, curve = [], [], []
+    for task, feature_set, X, y, ix, iy, _tiles, info in fire_tasks(product, fire_key, b):
+        blocks = assign_blocks(ix, iy, b)
+        for scheme in ("block", "random"):
+            for seed in range(repeats):
+                res, splits = cv_predict(task, X, y, blocks, scheme, seed)
+                if scheme == "block":
+                    folds += fold_report(task, y, blocks, splits, fire_key, feature_set, seed)
+                for k, (pred, chosen, gains) in res.items():
+                    edge, binding = warn_edge(task, chosen, gains,
+                                              f"{fire_key} {task} {feature_set} {scheme} k={k} rep {seed}")
+                    rows.append(info | {"scheme": scheme, "k": str(k), "repeat": seed, "n_folds": len(splits),
+                                        "penalty_median": float(np.median(chosen)), "penalty_at_edge": edge,
+                                        "penalty_binding": binding,
+                                        **metrics(task, y, pred, splits)})
+        if feature_set == "mean":  # score vs block size, one k
+            for bb in BLOCK_SIZE_CURVE:
+                g = assign_blocks(ix, iy, bb)
+                for seed in range(repeats):
+                    res, splits = cv_predict(task, X, y, g, "block", seed, ks=curve_ks(X.shape[1]))
+                    for kc, (pred, *_) in res.items():
+                        curve.append(info | {"block_tiles": bb, "n_blocks": len(np.unique(g)),
+                                             "n_folds": len(splits), "k": str(kc), "repeat": seed,
+                                             **metrics(task, y, pred, splits)})
+        logger.info("%s %s %s: n=%d, %d blocks done", fire_key, task, feature_set, len(y), info["n_blocks"])
+    return rows, folds, curve
+
+
+def lofo_scores(product: str, fires: list[str], b: int) -> list:
+    """
+    Leave one fire out: each fire is the test set once; scores are on that fire. Training drops
+    every tile on the test fire's grid (Camp and Dixie share 127 tiles). One feature set at a time,
+    so only one set of pooled matrices is in memory (4,096 columns for Clay mean + stats).
+    """
+    rows = []
+    for feature_set in FEATURE_SETS:
+        pooled = {}  # task → list of per-fire (fire, X, y, tile_ids)
+        for fire_key in fires:
+            for task, _fs, X, y, _ix, _iy, tiles, _info in fire_tasks(product, fire_key, b, [feature_set]):
+                pooled.setdefault(task, []).append((fire_key, X, y, tiles))
+        for task in TASKS:
+            parts = pooled.pop(task)
             X = np.vstack([p[1] for p in parts])
             y = np.concatenate([p[2] for p in parts])
             tiles = np.concatenate([p[3] for p in parts])
             fire_ids = np.concatenate([[i] * len(p[2]) for i, p in enumerate(parts)])
+            del parts
             splits = []
-            for i, (fire_key, *_rest) in enumerate(parts):
+            for i, fire_key in enumerate(fires):
                 on_test_grid = np.isin(tiles, load_grid(fire_key)["tile_id"].to_numpy())
                 tr = np.flatnonzero((fire_ids != i) & ~on_test_grid)
                 if (fire_ids != i).sum() != len(tr):
@@ -605,7 +630,7 @@ def sweep(product: str, fires: list[str], b: int, repeats: int, out_dir: Path) -
             res, _ = cv_predict(task, X, y, fire_ids, "lofo", 0, splits=splits)
             edge = {k: warn_edge(task, chosen, gains, f"lofo {task} {feature_set} k={k}")
                     for k, (_, chosen, gains) in res.items()}
-            for i, (fire_key, *_rest) in enumerate(parts):
+            for i, fire_key in enumerate(fires):
                 te = splits[i][1]
                 for k, (pred, chosen, _) in res.items():
                     m = metrics(task, y[te], pred[te], [(None, np.arange(len(te)))])
@@ -614,8 +639,80 @@ def sweep(product: str, fires: list[str], b: int, repeats: int, out_dir: Path) -
                                  "repeat": 0, "penalty_median": chosen[i], "penalty_at_edge": edge[k][0],
                                  "penalty_binding": edge[k][1], **m})
             logger.info("lofo %s %s done", task, feature_set)
+    return rows
 
-    scores = pd.DataFrame(rows)
+
+# ---------------------------------------------------------------------------
+# Checkpoints (#69): each fire's within-fire results and the LOFO results are saved
+# under out_dir/parts/ as soon as they are done, so a crash loses one piece, not the run.
+# --stage within / lofo computes pieces only (several processes can share the work);
+# --resume reuses pieces already saved; the default stage then writes every output.
+# ---------------------------------------------------------------------------
+PART_KINDS = ("scores", "folds", "curve")
+
+
+def part_path(out_dir: Path, piece: str, kind: str = "scores") -> Path:
+    return out_dir / "parts" / f"{piece}_{kind}.parquet"
+
+
+def _save_part(df: pd.DataFrame, path: Path) -> None:
+    """Write to a temporary name, then rename: a crash mid-write never leaves a file that looks done."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    df.to_parquet(tmp, index=False)
+    os.replace(tmp, path)
+
+
+def _load_part(path: Path) -> pd.DataFrame:
+    df = pd.read_parquet(path)
+    if "k" in df:
+        df["k"] = df["k"].astype(str)
+    return df
+
+
+def compute_parts(product: str, fires: list[str], b: int, repeats: int, out_dir: Path, stage: str,
+                  resume: bool) -> None:
+    if stage in ("all", "within"):
+        for fire_key in fires:
+            paths = [part_path(out_dir, fire_key, kind) for kind in PART_KINDS]
+            if resume and all(p.exists() for p in paths):
+                logger.info("%s: within-fire part saved earlier; reused (--resume)", fire_key)
+                continue
+            for data, p in zip(within_fire(product, fire_key, b, repeats), paths):
+                _save_part(pd.DataFrame(data), p)
+            logger.info("%s: within-fire part saved (%s)", fire_key, paths[0].parent)
+    if stage in ("all", "lofo") and len(fires) > 2:
+        p = part_path(out_dir, "lofo")
+        if resume and p.exists():
+            logger.info("lofo: part saved earlier; reused (--resume)")
+        else:
+            _save_part(pd.DataFrame(lofo_scores(product, fires, b)), p)
+            logger.info("lofo: part saved (%s)", p)
+
+
+def assemble(product: str, fires: list[str], b: int, repeats: int, out_dir: Path) -> pd.DataFrame:
+    """Join the saved parts in fire order (within-fire, then LOFO) into scores.csv, folds.csv, block_size.csv."""
+    got = {kind: [] for kind in PART_KINDS}
+    for fire_key in fires:
+        for kind in PART_KINDS:
+            p = part_path(out_dir, fire_key, kind)
+            if not p.exists():
+                raise SystemExit(f"Missing part {p}: run --stage within for {fire_key} first")
+            got[kind].append(_load_part(p))
+        s = got["scores"][-1]
+        if (set(s["product"]) != {product} or set(s["block_tiles"]) != {b}
+                or set(s["repeat"]) != set(range(repeats))):
+            raise SystemExit(f"Part {fire_key} was run with other settings (product, --block-tiles or --repeats)")
+    if len(fires) > 2:
+        p = part_path(out_dir, "lofo")
+        if not p.exists():
+            raise SystemExit(f"Missing part {p}: run --stage lofo first")
+        lofo = _load_part(p)
+        if list(dict.fromkeys(lofo["fire"])) != list(fires) or set(lofo["product"]) != {product}:
+            raise SystemExit(f"LOFO part was run on other fires or another product: {sorted(set(lofo['fire']))}")
+        got["scores"].append(lofo)
+
+    scores = pd.concat(got["scores"], ignore_index=True)
     scores.to_csv(out_dir / "scores.csv", index=False)
     bad = scores[scores["penalty_binding"] > EDGE_WARN_SHARE]
     if len(bad):
@@ -625,9 +722,15 @@ def sweep(product: str, fires: list[str], b: int, repeats: int, out_dir: Path) -
     else:
         logger.info("Penalty grid: binds in > %.0f%% of folds for no score row (edge ties are not counted)",
                     100 * EDGE_WARN_SHARE)
-    pd.DataFrame(folds).to_csv(out_dir / "folds.csv", index=False)
-    pd.DataFrame(curve).to_csv(out_dir / "block_size.csv", index=False)
+    pd.concat(got["folds"], ignore_index=True).to_csv(out_dir / "folds.csv", index=False)
+    pd.concat(got["curve"], ignore_index=True).to_csv(out_dir / "block_size.csv", index=False)
     return scores
+
+
+def sweep(product: str, fires: list[str], b: int, repeats: int, out_dir: Path, resume: bool = False) -> pd.DataFrame:
+    """Every within-fire and LOFO score for one product (saved piece by piece), then scores/folds/block_size.csv."""
+    compute_parts(product, fires, b, repeats, out_dir, "all", resume)
+    return assemble(product, fires, b, repeats, out_dir)
 
 
 def summarise(scores: pd.DataFrame, out_dir: Path) -> pd.DataFrame:
@@ -764,6 +867,10 @@ def main() -> None:
     parser.add_argument("--variogram", action="store_true", help="Recompute the dNBR variogram (block size).")
     parser.add_argument("--variogram-only", action="store_true")
     parser.add_argument("--out-dir", type=Path, default=None)
+    parser.add_argument("--stage", choices=["all", "within", "lofo"], default="all",
+                        help="within / lofo: compute and save only those parts (for parallel processes); "
+                             "all: every part, then every output.")
+    parser.add_argument("--resume", action="store_true", help="Reuse parts already saved in OUT_DIR/parts/.")
     args = parser.parse_args()
 
     out_dir = args.out_dir or OUT_ROOT / args.product
@@ -776,7 +883,12 @@ def main() -> None:
     if args.block_tiles is None:
         raise SystemExit("No block size: set BLOCK_TILES or pass --block-tiles")
     reference_check(args.product)
-    scores = sweep(args.product, args.fires, args.block_tiles, args.repeats, out_dir)
+    if args.stage != "all":
+        if args.stage == "lofo" and len(args.fires) <= 2:
+            raise SystemExit("--stage lofo needs at least three fires")
+        compute_parts(args.product, args.fires, args.block_tiles, args.repeats, out_dir, args.stage, args.resume)
+        return
+    scores = sweep(args.product, args.fires, args.block_tiles, args.repeats, out_dir, args.resume)
     s = summarise(scores, out_dir)
     plot_k_sweep(s, out_dir)
     k = str(HEADLINE_K) if str(HEADLINE_K) in set(s["k"]) else s["k"].iloc[0]
