@@ -21,7 +21,7 @@ The abstract sets the scope. Each claim maps to work:
 | Abstract claim | Work needed | Status |
 |---|---|---|
 | Three products: AlphaEarth, TESSERA, Clay | Clay pipeline from zero; TESSERA re-extracted on the shared grid | AE on the grid (#20 ✓); TESSERA on the grid (#21 ✓, decision 008); Clay imagery #24 ✓, inference #25 ✓ (all 12 maps, ~$0.90); aggregation #26 ✓ (maps downloaded to the Mac; Camp go/no-go **go**, decision 012); trained and beyond-NDVI rows #69 |
-| Evaluate against MTBS **extent** and severity | Extent needs unburned tiles outside the perimeter | Grid ring gives controls (#19 ✓); labels on the grid (#22 ✓); severity metrics #29 ✓ (decision 009); extent metrics #28 |
+| Evaluate against MTBS **extent** and severity | Extent needs unburned tiles outside the perimeter | Grid ring gives controls (#19 ✓); labels on the grid (#22 ✓); severity metrics #29 ✓ (decision 009); extent metrics #28 ✓ (decision 013): training-free AUC 0.86–0.99, AlphaEarth first (the reverse of severity); ΔNDVI matches or beats every embedding except at Marshall |
 | Year-over-year change between pre- and post-fire epochs | Exists; add fire-year pairs for fairness to TESSERA | Primary + sensitivity pairs done |
 | PCA, spatial block cross-validation | New analysis code | Done (#30 ✓, decision 004): `src/analysis/block_cv.py`, run for AlphaEarth, TESSERA, ΔNDVI; Clay #69 |
 | Q1: do embedding deltas track NDVI? | Correlate embedding change with ΔNDVI | Done (#31 ✓, decision 011): embedding change shares 48–83% of its variance with NDVI loss at the four large fires (largely, not only, greenness); Clay rows #69 |
@@ -66,7 +66,7 @@ Dependencies flow downward; items at the same level can run in parallel sessions
    ├── 2c. Aggregate to grid tiles + Camp go/no-go #26 ✓ (go)
    └── 2d. Event-timed Clay pair, Camp (Should) #45
 3. Analysis #27 (needs 1; Clay rows need 2)
-   ├── 3a. Extent metrics #28
+   ├── 3a. Extent metrics #28 ✓
    ├── 3b. Severity metrics #29 ✓
    ├── 3c. PCA + spatial block CV framework #30 ✓
    ├── 3d. Beyond-NDVI test #31 ✓
@@ -78,7 +78,7 @@ Dependencies flow downward; items at the same level can run in parallel sessions
    └── 4c. Reproducibility pass #36
 ```
 
-AlphaEarth, NDVI and TESSERA are all on the a480 grid (#20, #21), with MTBS labels (#22); Clay is on the grid too (#26 ✓). Left: extent (3a), fire-year pairs (3e) and Clay's trained and beyond-NDVI rows (3f).
+AlphaEarth, NDVI and TESSERA are all on the a480 grid (#20, #21), with MTBS labels (#22); Clay is on the grid too (#26 ✓). Extent (3a) is done. Left: fire-year pairs (3e) and Clay's trained and beyond-NDVI rows (3f).
 
 ## Timeline
 
@@ -89,7 +89,7 @@ AlphaEarth, NDVI and TESSERA are all on the a480 grid (#20, #21), with MTBS labe
 | 3 | 27 Nov–3 Dec | Finish full runs; 3a–3e; 4a | **30 Nov results frozen; 3 Dec poster submitted for print** |
 | 4 | 4–10 Dec | 4b; 4c; rehearse | Talk rehearsed |
 
-**25–29 Nov is a full-time work block** (7–8 h/day over Thanksgiving). Plan it as the crunch. Clay is already on all fires (2b, 2c done 19 Nov), so the block goes to the remaining analysis (3a, 3e, 3f), #45 if time allows, and the poster, so results can freeze on 30 Nov.
+**25–29 Nov is a full-time work block** (7–8 h/day over Thanksgiving). Plan it as the crunch. Clay is already on all fires (2b, 2c done 19 Nov), so the block goes to the remaining analysis (3e, 3f), #45 if time allows, and the poster, so results can freeze on 30 Nov.
 
 ## Decisions (to record in `docs/decisions/`)
 
@@ -107,6 +107,7 @@ AlphaEarth, NDVI and TESSERA are all on the a480 grid (#20, #21), with MTBS labe
 | 010 | Clay inference (amends 003): 64 px chip step (75% overlap), Hann-weighted blend of the inner 30 × 30 tokens, bf16, nodata = **any** spectral band 0, Zarr patch maps (80 m, 1,024-d, float16) in `gs://geo-embeddings-clay-usw1/clay_embeddings/` | **Accepted 2026-11-19** (`docs/decisions/010-clay-inference.md`, #25). 12 runs in 1.23 VM hours (~$0.90); no chip seams left; within-chip token similarity ≈ 0.6 (Clay v0: 0.999), so 80 m tokens carry local detail |
 | 011 | Beyond-NDVI test: Q1 is r of cosine distance (and ‖d‖) with NDVI loss; Q2 compares ΔNDVI alone with ΔNDVI + embedding PCs (ΔNDVI bypasses the PCA) on shared tiles and the same folds; the gain gets a paired spatial block-bootstrap CI; under leave-one-fire-out, Δr is the transfer gain; medians over five fires and over the four large fires | **Accepted 2026-11-19** (`docs/decisions/011-beyond-ndvi-test.md`, #31). Within fire the embedding gains in 15/15 folds at every large fire; on a new fire no ranking gain in California (agrees with Kamran et al.), TESSERA +0.065 at Hermits Peak; joint-model LOFO R² is unstable (calibration across fires; RdNBR is the next test) |
 | 012 | Clay go/no-go at Camp: **go**. Clay v1.5 recipe A is the third headline product at all five fires; recipe B stays a Camp sensitivity result; #45's precondition is met | **Accepted 2026-11-19** (`docs/decisions/012-clay-go-no-go.md`, #26). Camp Clay r 0.931 [0.910, 0.948] (AlphaEarth 0.869, TESSERA 0.916); Creek 0.858, Dixie 0.846, Hermits Peak 0.752 (below both; cloud check in #69). Clay loses 0–3 tiles per fire to coverage |
+| 013 | Extent metric rules: burned vs control from `tile_table()` (004); training-free AUC of cosine distance on shared tiles with 5.76 km block-bootstrap CIs and paired differences; harder test A = low-severity burned (headline harder test), B = partly burned (second row); ΔNDVI reference row; Clay cloud check reported, not filtered; trained AUC read from `block_cv.py` | **Accepted 2026-11-20** (`docs/decisions/013-extent-metric-rules.md`, #28). AlphaEarth leads on training-free extent (CIs on the difference exclude 0 at Camp, Creek, Hermits Peak; tie at Dixie) because TESSERA's and Clay's controls change more, partly real regrowth on older fires; test A widens the gaps (Hermits Peak 0.927 / 0.833 / 0.756); the other-fire rule matters only at Dixie; trained extent saturates |
 
 ## Open questions
 
