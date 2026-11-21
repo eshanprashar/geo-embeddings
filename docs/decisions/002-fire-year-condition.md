@@ -60,7 +60,7 @@ The expectation is read **for each pair separately**, never for whichever pair s
 One command writes every table and figure:
 
 ```shell
-python src/analysis/fire_year_a480.py      # → results/fire_year_a480/
+python src/analysis/fire_year_a480.py      # → results/fire_year_a480/ (~5 min)
 ```
 
 | File | Content |
@@ -70,10 +70,57 @@ python src/analysis/fire_year_a480.py      # → results/fire_year_a480/
 | `severity_delta.csv` | Differences (a), (b), (c) for r, paired CIs, cross-pair set |
 | `extent_auc.csv` | AUC per fire × pair × test × product (+ ΔNDVI) × tile set, 95% CI |
 | `extent_delta.csv` | Differences (a), (b), (c) for AUC, paired CIs, cross-pair set |
+| `verdict.csv` | TESSERA's label per fire and pair, and the verdict per pair |
 | `headline.md` | Primary vs fire-year pairs, severity and extent, with the expectation verdict per pair |
-| `figures/fire_year.png` | r and AUC per fire, three pairs side by side, both products |
+| `figures/fire_year_delta.png` | Δr and ΔAUC (burned) against the primary pair per fire and fire-year pair, both products, paired CIs |
 
 Per-tile tables for the fire-year pairs: `data/interim/severity_a480/{fire}_{pre}_{post}.parquet` (same columns as `{fire}_primary.parquet`, which is left untouched). `severity_a480.py` and `extent_a480.py` take a pair argument; their default (primary) outputs do not change.
+
+## Results (2026-11-21, AlphaEarth and TESSERA v1.1)
+
+Run with the rules above, unchanged (`python src/analysis/fire_year_a480.py`, 6.5 min). No deviations.
+
+**Checks first.**
+- On the cross-pair set, the primary pairs reproduce 009 and 013 to within 0.002 in r and 0.003 in AUC (Clay out of the tile set, Camp's 2017 coverage and Cherokee controls); scoring each pair on its own tiles and own control window instead moves r by at most 0.002 and AUC by at most 0.003. The cross-pair rules therefore cost tiles (Camp: 2,566 vs 2,641 inside the perimeter) but do not move any number.
+- An independent recomputation of the fire-year cosine distances (through `block_cv.load_product`, not `severity_a480.tile_cosine`) gives the same r to 4 decimals at Creek, Dixie and Hermits Peak, every pair and product.
+- Spearman and RdNBR (`rdnbr_mean`) give the same signs and the same CI-excludes-0 pattern for TESSERA as the Pearson / dNBR headline.
+
+### Severity: no fire-year pair helps TESSERA
+
+Pearson r of cosine distance vs `dnbr_mean`, inside the perimeter, cross-pair set; Δr = pair − primary with paired 95% CI:
+
+| Fire (n) | Primary | | E−1→E0 | | | E0→E+1 | | |
+|---|---|---|---|---|---|---|---|---|
+| | **AlphaEarth** | **TESSERA** | AlphaEarth Δr | TESSERA Δr | TESSERA − AlphaEarth gain | AlphaEarth Δr | TESSERA Δr | TESSERA − AlphaEarth gain |
+| Camp (2,566) | 0.871 | 0.916 | −0.491 [−0.724, −0.320] | −0.450 [−0.581, −0.364] | +0.041 [−0.092, +0.189] | = primary | = primary | – |
+| Creek (6,665) | 0.687 | 0.897 | +0.045 [+0.001, +0.085] | −0.198 [−0.240, −0.157] | −0.243 [−0.292, −0.188] | +0.092 [+0.028, +0.152] | −0.025 [−0.037, −0.015] | −0.117 [−0.174, −0.054] |
+| Dixie (16,871) | 0.840 | 0.878 | +0.005 [−0.014, +0.024] | −0.311 [−0.353, −0.270] | −0.317 [−0.359, −0.276] | −0.026 [−0.052, +0.001] | −0.038 [−0.048, −0.027] | −0.012 [−0.042, +0.016] |
+| Hermits Peak (6,158) | 0.816 | 0.817 | −0.103 [−0.136, −0.073] | −0.061 [−0.096, −0.026] | +0.042 [+0.011, +0.075] | −0.169 [−0.203, −0.131] | −0.171 [−0.207, −0.132] | −0.002 [−0.048, +0.043] |
+| Marshall (107, no CI) | 0.003 | 0.130 | −0.040 | −0.320 | −0.281 | +0.094 | −0.009 | −0.103 |
+
+**Verdict, by the rule fixed above: partly met for both pairs, and only through Camp.** TESSERA gains at **none** of Creek, Dixie and Hermits Peak. It **loses** (CI below 0) at all three, in both pairs. The one condition that holds is "no gain at Camp", which E−1→E0 meets by losing (and E0→E+1 is Camp's primary). Read plainly: **the expectation is not supported**. For TESSERA, the primary pair gives the highest severity r at every large fire.
+
+- **E−1→E0 costs TESSERA the most at the mid-season fires:** Dixie −0.311 (E0 47% after ignition) and Creek −0.198 (32%). AlphaEarth holds steady there (Dixie +0.005) or gains (Creek +0.045), so E0 hurts TESSERA more than AlphaEarth (difference in differences −0.317 and −0.243, CIs exclude 0). At Dixie, AlphaEarth's 2020→2021 change ranks severity as well as its primary pair (0.845 vs 0.840), while TESSERA's falls to 0.566.
+- **E0→E+1 is close to the primary for TESSERA in California** (Creek −0.025, Dixie −0.038): TESSERA's fire-year embedding at Creek and Dixie behaves largely like a pre-fire one.
+- **Hermits Peak** (74% of E0 after ignition): both products lose in both pairs, most in E0→E+1 (−0.17 each), where the burn is already in E0 and the pair mostly sees the year after. In E−1→E0, TESSERA loses less than AlphaEarth (+0.042 [+0.011, +0.075]).
+- **Camp** (15% of E0 after ignition): 2017→2018 still carries some signal (r 0.380 AlphaEarth, 0.467 TESSERA) from the last seven weeks of 2018, far below the primary.
+- **AlphaEarth gains at Creek in both pairs** (+0.045, +0.092). Its primary-pair r there is the lowest of the large fires (0.687), and 013 traced part of that to a whole-scene shift between 2019 and 2021. Not part of the pre-registered question; reported as observed.
+
+### Extent (supporting evidence)
+
+Training-free AUC, burned vs control, cross-pair set. TESSERA ΔAUC against the primary:
+
+| Fire | E−1→E0 | E0→E+1 |
+|---|---|---|
+| Camp | −0.152 [−0.218, −0.095] | = primary |
+| Creek | −0.118 [−0.156, −0.086] | **+0.023 [+0.012, +0.036]** |
+| Dixie | −0.028 [−0.039, −0.018] | **+0.013 [+0.001, +0.027]** |
+| Hermits Peak | **+0.026 [+0.009, +0.044]** | −0.001 [−0.024, +0.022] |
+| Marshall (no CI) | −0.256 | −0.180 |
+
+- On extent, TESSERA gains in three fire-year cells (bold), from 0.01 to 0.03 AUC; on test A (low severity) by up to +0.059 (Hermits Peak E−1→E0) and +0.041 (Creek E0→E+1). Extent does not decide the verdict (rule above).
+- **AlphaEarth's extent lead (013) flips in one cell:** at Creek E0→E+1, TESSERA 0.985 vs AlphaEarth 0.970, difference +0.015 [+0.006, +0.026] (test A +0.026 [+0.010, +0.044]). At Hermits Peak E−1→E0, AlphaEarth still leads (−0.031 [−0.054, −0.014]), with a smaller gap than on the primary (−0.051). Dixie ties in every pair.
+- **ΔNDVI loss is not a fair reference in fire-year pairs.** It is signed, so where the later year is recovery it inverts (Hermits Peak 2022→2023: AUC 0.121), and where E0's Jun–Sep composite is pre-fire it is near or below chance (Creek 2019→2020: 0.348; Camp 2017→2018: 0.438). Cosine distance is unsigned and counts regrowth as change.
 
 ## Alternatives considered
 
@@ -90,3 +137,6 @@ Per-tile tables for the fire-year pairs: `data/interim/severity_a480/{fire}_{pre
 - Beyond-NDVI (011) rows for fire-year pairs are not run here (#69 is editing `beyond_ndvi.py`). If added later, they use the cross-pair set.
 - Pairs ending in 2022 or later inherit the Landsat 9 change in `ndvi_n_obs` (011); this touches only the ΔNDVI reference row.
 - The poster reports fire-year pairs as a sensitivity panel or caption, not in the headline numbers.
+- **Poster message (#34):** skipping the fire year does not understate TESSERA. In change pairs of annual embeddings, a pair that includes E0 lowers TESSERA's severity r at every large fire (by 0.03–0.31), more than AlphaEarth's at Creek and Dixie. The primary pairs are, if anything, TESSERA's best case for severity. On extent, a fire-year pair can add 0.01–0.03 AUC to TESSERA and closes AlphaEarth's lead at Creek (E0→E+1), but does not change the overall picture of 013.
+- **What this does not test:** the fire-year embedding as a single-year input (e.g. a classifier on E0 alone, or burn timing). Only change between two annual embeddings is scored here; a statement about the TESSERA paper's E0 finding should be limited to that.
+- The ΔNDVI loss row is uninformative for fire-year pairs (signed, inverts on recovery); do not quote it as a baseline for these pairs.
