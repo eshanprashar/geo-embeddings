@@ -254,7 +254,7 @@ python src/data/ingest_clay.py --report                                   # cove
 
 ## Temporal Alignment & Embedding Resolution
 
-AlphaEarth and TESSERA produce **annual** (calendar-year) embeddings. For fires that ignite mid-year, the fire-year (E0) embedding mixes pre- and post-fire conditions. The primary pairs avoid the fire year. The TESSERA paper (arXiv 2609.25731) finds E0 is the most informative year for TESSERA, so pairs that include E0 are run as a sensitivity condition (decision 002, `docs/decisions/002-fire-year-condition.md`; `src/analysis/fire_year_a480.py`); primary pairs stay the headline. Clay embeds a single image, so its "year" is a composite we define (decision 003).
+AlphaEarth and TESSERA produce **annual** (calendar-year) embeddings. For fires that ignite mid-year, the fire-year (E0) embedding mixes pre- and post-fire conditions. The primary pairs avoid the fire year. Knezevic et al. (arXiv 2609.25731) find TESSERA's E0 embedding separates burned from unburned best, so pairs that include E0 are run as a sensitivity condition (decision 002, `docs/decisions/002-fire-year-condition.md`; `src/analysis/fire_year_a480.py`); primary pairs stay the headline. Result: in change pairs, E0 lowers TESSERA's severity r at every large fire; this scores a different readout from Knezevic et al. (single-year E0 input, burned vs unburned) and does not contradict it. Clay embeds a single image, so its "year" is a composite we define (decision 003).
 
 ### Primary Year Pairs
 
