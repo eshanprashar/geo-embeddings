@@ -296,5 +296,6 @@ EXPECTED_N_PIXELS = {
     "clay": CLAY_EXPECTED_PATCHES,          # ~80 m patches
     "clay_b": CLAY_EXPECTED_PATCHES,        # Camp recipe B, sensitivity only (decision 003)
     "ndvi": 256,         # 30 m Landsat pixels
+    "s2a": 2304,         # 10 m pixels of the Clay recipe A frame (same-scene S2 indices, decision 015)
 }
 GRID_COVERAGE_MIN = 0.9

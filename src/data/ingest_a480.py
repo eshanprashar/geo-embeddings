@@ -20,6 +20,10 @@ Output: data/processed/{product}/{fire}_{year}_a480.parquet (or, with --staging,
           ndvi_max       float               null if n_pixels == 0
           ndvi_n_obs     float               mean over the tile's pixels of the number of clear
                                              Jun–Sep observations (decision 006; 0 for pixels with none)
+        s2a (decision 015) has two scalar bands, each with mean/_std/_min/_max:
+          nbr, nbr_std, nbr_min, nbr_max     same-scene Sentinel-2 NBR (B8A, B12), clear pixels
+          ndvi, ndvi_std, ndvi_min, ndvi_max same-scene Sentinel-2 NDVI (B8, B4), clear pixels
+          clear_frac     float               share of the tile's 10 m frame pixels that are clear
 
 A fire-year is ingested only when every chunk is present. Existing outputs are
 kept unless --force. The 500 m files ({fire}_alphaearth_{year}_500.parquet,
@@ -30,6 +34,7 @@ Usage (from the project root):
     python src/analysis/check_a480.py --staging            # check the staged run
     python src/data/ingest_a480.py --force                 # then replace data/processed
     python src/data/ingest_a480.py --product ndvi --fire camp_fire --years 2018 2019
+    python src/data/ingest_a480.py --product s2a --download     # decision 015, recipe A fire-years only
 """
 
 import argparse
@@ -47,7 +52,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from constants import A480_STAGING_DIR, DATA_ROOT, FIRES, PROCESSED_DIR
 from grid import load_grid
-from export_a480 import EXTRA_BANDS, PRODUCTS, YEARS, n_chunks, output_names, task_description
+from export_a480 import EXTRA_BANDS, PRODUCTS, YEARS, n_chunks, output_names, product_years, task_description
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
@@ -176,13 +181,15 @@ def to_contract(raw: pd.DataFrame, grid_ids: pd.Series, product: str, fire_key: 
         "n_pixels": pa.array(n_pixels),
     }
     suffix = {"mean": "", "stdDev": "_std", "min": "_min", "max": "_max"}
-    for stat, (v, need) in stats.items():
-        if product == "alphaearth":
+    if product == "alphaearth":
+        for stat, (v, need) in stats.items():
             columns[f"embedding{suffix[stat]}"] = pa.array(
                 [r if ok else None for r, ok in zip(v.astype("float32"), need)], type=pa.list_(pa.float32())
             )
-        else:
-            columns[f"ndvi{suffix[stat]}"] = pa.array(np.where(need, v[:, 0], np.nan), from_pandas=True)
+    else:  # scalar bands (ndvi: NDVI; s2a: nbr, ndvi), one column per band and statistic
+        for i, band in enumerate(bands):
+            for stat, (v, need) in stats.items():
+                columns[f"{band.lower()}{suffix[stat]}"] = pa.array(np.where(need, v[:, i], np.nan), from_pandas=True)
     for src, out in extra_cols.items():
         columns[out] = pa.array(df[src].to_numpy(dtype="float64"), from_pandas=True)
     return pa.table(columns)
@@ -194,7 +201,7 @@ def ingest(products: list[str], fires: list[str], years: list[int], force: bool,
         grid_ids = load_grid(fire_key)["tile_id"]
         for product in products:
             expected = PRODUCTS[product]["expected_pixels"]
-            for year in years:
+            for year in product_years(product, fire_key, years):
                 out = output_path(product, fire_key, year, root)
                 if out.exists() and not force:
                     skipped += 1

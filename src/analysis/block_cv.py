@@ -147,13 +147,17 @@ def _as_matrix(series: pd.Series) -> np.ndarray:
     return out
 
 
-def load_product(product: str, fire_key: str, year: int, feature_set: str) -> tuple[pd.DataFrame, np.ndarray]:
-    """(tile_id + n_pixels frame, feature matrix) for one product file, rows in grid order."""
+def load_product(product: str, fire_key: str, year: int, feature_set: str,
+                 column: str | None = None) -> tuple[pd.DataFrame, np.ndarray]:
+    """
+    (tile_id + n_pixels frame, feature matrix) for one product file, rows in grid order.
+    `column` picks the value column of a file with several (s2a: `nbr` or `ndvi`, decision 015).
+    """
     path = product_path(product, fire_key, year)
     if not path.exists():
         raise FileNotFoundError(path)
     df = pd.read_parquet(path)
-    base = base_column(df.columns)
+    base = column or base_column(df.columns)
     cols = [base] if feature_set == "mean" else [base, f"{base}_std", f"{base}_min", f"{base}_max"]
     X = np.hstack([_as_matrix(df[c]) for c in cols])
     return df[["tile_id", "n_pixels"]].reset_index(drop=True), X
@@ -206,14 +210,16 @@ def tile_table(fire_key: str, pre: int, post: int) -> pd.DataFrame:
     return t
 
 
-def change_data(product: str, fire_key: str, pre: int, post: int, feature_set: str, t: pd.DataFrame | None = None):
+def change_data(product: str, fire_key: str, pre: int, post: int, feature_set: str, t: pd.DataFrame | None = None,
+                column: str | None = None):
     """
     Tile table with `product_ok` (covered in both years), and the difference matrix post − pre.
-    Pass a `tile_table()` result as `t` to reuse it across products (a copy is returned).
+    Pass a `tile_table()` result as `t` to reuse it across products (a copy is returned), and
+    `column` to pick one value column of a multi-column product (see `load_product`).
     """
     t = tile_table(fire_key, pre, post) if t is None else t.copy()
-    a, Xa = load_product(product, fire_key, pre, feature_set)
-    b, Xb = load_product(product, fire_key, post, feature_set)
+    a, Xa = load_product(product, fire_key, pre, feature_set, column)
+    b, Xb = load_product(product, fire_key, post, feature_set, column)
     if not (a["tile_id"].equals(t["tile_id"]) and b["tile_id"].equals(t["tile_id"])):
         raise ValueError(f"{product} {fire_key}: product rows are not in grid order")
     need = GRID_COVERAGE_MIN * EXPECTED_N_PIXELS[product]

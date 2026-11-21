@@ -1,5 +1,6 @@
 """
-export_a480.py — AlphaEarth embeddings and Landsat NDVI on the canonical a480 grid (#20).
+export_a480.py — AlphaEarth embeddings, Landsat NDVI and same-scene Sentinel-2 indices on
+the canonical a480 grid (#20, #78).
 
 Decision 001 (docs/decisions/001-canonical-grid.md) fixes the grid and the
 output contract. This script launches the Earth Engine exports;
@@ -25,6 +26,12 @@ For each (product, fire, year):
                    (SR_QA_AEROSOL bits 6–7 == 3: smoke). Bands: NDVI (median of
                    the clear observations) and n_obs (number of clear
                    observations per pixel, 0 if none).
+       s2a         Same-scene Sentinel-2 indices (decision 015): NBR (B8A, B12) and
+                   NDVI (B8, B4) per pixel on the exact Clay recipe A image
+                   (export_s2_clay.recipe_a_image, date from clay_inputs/manifest.csv),
+                   clear pixels only (decision 003 mask), reduced at 10 m on the
+                   recipe A frame lattice (the pixels Clay saw). Extra band `clear`
+                   (unmasked) → clear_frac. Primary fire-years only.
   4. Each chunk is exported to Drive as CSV, without geometry:
        Drive folder {product}_a480/, file {fire}_{product}_{year}_a480_chunk{NNN}.csv
      Launched task IDs are appended to data/raw/gee_tasks/a480_tasks.jsonl.
@@ -35,6 +42,8 @@ Usage (from the project root):
     python src/data/export_a480.py                    # launch all products, fires, years
     python src/data/export_a480.py --status           # state of the a480 tasks
     python src/data/export_a480.py --smoke-report --fire dixie_fire --years 2020
+    python src/data/export_a480.py --product s2a --verify --fire camp_fire --years 2019
+    python src/data/export_a480.py --product s2a      # the 10 recipe A fire-years (decision 015)
 """
 
 import argparse
@@ -49,6 +58,7 @@ from datetime import datetime, timezone
 import ee
 import geopandas as gpd
 import numpy as np
+import pandas as pd
 from pyproj import Transformer
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -67,6 +77,7 @@ from constants import (
     LANDSAT_9,
 )
 from grid import load_grid
+from export_s2_clay import OUT_DIR as CLAY_INPUTS_DIR, frame, recipe_a_image, s2_collection, frame_geometry
 from export_ndvi import SEASON_END_MONTH, SEASON_START_MONTH, compute_landsat_ndvi  # same QA mask as the 500 m run
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -79,10 +90,12 @@ YEARS = list(range(2017, 2025))
 PRODUCTS = {
     "alphaearth": {"scale": 10, "bands": EMBEDDING_BANDS, "proj_band": EMBEDDING_BANDS[0], "expected_pixels": 2304},
     "ndvi": {"scale": 30, "bands": ["NDVI"], "proj_band": "SR_B4", "expected_pixels": 256},
+    # Decision 015: 10 m pixels of the recipe A frame; projection from export_s2_clay.frame()
+    "s2a": {"scale": 10, "bands": ["nbr", "ndvi"], "proj_band": None, "expected_pixels": 2304},
 }
 # Extra bands reduced with the product but not part of its value/std/count:
 # their tile mean is written to the named column.
-EXTRA_BANDS = {"ndvi": {"n_obs": "ndvi_n_obs"}}
+EXTRA_BANDS = {"ndvi": {"n_obs": "ndvi_n_obs"}, "s2a": {"clear": "clear_frac"}}
 
 # SR_QA_AEROSOL bits 6–7 are the aerosol level: 0 climatology, 1 low, 2 medium,
 # 3 high (Landsat 8/9 C2 L2; checked in the Earth Engine catalog 2026-11-15).
@@ -133,6 +146,14 @@ def grid_region(grid: gpd.GeoDataFrame) -> ee.Geometry:
 # ---------------------------------------------------------------------------
 # Images
 # ---------------------------------------------------------------------------
+def source(product: str, fire_key: str, year: int, region: ee.Geometry) -> tuple[ee.Image, dict]:
+    """(image to reduce, projection to reduce in: {'crs', 'crsTransform', 'counts', 'n_images'})."""
+    if product == "s2a":
+        return s2a_image(fire_key, year), s2a_projection(fire_key, year)
+    image, col = source_image(product, year, region)
+    return image, native_projection(col, product)
+
+
 def source_image(product: str, year: int, region: ee.Geometry) -> tuple[ee.Image, ee.ImageCollection]:
     """(image to reduce, source collection whose pixels define the native projection)."""
     if product == "alphaearth":
@@ -147,6 +168,49 @@ def source_image(product: str, year: int, region: ee.Geometry) -> tuple[ee.Image
         clear = col.map(clear_ndvi)
         return ndvi_bands(clear), col
     raise ValueError(f"Unknown product '{product}'")
+
+
+# ---------------------------------------------------------------------------
+# s2a: same-scene Sentinel-2 indices on the Clay recipe A image (decision 015)
+# ---------------------------------------------------------------------------
+def recipe_a_dates() -> dict[tuple[str, int], str]:
+    """(fire, year) → recipe A acquisition date, from data/processed/clay_inputs/manifest.csv (decision 003)."""
+    m = pd.read_csv(CLAY_INPUTS_DIR / "manifest.csv")
+    m = m[m["recipe"] == "A"]
+    return {(r["fire"], int(r["year"])): r["dates"] for _, r in m.iterrows()}
+
+
+def product_years(product: str, fire_key: str, years: list[int]) -> list[int]:
+    """Years to export / ingest: every requested year, except s2a, which exists only for recipe A fire-years."""
+    if product != "s2a":
+        return years
+    dates = recipe_a_dates()
+    return [y for y in years if (fire_key, y) in dates]
+
+
+def s2a_image(fire_key: str, year: int) -> ee.Image:
+    """
+    Per-pixel NBR = (B8A − B12)/(B8A + B12) and NDVI = (B8 − B4)/(B8 + B4) on the exact
+    recipe A image Clay embedded, masked to clear pixels (`clear` = 1, decision 003), plus
+    the unmasked `clear` band (its tile mean is clear_frac). Decision 015.
+    """
+    day = recipe_a_dates()[(fire_key, year)]
+    im = recipe_a_image(fire_key, day)
+    clear = im.select("clear")
+    spec = im.select(["nir08", "swir22", "nir", "red"]).toFloat()
+    nbr = spec.normalizedDifference(["nir08", "swir22"]).rename("nbr")
+    ndvi = spec.normalizedDifference(["nir", "red"]).rename("ndvi")
+    return nbr.addBands(ndvi).updateMask(clear.eq(1)).addBands(clear.toFloat().rename("clear"))
+
+
+def s2a_projection(fire_key: str, year: int) -> dict:
+    """The recipe A frame's 10 m lattice (export_s2_clay.frame): the pixels Clay saw."""
+    fr = frame(fire_key)
+    day = recipe_a_dates()[(fire_key, year)]
+    d = pd.Timestamp(day).date()
+    n = s2_collection(frame_geometry(fr), d, d + pd.Timedelta(days=1)).size().getInfo()
+    return {"crs": fr["crs"], "crsTransform": fr["transform"], "counts": {f"{fr['crs']} recipe A frame": n},
+            "n_images": n}
 
 
 def landsat_collection(year: int, region: ee.Geometry) -> ee.ImageCollection:
@@ -285,9 +349,8 @@ def launch(products: list[str], fires: list[str], years: list[int], dry_run: boo
         logger.info(f"[{fire_key}] {len(features):,} tiles → {k} chunk(s) per year")
 
         for product in products:
-            for year in years:
-                image, col = source_image(product, year, region)
-                proj = native_projection(col, product)
+            for year in product_years(product, fire_key, years):
+                image, proj = source(product, fire_key, year, region)
                 logger.info(
                     f"  {product} {year}: {proj['n_images']} source image(s), "
                     f"{proj['crs']} {proj['crsTransform']}"
@@ -394,8 +457,7 @@ def verify_tile(product: str, fire_key: str, year: int, tile_id: str | None = No
     bounds = row.geometry.bounds
     logger.info(f"Verify {product} {fire_key} {year} tile {tile_id}")
 
-    image, col = source_image(product, year, grid_region(grid))
-    proj = native_projection(col, product)
+    image, proj = source(product, fire_key, year, grid_region(grid))
     region = tile_rectangle(*bounds)
     ee_proj = dict(crs=proj["crs"], crsTransform=proj["crsTransform"], maxPixels=1e8)
 
@@ -538,7 +600,7 @@ def smoke_report(fire_key: str, year: int, out_dir: str = "results/a480_checks")
 # Entry point
 # ---------------------------------------------------------------------------
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Export AlphaEarth + NDVI on the a480 grid (decision 001).")
+    parser = argparse.ArgumentParser(description="Export AlphaEarth, NDVI and s2a on the a480 grid (decision 001).")
     parser.add_argument("--product", choices=[*PRODUCTS, "all"], default="all")
     parser.add_argument("--fire", choices=[*FIRES, "all"], default="all")
     parser.add_argument("--years", type=int, nargs="+", default=YEARS)
