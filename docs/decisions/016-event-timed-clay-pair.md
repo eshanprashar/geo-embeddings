@@ -1,6 +1,6 @@
 # 016: Event-timed Clay pair at Camp: windows, date rule, scoring
 
-**Status:** Proposed
+**Status:** Accepted (2026-11-22)
 **Date:** 2026-11-21 · **Issue:** #45 · **Amends:** 003
 
 ## Context
