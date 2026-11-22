@@ -32,6 +32,7 @@ Outputs (results/extent_a480/, gitignored):
   auc_delta.csv         AUC(product) − AUC(alphaearth), shared set, paired CI
   group_summary.csv     cosine distance by group (controls split by distance band), per product
   clay_cloud.csv        Clay controls with clear_frac < 0.9 in either year, and AUC without them
+  sensitivity_auc.csv   clay_b and clay_event vs clay (Camp; decisions 003, 016): AUC and paired difference
   trained.csv           LOFO and block-CV extent AUC from results/block_cv/{product}/headline.csv
   headline.md           one table for the poster: training-free (shared) + trained
   figures/extent_auc.png, figures/group_distributions.png
@@ -271,6 +272,46 @@ def extent_auc(tiles: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, pd.DataFra
     auc = pd.DataFrame(rows)
     auc["tile_set"] = auc["tile_set"].replace({"shared+ndvi": "shared"})  # ΔNDVI: shared tiles NDVI also covers
     return auc, pd.DataFrame(delta_rows)
+
+
+def sensitivity_auc(tiles: dict[str, pd.DataFrame], tests: tuple[str, ...] = (HEADLINE_TEST, HARD_TEST),
+                    keep: dict[str, np.ndarray] | None = None) -> pd.DataFrame:
+    """
+    Each sensitivity product against its headline product (severity_a480.SENSITIVITY_PRODUCTS:
+    clay_b and clay_event vs clay), on the headline shared tiles that the sensitivity product
+    also covers (as severity_a480.sensitivity_r). Rows per fire × test × product (base,
+    sensitivity, and sensitivity − base on the same resampled blocks). `keep` optionally
+    restricts each fire's tiles further (e.g. a cloud filter).
+    """
+    rows = []
+    for fire_key, df in tiles.items():
+        for sens, base in sev.SENSITIVITY_PRODUCTS.items():
+            if f"cos_{sens}" not in df.columns or f"cos_{base}" not in df.columns:
+                continue
+            cov = coverage(df, sev.headline_products(df) + [sens])
+            if keep is not None:
+                cov = cov & keep[fire_key]
+            for test in tests:
+                pos, neg = test_masks(df, test)
+                m = (pos | neg) & cov
+                d = df[m]
+                y = pos[m].astype(int)
+                n_pos, n_neg = int(y.sum()), int((1 - y).sum())
+                blocks = block_ids(d["ix"].to_numpy(), d["iy"].to_numpy())
+                n_blocks = int(blocks.max()) + 1 if len(blocks) else 0
+                enough = min(n_pos, n_neg) >= MIN_GROUP_N
+                x = {p: d[f"cos_{p}"].to_numpy(float) for p in (base, sens)}
+                est = {p: roc_auc_score(y, v) if enough else np.nan for p, v in x.items()}
+                boots = (boot_auc(x, y, blocks, boot_weights(n_blocks))
+                         if enough and n_blocks >= sev.MIN_BLOCKS else None)
+                b0 = {"fire": fire_key, "sensitivity": sens, "test": test, "n_pos": n_pos, "n_neg": n_neg, "n_blocks": n_blocks}
+                for p in (base, sens):
+                    lo, hi = ci(boots[p]) if boots else (np.nan, np.nan)
+                    rows.append({**b0, "product": p, "auc": est[p], "auc_lo": lo, "auc_hi": hi})
+                lo, hi = ci(boots[sens] - boots[base]) if boots else (np.nan, np.nan)
+                rows.append({**b0, "product": f"{sens}-{base}", "auc": est[sens] - est[base], "auc_lo": lo,
+                             "auc_hi": hi})
+    return pd.DataFrame(rows)
 
 
 # ---------------------------------------------------------------------------
@@ -525,6 +566,7 @@ def main() -> None:
     cnt = counts(tiles)
     groups = group_summary(tiles)
     cloud = clay_cloud(tiles)
+    sens = sensitivity_auc(tiles) if primary else pd.DataFrame()  # sensitivity products: primary pair only
     tr = trained(args.block_cv_dir, fires) if primary else pd.DataFrame()  # block_cv.py: primary pairs only
 
     auc.to_csv(args.out_dir / "auc.csv", index=False)
@@ -533,6 +575,8 @@ def main() -> None:
     groups.to_csv(args.out_dir / "group_summary.csv", index=False)
     if len(cloud):
         cloud.to_csv(args.out_dir / "clay_cloud.csv", index=False)
+    if len(sens):
+        sens.to_csv(args.out_dir / "sensitivity_auc.csv", index=False)
     tr.to_csv(args.out_dir / "trained.csv", index=False)
     headline_md(auc, tr, args.out_dir / "headline.md")
 
