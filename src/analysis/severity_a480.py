@@ -4,7 +4,9 @@ severity_a480.py — cosine distance vs MTBS severity on the canonical a480 grid
 Replaces the legacy 500 m pipeline (cosine_distance.py → correlate.py → visualize.py)
 for the poster. Rules are decision 009 (docs/decisions/009-severity-metric-rules.md):
 
-  - Pair: each fire's primary year pair (FIRE_YEAR_CONFIG). Fire-year pairs are #32.
+  - Pair: each fire's primary year pair (FIRE_YEAR_CONFIG). --pair scores a fire-year
+    pair (E−1→E0, E0→E+1; decision 002, #32) with the same rules, into its own --out-dir;
+    the cross-pair comparison itself is fire_year_a480.py.
   - Products: alphaearth, tessera (v1.1, decision 008) and clay once #26 writes it.
     tessera_v1 (legacy model) is used only in the old-vs-new table. clay_b (Camp,
     Clay recipe B; decision 003) is a sensitivity product: scored against clay (A)
@@ -25,6 +27,7 @@ for the poster. Rules are decision 009 (docs/decisions/009-severity-metric-rules
 Outputs:
   data/interim/severity_a480/{fire}_primary.parquet   per-tile cosine distance, labels, coverage flags
                                                       (rebuilt every run; about a second for all fires)
+  data/interim/severity_a480/{fire}_{pre}_{post}.parquet   the same for a fire-year pair (--pair)
   results/severity_a480/
     severity_r.csv        Pearson + Spearman with block-bootstrap CIs
     severity_delta_r.csv  r(product) - r(alphaearth), paired bootstrap CI
@@ -33,10 +36,14 @@ Outputs:
     class_auc.csv         AUC between neighbouring classes
     old_vs_new.csv / .md  500 m results → a480 (grid + reducer + labels, then model)
     figures/*.png
+    cloud_check.csv / .md with --cloud-check only (#69): headline r on the headline set, minus Clay-cloudy
+                          tiles (plain), and minus tiles within 2.56 km of them (neighbourhood)
 
 Usage (from the project root):
   python src/analysis/severity_a480.py                        # every table and figure
   python src/analysis/severity_a480.py --fire camp_fire --no-figures
+  python src/analysis/severity_a480.py --cloud-check          # only the Clay cloud check (#69)
+  python src/analysis/severity_a480.py --pair e0_e_plus1 --out-dir results/severity_a480_e0_e_plus1
 """
 
 import argparse
@@ -51,18 +58,22 @@ import pandas as pd
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from constants import (  # noqa: E402
+    CLAY_CHIP_PX,
     CLAY_EVENT_PRODUCT,
     CLAY_EVENT_ROLE,
+    CLAY_GSD_M,
     DATA_ROOT,
     DNBR6_CLASSES,
     FIRE_YEAR_CONFIG,
     EXPECTED_N_PIXELS,
     FIRES,
     GRID_COVERAGE_MIN,
+    GRID_TILE_SIZE_M,
     INTERIM_DIR,
     PROCESSED_DIR,
 )
 from grid import load_grid  # noqa: E402
+from utils import PAIR_NAMES, fire_year_pairs  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
@@ -99,13 +110,19 @@ def pair_keys(product: str, pre: int, post: int) -> tuple[int | str, int | str]:
     """File keys of a product's pre and post images: the primary years, or PAIR_KEYS (e.g. clay_event pre/post)."""
     return PAIR_KEYS.get(product, (pre, post))
 
-
-def tile_path(fire_key: str) -> Path:
-    return TILE_DIR / f"{fire_key}_primary.parquet"
+def tile_path(fire_key: str, pair: tuple[int, int] | None = None) -> Path:
+    """Per-tile table of a year pair: {fire}_primary.parquet for the primary pair, else {fire}_{pre}_{post}.parquet."""
+    if pair is None or tuple(pair) == tuple(FIRE_YEAR_CONFIG[fire_key]["primary"]):
+        return TILE_DIR / f"{fire_key}_primary.parquet"
+    return TILE_DIR / f"{fire_key}_{pair[0]}_{pair[1]}.parquet"
 
 
 def available(products: list[str], fire_key: str, pre: int, post: int) -> list[str]:
-    return [p for p in products if all(product_path(p, fire_key, k).exists() for k in pair_keys(p, pre, post))]
+    """Products with both images of the pair. A PAIR_KEYS product (clay_event) belongs to the primary pair
+    only: its pre/post files exist whatever pair is asked for, so it is never offered for a fire-year pair."""
+    primary = (pre, post) == tuple(FIRE_YEAR_CONFIG[fire_key]["primary"])
+    return [p for p in products if (primary or p not in PAIR_KEYS)
+            and all(product_path(p, fire_key, k).exists() for k in pair_keys(p, pre, post))]
 
 
 # ---------------------------------------------------------------------------
@@ -129,10 +146,19 @@ def tile_cosine(product: str, fire_key: str, pre: int, post: int, tile_ids: np.n
     return cos, n_min
 
 
-def build_tiles(fire_key: str) -> pd.DataFrame:
-    """One row per grid tile: grid flags, MTBS labels, and per product cos_/n_min_/ok_ columns."""
-    pre, post = FIRE_YEAR_CONFIG[fire_key]["primary"]
-    products = available(HEADLINE_PRODUCTS + [COMPARISON_PRODUCT] + list(SENSITIVITY_PRODUCTS), fire_key, pre, post)
+def build_tiles(fire_key: str, pair: tuple[int, int] | None = None, products: list[str] | None = None,
+                write: bool = True) -> pd.DataFrame:
+    """
+    One row per grid tile: grid flags, MTBS labels, and per product cos_/n_min_/ok_ columns.
+
+    pair: (pre, post); default the primary pair. products: default every product with both
+    years on disk; a given list must all be on disk. write=False leaves tile_path() untouched.
+    """
+    pre, post = pair if pair is not None else FIRE_YEAR_CONFIG[fire_key]["primary"]
+    if products is None:
+        products = available(HEADLINE_PRODUCTS + [COMPARISON_PRODUCT] + list(SENSITIVITY_PRODUCTS), fire_key, pre, post)
+    elif missing := sorted(set(products) - set(available(products, fire_key, pre, post))):
+        raise FileNotFoundError(f"{fire_key} {pre}→{post}: no a480 files for {missing}")
     grid = load_grid(fire_key)
     df = pd.DataFrame(grid.drop(columns="geometry"))
     df["fire_key"], df["pre_year"], df["post_year"] = fire_key, pre, post
@@ -153,8 +179,9 @@ def build_tiles(fire_key: str) -> pd.DataFrame:
         df[f"ok_{p}"] = (n_min >= COVERAGE * EXPECTED[p]) & ~np.isnan(cos)
         logger.info(f"{fire_key} {p} {pre}→{post}: {int(df[f'ok_{p}'].sum()):,}/{len(df):,} tiles ≥ 90% covered")
 
-    TILE_DIR.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(tile_path(fire_key), index=False)
+    if write:
+        TILE_DIR.mkdir(parents=True, exist_ok=True)
+        df.to_parquet(tile_path(fire_key, (pre, post)), index=False)
     return df
 
 
@@ -352,6 +379,118 @@ def sensitivity_r(tiles: dict[str, pd.DataFrame]) -> pd.DataFrame:
                             row[f"{k}_lo"], row[f"{k}_hi"] = ci(b) if b is not None else (np.nan, np.nan)
                         rows.append(row)
     return pd.DataFrame(rows)
+
+
+# ---------------------------------------------------------------------------
+# Cloud check (#69, a sensitivity result, never the headline)
+#
+# Clay recipe A embeds one Sentinel-2 scene per year, and cloud is QA only (decision
+# 003): cloudy pixels enter the encoder as they are. `clear_frac` (tile mean of the
+# patch clear fraction) flags a tile's own cloud. Within a 2.56 km chip every patch
+# attends to every other (decision 010), so a cloud can also move the embedding of a
+# clear tile up to about one chip width away. Two variants, reported separately:
+#   plain          drop tiles with clear_frac < 0.9 in either pair year
+#   neighbourhood  also drop tiles whose centre is within 2.56 km of such a tile's centre
+# Every product is scored on the same reduced tiles, so the change is like-for-like.
+# Only cloud on grid tiles is seen: a cloud just outside the 2 km ring is not.
+# ---------------------------------------------------------------------------
+CLOUD_PRODUCT = "clay"
+CLOUD_CLEAR_MIN = 0.9                          # cloudy: clear_frac below this in either year (#69)
+CLOUD_NEIGHBOUR_M = CLAY_CHIP_PX * CLAY_GSD_M  # 2,560 m: one Clay chip side
+CLOUD_VARIANTS = ["headline", "plain", "neighbourhood"]
+CLOUD_DIFFS = [("clay", "alphaearth"), ("clay", "tessera"), ("tessera", "alphaearth")]
+
+
+def cloud_flags(df: pd.DataFrame, fire_key: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(min clear_frac over the pair years, cloudy, near a cloudy tile incl. itself), in grid order."""
+    from scipy.spatial import cKDTree
+
+    pre, post = int(df["pre_year"].iat[0]), int(df["post_year"].iat[0])
+    clear = []
+    for year in (pre, post):
+        q = pd.read_parquet(product_path(CLOUD_PRODUCT, fire_key, year), columns=["tile_id", "clear_frac"])
+        if not np.array_equal(q["tile_id"].to_numpy(), df["tile_id"].to_numpy()):
+            raise ValueError(f"{CLOUD_PRODUCT} {fire_key} {year}: tiles differ from the grid file")
+        clear.append(q["clear_frac"].to_numpy(float))
+    clear_min = np.fmin(*clear)  # NaN only where n_pixels == 0, which fails coverage anyway
+    cloudy = clear_min < CLOUD_CLEAR_MIN
+    near = cloudy.copy()
+    if cloudy.any():
+        xy = np.c_[df["ix"].to_numpy(), df["iy"].to_numpy()].astype(float) * GRID_TILE_SIZE_M
+        dist, _ = cKDTree(xy[cloudy]).query(xy, distance_upper_bound=CLOUD_NEIGHBOUR_M * 1.001)
+        near = dist <= CLOUD_NEIGHBOUR_M
+    return clear_min, cloudy, near
+
+
+def cloud_check(tiles: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """
+    Headline r (inside the perimeter, shared tiles, dnbr_mean) per fire on the headline set and on the
+    two cloud-reduced sets, with block-bootstrap CIs, and paired differences between products.
+    """
+    from scipy import stats
+
+    rows = []
+    for fire_key, df in tiles.items():
+        products = headline_products(df)
+        if CLOUD_PRODUCT not in products:
+            continue
+        _, cloudy, near = cloud_flags(df, fire_key)
+        base = tile_mask(df, products, HEADLINE_SUBSET, HEADLINE_TARGET)
+        drops = {"headline": np.zeros(len(df), bool), "plain": cloudy, "neighbourhood": near}
+        for variant in CLOUD_VARIANTS:
+            m = base & ~drops[variant]
+            d = df[m]
+            y = d[HEADLINE_TARGET].to_numpy(float)
+            x = {p: d[f"cos_{p}"].to_numpy() for p in products}
+            blocks, w = _boot_setup(d)
+            fns = {"pearson": stats.pearsonr, "spearman": stats.spearmanr}
+            est = {k: {p: float(fn(x[p], y)[0]) for p in products} for k, fn in fns.items()}
+            boots = {k: boot_r(x, y, blocks, w, k == "spearman") if w is not None else None for k in fns}
+            info = {"fire": fire_key, "variant": variant, "n": int(m.sum()), "n_dropped": int((base & ~m).sum()),
+                    "n_cloudy_grid": int(cloudy.sum()), "n_near_grid": int(near.sum()),
+                    "n_blocks": int(blocks.max()) + 1 if len(blocks) else 0}
+            pairs = [(p, None) for p in products] + [(a, b) for a, b in CLOUD_DIFFS if a in products and b in products]
+            for a, b in pairs:
+                row = {**info, "product": a if b is None else f"{a}-{b}"}
+                for k in fns:
+                    row[f"{k}_r"] = est[k][a] - (est[k][b] if b else 0.0)
+                    bb = None if boots[k] is None else boots[k][a] - (boots[k][b] if b else 0.0)
+                    row[f"{k}_lo"], row[f"{k}_hi"] = ci(bb) if bb is not None else (np.nan, np.nan)
+                rows.append(row)
+    out = pd.DataFrame(rows)
+    # change of each row against the headline set (point estimates; the tile sets are nested, not paired)
+    head = out[out["variant"] == "headline"].set_index(["fire", "product"])["pearson_r"]
+    out["pearson_change_vs_headline"] = out["pearson_r"].to_numpy() - head.reindex(
+        pd.MultiIndex.from_frame(out[["fire", "product"]])).to_numpy()
+    return out
+
+
+def write_cloud_check_md(cc: pd.DataFrame, path: Path) -> None:
+    def cell(r: pd.Series, signed: bool = False) -> str:
+        f = (lambda v: f"{v:+.3f}") if signed else (lambda v: f"{v:.3f}")
+        return f(r["pearson_r"]) + ("" if pd.isna(r["pearson_lo"]) else f" [{f(r['pearson_lo'])}, {f(r['pearson_hi'])}]")
+
+    cols = [("alphaearth", False), ("tessera", False), ("clay", False), ("clay-alphaearth", True),
+            ("clay-tessera", True)]
+    lines = ["| Fire | Tile set | n (dropped) | AlphaEarth | TESSERA v1.1 | Clay | Clay − AlphaEarth | Clay − TESSERA | "
+             "Clay − AlphaEarth, change vs headline |", "|---|---|---|---|---|---|---|---|---|"]
+    for (fire_key, variant), s in cc.groupby(["fire", "variant"], sort=False):
+        s = s.set_index("product")
+        cells = [cell(s.loc[p], signed) if p in s.index else "" for p, signed in cols]
+        gap = s.loc["clay-alphaearth", "pearson_change_vs_headline"] if "clay-alphaearth" in s.index else np.nan
+        lines.append(f"| {FIRE_YEAR_CONFIG[fire_key]['label']} | {variant} | {int(s['n'].iat[0]):,} "
+                     f"({int(s['n_dropped'].iat[0]):,}) | " + " | ".join(cells) +
+                     f" | {'' if variant == 'headline' or pd.isna(gap) else f'{gap:+.3f}'} |")
+    lines += [
+        "",
+        f"Pearson r of primary-pair cosine distance vs `{HEADLINE_TARGET}`, `{HEADLINE_SUBSET}`, decision 009 rules "
+        "(shared tiles, 95% spatial block bootstrap, 5.76 km blocks; differences on the same resampled blocks; no CI "
+        "below 10 blocks). **headline:** the decision 009 set. **plain:** minus tiles whose Clay `clear_frac` is "
+        f"< {CLOUD_CLEAR_MIN} in either pair year. **neighbourhood:** also minus tiles whose centre is within "
+        f"{CLOUD_NEIGHBOUR_M:,} m (one Clay chip) of such a tile. Every product is scored on the same tiles in each "
+        "row. A sensitivity result (#69), not the headline. Spearman is in `cloud_check.csv`.",
+    ]
+    path.write_text("\n".join(lines) + "\n")
 
 
 def _auc(lo: np.ndarray, hi: np.ndarray) -> float:
@@ -639,7 +778,8 @@ def figures(tiles, r, summary, ovn, fig_dir: Path) -> None:
         fig_scatter(tiles, r, target, fig_dir / f"scatter_{target}.png")
     fig_classes(tiles, summary, fig_dir / "class_distributions.png")
     fig_r(r, fig_dir / "r_by_fire.png")
-    fig_old_vs_new(ovn, fig_dir / "old_vs_new.png")
+    if len(ovn):
+        fig_old_vs_new(ovn, fig_dir / "old_vs_new.png")
 
 
 # ---------------------------------------------------------------------------
@@ -669,22 +809,44 @@ def write_old_vs_new_md(ovn: pd.DataFrame, path: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Cosine distance vs MTBS severity on the a480 grid (#29).")
     parser.add_argument("--fire", nargs="+", choices=list(FIRES), default=list(FIRES))
+    parser.add_argument("--pair", choices=list(PAIR_NAMES), default="primary",
+                        help="year pair (decision 002); a fire-year pair needs its own --out-dir")
     parser.add_argument("--out-dir", type=Path, default=OUT_DIR)
     parser.add_argument("--no-figures", action="store_true")
+    parser.add_argument("--cloud-check", action="store_true",
+                        help="Only the Clay cloud check (#69): cloud_check.csv / .md; no other table or figure.")
     args = parser.parse_args()
+    primary = args.pair == "primary"
+    if args.cloud_check and not primary:
+        parser.error(f"--cloud-check is primary-pair only: {CLOUD_PRODUCT} has no fire-year files (decision 002)")
+    if not primary and args.out_dir.resolve() == OUT_DIR.resolve():
+        parser.error(f"--pair {args.pair}: {OUT_DIR} holds the primary-pair headline; pass another --out-dir")
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
-    tiles = {f: build_tiles(f) for f in args.fire}
+    fires = [f for f in args.fire if args.pair in fire_year_pairs(FIRE_YEAR_CONFIG[f])]
+    if skipped := sorted(set(args.fire) - set(fires)):
+        logger.info(f"{args.pair} equals the primary pair at {skipped}; skipped")
+    tiles = {f: build_tiles(f, fire_year_pairs(FIRE_YEAR_CONFIG[f])[args.pair]) for f in fires}
+    if args.cloud_check:
+        cc = cloud_check(tiles)
+        if cc.empty:
+            raise SystemExit(f"No {CLOUD_PRODUCT} files for the chosen fires")
+        cc.to_csv(args.out_dir / "cloud_check.csv", index=False)
+        write_cloud_check_md(cc, args.out_dir / "cloud_check.md")
+        print((args.out_dir / "cloud_check.md").read_text())
+        logger.info(f"Wrote {args.out_dir}/cloud_check.csv, cloud_check.md")
+        return
     r, delta = severity_r(tiles)
     summary, auc = class_tables(tiles)
-    ovn = old_vs_new(tiles, r)
+    ovn = old_vs_new(tiles, r) if primary else pd.DataFrame()  # legacy and v1.0 results exist for primary pairs only
     r.to_csv(args.out_dir / "severity_r.csv", index=False)
     delta.to_csv(args.out_dir / "severity_delta_r.csv", index=False)
     summary.to_csv(args.out_dir / "class_summary.csv", index=False)
     auc.to_csv(args.out_dir / "class_auc.csv", index=False)
-    ovn.to_csv(args.out_dir / "old_vs_new.csv", index=False)
-    write_old_vs_new_md(ovn, args.out_dir / "old_vs_new.md")
-    sens = sensitivity_r(tiles)
+    if primary:
+        ovn.to_csv(args.out_dir / "old_vs_new.csv", index=False)
+        write_old_vs_new_md(ovn, args.out_dir / "old_vs_new.md")
+    sens = sensitivity_r(tiles) if primary else pd.DataFrame()  # sensitivity products: primary pair only
     if len(sens):
         sens.to_csv(args.out_dir / "sensitivity_r.csv", index=False)
 
@@ -703,8 +865,9 @@ def main() -> None:
               .to_string(index=False))
     print("\nAUC between neighbouring dnbr6 classes:")
     print(auc.pivot_table(index=["fire", "classes"], columns="product", values="auc", sort=False).round(3).to_string())
-    print("\nOld vs new:")
-    print((args.out_dir / "old_vs_new.md").read_text())
+    if primary:
+        print("\nOld vs new:")
+        print((args.out_dir / "old_vs_new.md").read_text())
 
     if not args.no_figures:
         figures(tiles, r, summary, ovn, args.out_dir / "figures")

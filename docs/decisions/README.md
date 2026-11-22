@@ -11,6 +11,7 @@ Keep this table current: add a row when a record is written, and update the stat
 | # | Decision | Status | Issue | Downstream handoff |
 |---|---|---|---|---|
 | [001](001-canonical-grid.md) | Canonical 480 m grid on the MTBS lattice, 2 km ring, output contract (amended by 005) | Accepted 2026-11-15 | #19 | #20, #21, #22, #26, #28, #29, #30 |
+| [002](002-fire-year-condition.md) | Fire-year condition: E−1→E0 and E0→E+1 pairs for AlphaEarth and TESSERA as a sensitivity result; primary pairs stay the headline; cross-pair tile set and union control window for paired differences; expectation and verdict rule fixed before running | Accepted 2026-11-21 | #32 | #34 |
 | [003](003-clay-input.md) | Clay input: Sentinel-2 date-matched scene (A) for every fire if it qualifies for all 10 fire-years, else Jun–Sep median (B); outcome A; Camp runs both; S2 cloud + smoke mask; model inputs, chip lattice, nodata patch rule | Accepted 2026-11-18 | #24 | #25, #26 |
 | [004](004-change-readouts.md) | Difference vector → PCA → linear model; LOFO headline, block CV b = 12 tiles (5.76 km), k = all headline (k = 10 reported), r beside R² under LOFO, mean-only default, other-fire control rule | Accepted 2026-11-19 | #30 | #28, #29, #31, #32 |
 | [005](005-tile-pooling-stats.md) | Tile pooling stores per-dimension std, min and max alongside the mean (amends 001) | Accepted 2026-11-15 | #38 | #20, #21, #26 |
@@ -22,7 +23,8 @@ Keep this table current: add a row when a record is written, and update the stat
 | [011](011-beyond-ndvi-test.md) | Beyond-NDVI test: Q1 r of cosine distance / ‖d‖ with NDVI loss; Q2 ΔNDVI alone vs ΔNDVI + embedding PCs (ΔNDVI bypasses the PCA) on shared tiles and the same folds, gain with paired block-bootstrap CIs; LOFO Δr is the transfer gain | Accepted 2026-11-19 | #31 | #32, #34 |
 | [012](012-clay-go-no-go.md) | Clay go/no-go at Camp: go (r = 0.931 [0.910, 0.948], scar visible); Clay is the third headline product at all five fires, recipe B stays Camp sensitivity, #45 unblocked | Accepted 2026-11-19 | #26 | #27, #28, #29, #30, #31, #32, #34, #45 |
 | [013](013-extent-metric-rules.md) | Extent metrics: burned vs control from `tile_table()`, training-free cosine-distance AUC on shared tiles with 5.76 km block-bootstrap CIs; harder test A = low-severity burned (headline), B = partly burned (second row); ΔNDVI reference; trained AUC read from block_cv | Accepted 2026-11-20 | #28 | #34 |
-| [014](014-event-timed-clay-pair.md) | Event-timed Clay pair at Camp (amends 003): pre 1 Oct – 7 Nov 2018, post 26 Nov – 31 Dec 2018, clearest date under 003's mask (ties → nearer the event), stop-and-ask checks; product `clay_event` scored against `clay` with 009/013 rules on the same tiles | Proposed | #45 | #34 |
+| [014](014-held-out-fires.md) | Held-out fires: seven selection criteria; Cameron Peak (CO 2020), Moose (ID 2022), Schneider Springs (WA 2021); train on the five, test once, no tuning, reported separately; drop rule by data availability (26 Nov) | Accepted 2026-11-21 | #80 | held-out stage issues, #34 |
+| [016](016-event-timed-clay-pair.md) | Event-timed Clay pair at Camp (amends 003): pre 1 Oct – 7 Nov 2018, post 26 Nov – 31 Dec 2018, clearest date under 003's mask (ties → nearer the event), stop-and-ask checks; product `clay_event` scored against `clay` with 009/013 rules on the same tiles | Proposed | #45 | #34 |
 
 ## Handoff to downstream issues
 

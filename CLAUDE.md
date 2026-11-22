@@ -33,6 +33,14 @@ Track cosine distance to the pre-fire baseline annually from the fire year throu
 | Marshall | CO | 2021 | ~6K | Ecosystem transfer test |
 | Hermits Peak | NM | 2022 | 341K | Ecosystem transfer test |
 
+**Held-out fires** (decision 014; never in headline runs or five-fire medians): train on the five above, test once on each.
+
+| Fire | State | Year | Acres | Region |
+|------|-------|------|-------|--------|
+| Cameron Peak | CO | 2020 | 209K | Southern Rockies subalpine |
+| Moose | ID | 2022 | 142K | Northern Rockies mixed conifer |
+| Schneider Springs | WA | 2021 | 115K | Eastern Cascades dry conifer |
+
 All years span 2017–2024 (full AlphaEarth embedding availability).
 
 ---
@@ -83,13 +91,14 @@ geo-embeddings/
 ├── docs/
 │   ├── plans/                       # Workplans (active: 2026-12-conference.md)
 │   ├── decisions/                   # Decision records NNN-title.md
+│   ├── research/                    # Dated research notes behind decisions (e.g. 2026-11-held-out-fires/ for 014)
 │   ├── gotchas.md                   # Known pitfalls and fixes
 │   ├── glossary.md                  # Project jargon: fire science, data, engineering, modeling, business
 │   └── papers/                      # Reference papers (gitignored)
 │
 ├── src/                             # Scripts (run directly, not a package)
 │   ├── constants.py                 # FIRES dict, paths, grid and model constants
-│   ├── utils.py                     # get_utm_epsg(), pre_years(), post_years()
+│   ├── utils.py                     # get_utm_epsg(), pre_years(), post_years(), fire_year_pairs()
 │   ├── grid.py                      # Canonical a480 grid (decision 001): make/load/check
 │   ├── run_rq1.py                   # Orchestrator: RQ1 Steps 1–4 (legacy 500 m)
 │   │
@@ -107,8 +116,9 @@ geo-embeddings/
 │   │   └── ingest_clay.py           # Clay Zarr patch maps → {clay,clay_b}/{fire}_{year}_a480.parquet (#26); clay_event/camp_fire_{pre,post}_a480.parquet (#45)
 │   │
 │   └── analysis/
-│       ├── severity_a480.py         # Cosine distance vs MTBS severity on a480: r + block-bootstrap CIs, classes, old vs new (decision 009)
+│       ├── severity_a480.py         # Cosine distance vs MTBS severity on a480: r + block-bootstrap CIs, classes, old vs new (decision 009); --cloud-check (#69)
 │       ├── extent_a480.py           # Burned vs unburned AUC on a480: training-free + harder tests, block-bootstrap CIs, trained AUC from block_cv (decision 013)
+│       ├── fire_year_a480.py        # Fire-year (E0) pairs vs primary: severity r + extent AUC on one cross-pair tile set, paired CIs, expectation verdict (decision 002)
 │       ├── cosine_distance.py       # Step 1: pre/post cosine distance per tile (legacy 500 m)
 │       ├── zonal_severity.py        # Step 2: MTBS severity per tile (legacy 500 m grid)
 │       ├── zonal_severity_a480.py   # MTBS severity + extent labels on the a480 grid (decision 007)
@@ -128,7 +138,7 @@ geo-embeddings/
 │
 └── data/                            # Gitignored; shared by all worktrees (as is results/, via symlink)
     ├── raw/        (fire_perimeters/, mtbs_fire_severity/, ndvi/, {product}_a480/, clay_embeddings/ (local Zarr copies))
-    ├── interim/    (per-step cache: {model}/{fire}_cosine.parquet, mtbs/{fire}_severity.parquet, mtbs/{fire}_severity_a480.parquet, severity_a480/{fire}_primary.parquet)
+    ├── interim/    (per-step cache: {model}/{fire}_cosine.parquet, mtbs/{fire}_severity.parquet, mtbs/{fire}_severity_a480.parquet, severity_a480/{fire}_primary.parquet and {fire}_{pre}_{post}.parquet for fire-year pairs)
     └── processed/  (grid/{fire}_a480.parquet; alphaearth/, tessera/, tessera_v1/, ndvi/, clay/ (recipe A), clay_b/ (Camp recipe B): one parquet per fire × year; clay_event/ (Camp event-timed pair: pre/post, not years); clay_inputs/ and clay_embeddings/ manifests)
 ```
 
@@ -175,6 +185,7 @@ python src/data/ingest_a480.py --force                                # replace 
 python src/analysis/check_a480.py                                     # coverage + sanity plots → results/a480_checks/
 python src/analysis/zonal_severity_a480.py                            # MTBS labels on a480 → interim/mtbs/{fire}_severity_a480.parquet
 python src/analysis/severity_a480.py                                  # severity r + CIs, class tables, old vs new, figures → results/severity_a480/ (~2.5 min)
+python src/analysis/severity_a480.py --cloud-check                    # Clay cloud check (#69): r without Clay-cloudy tiles, plain and 2.56 km neighbourhood → cloud_check.{csv,md} (~30 s)
 python src/data/extract_tessera_embeddings.py --staging --check-tile auto   # TESSERA on a480 → data/interim/a480_staging/tessera/
 python src/data/extract_tessera_embeddings.py --product tessera_v1 --fire dixie_fire --years 2020 2022 --staging   # legacy v1.0 model
 python src/analysis/check_a480.py --staging                           # coverage, Camp maps, primary-pair r vs dNBR
@@ -183,9 +194,15 @@ python src/data/export_s2_clay.py --export --fire camp_fire --recipe A B   # S2 
 python src/data/export_s2_clay.py --status | --manifest | --quicklooks
 python src/data/export_s2_clay.py --event-inventory --fire camp_fire       # event-timed pair dates (decision 014) → results/clay_inputs/event_*.csv
 python src/data/export_s2_clay.py --export --fire camp_fire --recipe Epre Epost   # refuses if a 014 stop-and-ask flag fired
-python src/analysis/block_cv.py --product alphaearth                  # PCA + block CV + leave-one-fire-out → results/block_cv/alphaearth/
-python src/analysis/beyond_ndvi.py                                    # Q1 + Q2 beyond-NDVI tables and figures → results/beyond_ndvi/ (~5 min)
+python src/analysis/block_cv.py --product alphaearth                  # PCA + block CV + leave-one-fire-out → results/block_cv/alphaearth/ (saves parts/ per fire)
+python src/analysis/block_cv.py --product clay --stage within --fires dixie_fire &   # Clay (~13 h): split into processes (gotchas) ...
+python src/analysis/block_cv.py --product clay --stage within --fires creek_fire hermits_peak_fire marshall_fire camp_fire &
+python src/analysis/block_cv.py --product clay --stage lofo &
+python src/analysis/block_cv.py --product clay --resume               # ... then assemble the saved parts (seconds); --resume also restarts a crashed run
+python src/analysis/beyond_ndvi.py                                    # Q1 + Q2 beyond-NDVI tables and figures → results/beyond_ndvi/ (~5 min without Clay; ~7 h with Clay, mostly its 4,096-dim check)
 python src/analysis/extent_a480.py                                    # extent AUC tables and figures → results/extent_a480/ (~1 min; needs block_cv results in results/block_cv/)
+python src/analysis/fire_year_a480.py                                 # fire-year (E0) pairs vs primary, severity + extent → results/fire_year_a480/ (~5 min)
+python src/analysis/severity_a480.py --pair e0_e_plus1 --out-dir results/severity_a480_e0_e_plus1   # one fire-year pair, full 009 outputs (also extent_a480.py)
 scripts/clay-vm create && scripts/clay-vm push && scripts/clay-vm setup     # GPU VM (costs money; 6 h hard stop)
 scripts/clay-vm ssh "cd ~/geo-embeddings && ~/clay-env/bin/python src/data/clay_inference.py --fire camp_fire --years 2018 2019 --recipe A B"
 scripts/clay-vm ssh "cd ~/geo-embeddings && ~/clay-env/bin/python src/data/clay_inference.py --manifest"   # or --check (seams + PCA png)
@@ -214,7 +231,7 @@ python src/analysis/clay_event_camp.py                                    # even
 | `docs/plans/2026-12-conference.md` | Active workplan: scope, workstreams, timeline, pending decisions |
 | `docs/gotchas.md` | Known pitfalls (read before data work) |
 | `src/constants.py` | `FIRES` dict, all path/model/grid constants (incl. `DATA_ROOT`, `INTERIM_DIR`, `EXPECTED_N_PIXELS`) |
-| `src/utils.py` | `get_utm_epsg()`, `pre_years()`, `post_years()` |
+| `src/utils.py` | `get_utm_epsg()`, `pre_years()`, `post_years()`, `fire_year_pairs()` (primary, E−1→E0, E0→E+1; decision 002) |
 | `src/grid.py` | Canonical grid: `make_grid()`, `load_grid()`, `grid_to_crs()`, MTBS alignment check |
 | `src/run_rq1.py` | RQ1 orchestrator (Steps 1–4; legacy 500 m, see `severity_a480.py`) |
 | `src/data/extract_ae_embeddings.py` | GEE tile grid + Drive export (AlphaEarth) |
@@ -223,6 +240,7 @@ python src/analysis/clay_event_camp.py                                    # even
 | `src/analysis/zonal_severity_a480.py` | MTBS severity and extent labels on the a480 grid (decision 007) |
 | `src/analysis/severity_a480.py` | Severity metrics on a480 (decision 009): per-tile table, Pearson/Spearman with spatial block-bootstrap CIs, class AUC, old vs new. Replaces the legacy `cosine_distance` → `correlate` → `visualize` chain |
 | `src/analysis/extent_a480.py` | Extent metrics (decision 013): groups from `block_cv.tile_table()`, training-free cosine-distance AUC (burned, low-severity burned, partly burned, with other-fire controls) on the shared tiles with block-bootstrap CIs and paired differences, ΔNDVI reference, Clay cloud check, trained LOFO/block-CV AUC read from `results/block_cv/` |
+| `src/analysis/fire_year_a480.py` | Fire-year condition (decision 002): primary, E−1→E0 and E0→E+1 pairs for AlphaEarth and TESSERA on one cross-pair tile set and one control window per fire; severity r and extent AUC with paired block-bootstrap differences (pair − primary, TESSERA − AlphaEarth, difference in differences) and the pre-registered verdict. Reuses `severity_a480.build_tiles(pair=…)` and `extent_a480.add_groups(window=…)` |
 | `src/data/export_s2_clay.py` | Sentinel-2 Clay input imagery: frame, cloud + smoke mask, recipe A/B, manifest (decision 003) |
 | `src/analysis/block_cv.py` | Evaluation framework (decision 004): `tile_table()` (labels, coverage, other-fire controls), `change_data()`, block folds, leave-one-fire-out |
 | `src/analysis/beyond_ndvi.py` | Beyond-NDVI test (decision 011): Q1 r of cosine distance and ‖d‖ with NDVI loss (block-bootstrap CIs); Q2 ΔNDVI alone vs embedding alone vs ΔNDVI + embedding PCs on the same tiles and folds, gain with paired block-bootstrap CIs, LOFO + within fire |
@@ -243,7 +261,7 @@ python src/analysis/clay_event_camp.py                                    # even
 
 ## Temporal Alignment & Embedding Resolution
 
-AlphaEarth and TESSERA produce **annual** (calendar-year) embeddings. For fires that ignite mid-year, the fire-year (E0) embedding mixes pre- and post-fire conditions. The primary pairs avoid the fire year. The TESSERA paper (arXiv 2609.25731) finds E0 is the most informative year for TESSERA, so pairs that include E0 are run as a sensitivity condition (decision 002 in the plan); primary pairs stay the headline. Clay embeds a single image, so its "year" is a composite we define (decision 003).
+AlphaEarth and TESSERA produce **annual** (calendar-year) embeddings. For fires that ignite mid-year, the fire-year (E0) embedding mixes pre- and post-fire conditions. The primary pairs avoid the fire year. Knezevic et al. (arXiv 2609.25731) find TESSERA's E0 embedding separates burned from unburned best, so pairs that include E0 are run as a sensitivity condition (decision 002, `docs/decisions/002-fire-year-condition.md`; `src/analysis/fire_year_a480.py`); primary pairs stay the headline. Result: in change pairs, E0 lowers TESSERA's severity r at every large fire; this scores a different readout from Knezevic et al. (single-year E0 input, burned vs unburned) and does not contradict it. Clay embeds a single image, so its "year" is a composite we define (decision 003).
 
 ### Primary Year Pairs
 
@@ -254,6 +272,9 @@ AlphaEarth and TESSERA produce **annual** (calendar-year) embeddings. For fires 
 | Dixie | Jul 2021 | 2020 | 2022 |
 | Marshall | Dec 2021 | 2020 | 2022 |
 | Hermits Peak | Apr 2022 | 2021 | 2023 |
+| *Cameron Peak (held out)* | Aug 2020 | 2019 | 2021 |
+| *Moose (held out)* | Jul 2022 | 2021 | 2023 |
+| *Schneider Springs (held out)* | Aug 2021 | 2020 | 2022 |
 
 ### Sensitivity Analysis (±1 Year)
 
