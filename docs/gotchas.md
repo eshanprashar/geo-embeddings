@@ -131,6 +131,9 @@ v1.1 "dclimate" leaves some pixels without an embedding (non-finite scale) where
 ### A Sentinel-2 export pixel can be missing one band only
 `export_s2_clay.spectral` clamps valid values to ≥ 1, but `unmask(0)` runs per band afterwards, so a pixel whose source had one band masked (saturated or defective) is 0 in that band only. Camp 2018 A has 167 such pixels (mostly blue) and none with all bands 0. Treat **any** band = 0 as nodata (decision 010), not "all bands 0", or the 0 enters the encoder as a real reflectance.
 
+### Winter scenes: blue = 0 on dark pixels costs whole patches
+In Camp's 2018-12-31 scene (#45), Sen2Cor's blue surface reflectance (sometimes green as well) is 0 on dark char and terrain-shadow pixels under the low sun, while the other bands are normal (median NIR ≈ 1,300). Only 0.3% of pixels are affected, but a patch with any such pixel is NaN under decision 010's nodata rule. One bad pixel costs the whole 80 m patch (64 pixels). As a result, 906 of 4,398 tiles fell below 33 of 36 patches, 25% of the tiles inside the perimeter, and these are the more severely burned ones (median dNBR 321 vs 202 on full tiles). The summer scenes lose 3–4 tiles. Check `tiles_short_with_nan_patches` in the ingest log before trusting a late-season scene's tile set.
+
 ### `gcloud config list` asks to enable the Cloud Resource Manager API
 With `geo-embeddings-clay` as the active project, `gcloud config list` prompts to enable `cloudresourcemanager.googleapis.com` and warns about a missing `environment` tag. Neither is needed for Compute Engine or Cloud Storage; answer N.
 
