@@ -73,6 +73,7 @@ from constants import (  # noqa: E402
     CLAY_PATCH_M,
     CLAY_PRODUCTS,
     CLAY_QA_COLUMN,
+    ALL_FIRES,
     FIRES,
     GRID_COVERAGE_MIN,
     GRID_CRS,
@@ -343,7 +344,7 @@ def report(root: Path = PROCESSED_DIR) -> pd.DataFrame:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Clay patch embeddings → a480 tile tables (#26).")
-    parser.add_argument("--fire", nargs="+", choices=list(FIRES), default=list(FIRES))
+    parser.add_argument("--fire", nargs="+", choices=list(ALL_FIRES), default=list(FIRES))
     parser.add_argument("--recipe", nargs="+", choices=list(RECIPE_PRODUCT), default=list(RECIPE_PRODUCT))
     parser.add_argument("--years", nargs="+", type=int)
     parser.add_argument("--download", action="store_true", help="fetch missing Zarr maps from the bucket first")

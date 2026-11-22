@@ -164,7 +164,54 @@ FIRES = {
 }
 
 # ---------------------------------------------------------------------------
+# Held-out fires (decision 014, docs/decisions/014-held-out-fires.md)
+#
+# Pre-registered test fires: models are trained on the five FIRES and applied
+# once to each of these; results go in their own table, never in the headline.
+# They live in a separate dict so that every `list(FIRES)` default stays the
+# five by construction. Scripts that take a fire key look it up in ALL_FIRES.
+# Primary-pair years only (014): all_years is the pair, so extractor defaults
+# pull nothing else.
+# ---------------------------------------------------------------------------
+HELD_OUT_FIRES = {
+    'cameron_peak_fire': {
+        'incid_name': 'CAMERON PEAK',
+        'name_match': 'exact',
+        'ig_year': 2020,
+        'state': 'CO',
+        'burn_bnd_ac_min': None,
+        'event_id': None,
+        'fire_year': 2020,
+        'all_years': [2019, 2021],
+    },
+    'moose_fire': {
+        'incid_name': 'MOOSE',
+        'name_match': 'exact',
+        'ig_year': 2022,
+        'state': 'ID',
+        'burn_bnd_ac_min': None,
+        'event_id': None,
+        'fire_year': 2022,
+        'all_years': [2021, 2023],
+    },
+    'schneider_springs_fire': {
+        'incid_name': 'SCHNEIDER SPRINGS',
+        'name_match': 'exact',
+        'ig_year': 2021,
+        'state': 'WA',
+        'burn_bnd_ac_min': None,
+        'event_id': None,
+        'fire_year': 2021,
+        'all_years': [2020, 2022],
+    },
+}
+ALL_FIRES = {**FIRES, **HELD_OUT_FIRES}
+
+# ---------------------------------------------------------------------------
 # Fire configuration: primary and sensitivity year pairs
+#
+# Keyed by fire, for lookups: it holds the held-out fires too. Iterate over
+# FIRES (the five), never over this dict.
 # ---------------------------------------------------------------------------
 FIRE_YEAR_CONFIG = {
     "camp_fire": {
@@ -207,6 +254,28 @@ FIRE_YEAR_CONFIG = {
         "fire_year": 2022,  # Apr 2022
         "label": "Hermits Peak Fire",
     },
+    # Held-out fires (014): primary pair only, no sensitivity or fire-year pairs
+    "cameron_peak_fire": {
+        "primary": (2019, 2021),
+        "sensitivity": [],
+        "baseline_year": 2019,
+        "fire_year": 2020,  # Aug 2020, burned into December
+        "label": "Cameron Peak Fire",
+    },
+    "moose_fire": {
+        "primary": (2021, 2023),
+        "sensitivity": [],
+        "baseline_year": 2021,
+        "fire_year": 2022,  # Jul 2022
+        "label": "Moose Fire",
+    },
+    "schneider_springs_fire": {
+        "primary": (2020, 2022),
+        "sensitivity": [],
+        "baseline_year": 2020,
+        "fire_year": 2021,  # Aug 2021
+        "label": "Schneider Springs Fire",
+    },
 }
 
 # ---------------------------------------------------------------------------
@@ -234,6 +303,11 @@ FIRE_EVENT_IDS = {
     "dixie_fire": "ca3987612137920210714",
     "marshall_fire": "co3995610523120211230",
     "hermits_peak_fire": "nm3571810539920220406",
+    # Held-out fires (014). Their bundles come in MTBS's newer layout
+    # (mtbs_{event_id}_{n}/ folders), renamed to the bare event ID on download.
+    "cameron_peak_fire": "co4060910587920200813",
+    "moose_fire": "id4537511409120220717",
+    "schneider_springs_fire": "wa4684012114620210804",
 }
 # ---------------------------------------------------------------------------
 # Canonical grid (decision 001, docs/decisions/001-canonical-grid.md)
@@ -271,6 +345,10 @@ CLAY_TARGET_DATE = {
     "dixie_fire": (7, 10),
     "marshall_fire": (7, 15),
     "hermits_peak_fire": (9, 10),
+    # Held-out fires (014): mid-point of the MTBS pre and post scene day-of-year
+    "cameron_peak_fire": (9, 11),       # 15 Sep 2018 (258) / 7 Sep 2021 (250)
+    "moose_fire": (7, 24),              # 17 Jul 2021 (198) / 1 Aug 2023 (213)
+    "schneider_springs_fire": (7, 26),  # 25 Jul 2021 (206) / 28 Jul 2022 (209)
 }
 CLAY_BUCKET = "geo-embeddings-clay-usw1"
 CLAY_BUCKET_PREFIX = "s2_composites"

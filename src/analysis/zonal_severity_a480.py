@@ -44,6 +44,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from constants import (  # noqa: E402
     DNBR6_BURNED_CLASSES,
     DNBR6_NON_PROCESSING,
+    ALL_FIRES,
     FIRES,
     GRID_ORIGIN_M,
     GRID_PIXEL_M,
@@ -282,7 +283,8 @@ def coverage_row(fire_key: str, df: pd.DataFrame) -> dict:
 # ---------------------------------------------------------------------------
 def main() -> None:
     parser = argparse.ArgumentParser(description="MTBS severity and extent labels on the a480 grid (decision 007).")
-    parser.add_argument("--fire", choices=list(FIRES), default=None, help="One fire (default: all).")
+    parser.add_argument("--fire", choices=list(ALL_FIRES), default=None,
+                        help="One fire, held-out fires included (default: the five FIRES).")
     parser.add_argument("--force", action="store_true", help="Recompute even if the output exists.")
     args = parser.parse_args()
 

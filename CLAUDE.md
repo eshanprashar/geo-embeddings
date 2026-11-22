@@ -33,7 +33,7 @@ Track cosine distance to the pre-fire baseline annually from the fire year throu
 | Marshall | CO | 2021 | ~6K | Ecosystem transfer test |
 | Hermits Peak | NM | 2022 | 341K | Ecosystem transfer test |
 
-**Held-out fires** (decision 014; never in headline runs or five-fire medians): train on the five above, test once on each.
+**Held-out fires** (decision 014; never in headline runs or five-fire medians): train on the five above, test once on each. They live in `HELD_OUT_FIRES` in `constants.py`, not in `FIRES`.
 
 | Fire | State | Year | Acres | Region |
 |------|-------|------|-------|--------|
@@ -221,7 +221,7 @@ python src/data/ingest_clay.py --report                                   # cove
 |------|---------|
 | `docs/plans/2026-12-conference.md` | Active workplan: scope, workstreams, timeline, pending decisions |
 | `docs/gotchas.md` | Known pitfalls (read before data work) |
-| `src/constants.py` | `FIRES` dict, all path/model/grid constants (incl. `DATA_ROOT`, `INTERIM_DIR`, `EXPECTED_N_PIXELS`) |
+| `src/constants.py` | `FIRES` (the five), `HELD_OUT_FIRES` (014), `ALL_FIRES`, all path/model/grid constants (incl. `DATA_ROOT`, `INTERIM_DIR`, `EXPECTED_N_PIXELS`) |
 | `src/utils.py` | `get_utm_epsg()`, `pre_years()`, `post_years()` |
 | `src/grid.py` | Canonical grid: `make_grid()`, `load_grid()`, `grid_to_crs()`, MTBS alignment check |
 | `src/run_rq1.py` | RQ1 orchestrator (Steps 1–4; legacy 500 m, see `severity_a480.py`) |
@@ -286,6 +286,7 @@ Camp Fire (Nov 2018) is ~83% pre-fire in the 2018 annual composite. Comparing `c
 - Scripts in `src/data/` and `src/analysis/` are run directly (not installed as a package). Each uses `sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))` to import from `src/constants.py` and `src/utils.py`. `src/run_rq1.py` uses one level up.
 - Always read existing files before editing. Understand the pattern before adding to it.
 - `FIRES` in `constants.py` is the single source of truth for fire metadata. Do not hardcode fire names or years in scripts — look them up from `FIRES`.
+- **Held-out fires (decision 014)** are in `HELD_OUT_FIRES`, so every `list(FIRES)` default stays the five. `ALL_FIRES = {**FIRES, **HELD_OUT_FIRES}` is for looking up a fire key: setup and data scripts (`create_fire_geos`, `grid`, `zonal_severity_a480`, `export_a480`, `ingest_a480`, `extract_tessera_embeddings`, `export_s2_clay`, `clay_inference`, `ingest_clay`) accept held-out keys by name and still default to the five. Analysis scripts (`severity_a480`, `extent_a480`, `block_cv`, `beyond_ndvi`, `check_a480`) accept only the five. `FIRE_YEAR_CONFIG`, `FIRE_EVENT_IDS` and `CLAY_TARGET_DATE` hold all eight fires for lookups: iterate over `FIRES`, never over them. Held-out fires use primary-pair years only (`all_years` is the pair).
 - `pre_years()` and `post_years()` in `utils.py` derive year lists on demand from `fire['all_years']` and `fire['fire_year']` — do not store them as separate fields.
 - `event_id` in each `FIRES` entry starts as `None` and is populated by `create_fire_geos.py` after the first MTBS lookup. Downstream scripts should use the saved GeoJSON, not re-filter MTBS.
 - AlphaEarth and NDVI exports go to Google Drive via GEE batch tasks (they can queue for hours); ingest with the matching `ingest_*.py`. TESSERA is streamed from a public Zarr store with geotessera ≥ 0.11 (no tile downloads) and written locally as parquet.

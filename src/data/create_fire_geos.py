@@ -1,8 +1,8 @@
 """
 create_fire_geos.py
 
-Read the MTBS perimeter shapefile, filter to each fire defined in FIRES
-(constants.py), and save two GeoJSON files per fire:
+Read the MTBS perimeter shapefile, filter to each fire defined in FIRES or
+HELD_OUT_FIRES (constants.py), and save two GeoJSON files per fire:
 
   data/raw/fire_perimeters/{fire_name}_perimeter.geojson  — exact perimeter
   data/raw/fire_perimeters/{fire_name}_bbox.geojson       — bounding box + buffer
@@ -11,8 +11,9 @@ Also caches the resolved Event_ID back into the FIRES dict entry so downstream
 scripts can skip re-filtering MTBS.
 
 Usage:
-    python create_fire_geos.py              # process all fires
+    python create_fire_geos.py              # the five FIRES
     python create_fire_geos.py --fire camp_fire
+    python create_fire_geos.py --fire moose_fire   # a held-out fire (decision 014)
 """
 
 import argparse
@@ -32,6 +33,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from constants import (
     MTBS_PERIMETERS,
     FIRE_PERIMETERS_DIR,
+    ALL_FIRES,
     FIRES,
     EPSG,
     BBOX_BUFFER_KM,
@@ -40,7 +42,7 @@ from constants import (
 
 def filter_mtbs(mtbs: gpd.GeoDataFrame, fire_key: str) -> gpd.GeoDataFrame:
     """
-    Filter the MTBS GeoDataFrame to a single fire using the criteria in FIRES.
+    Filter the MTBS GeoDataFrame to a single fire using the criteria in ALL_FIRES.
 
     Applies filters in order:
       1. State via Event_ID[:2] == state
@@ -53,14 +55,14 @@ def filter_mtbs(mtbs: gpd.GeoDataFrame, fire_key: str) -> gpd.GeoDataFrame:
     mtbs : gpd.GeoDataFrame
         Full MTBS perimeter dataset.
     fire_key : str
-        Key in FIRES dict (e.g. 'camp_fire').
+        Key in ALL_FIRES (e.g. 'camp_fire').
 
     Returns
     -------
     gpd.GeoDataFrame
         Filtered rows matching the fire. Raises SystemExit if 0 or >1 rows found.
     """
-    meta = FIRES[fire_key]
+    meta = ALL_FIRES[fire_key]
     mask = (
         (mtbs['Event_ID'].str[:2].str.upper() == meta['state'].upper()) &
         (mtbs['Ig_Date'].dt.year == meta['ig_year'])
@@ -131,7 +133,7 @@ def process_fire(mtbs: gpd.GeoDataFrame, fire_key: str) -> None:
     gdf = filter_mtbs(mtbs, fire_key)
 
     event_id = gdf['Event_ID'].iloc[0]
-    FIRES[fire_key]['event_id'] = event_id
+    ALL_FIRES[fire_key]['event_id'] = event_id
     logger.info(f"  Event_ID: {event_id}  |  {gdf['BurnBndAc'].iloc[0]:,} acres")
 
     save_perimeter(gdf, fire_key)
@@ -148,8 +150,8 @@ if __name__ == '__main__':
     parser.add_argument(
         '--fire', type=str, default=None,
         help=(
-            f'Fire key to process. One of: {list(FIRES.keys())}. '
-            'Omit to process all fires.'
+            f'Fire key to process. One of: {list(ALL_FIRES)}. '
+            'Omit to process the five FIRES (held-out fires only by name).'
         ),
     )
     parser.add_argument(
@@ -158,9 +160,9 @@ if __name__ == '__main__':
     )
     args = parser.parse_args()
 
-    keys = [args.fire] if args.fire else list(FIRES.keys())
-    if args.fire and args.fire not in FIRES:
-        raise SystemExit(f"Unknown fire key '{args.fire}'. Available: {list(FIRES.keys())}")
+    keys = [args.fire] if args.fire else list(FIRES)
+    if args.fire and args.fire not in ALL_FIRES:
+        raise SystemExit(f"Unknown fire key '{args.fire}'. Available: {list(ALL_FIRES)}")
 
     logger.info(f"Loading MTBS from {MTBS_PERIMETERS}...")
     mtbs = gpd.read_file(MTBS_PERIMETERS)
