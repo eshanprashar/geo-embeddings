@@ -142,3 +142,59 @@ This is context, not part of the verdict.
   - `--also-cover s2a`.
 - `block_cv.load_product` takes an optional column for a product file with two value columns.
 - Decision 011 gets a dated pointer to this record. The results go here.
+
+## Results (2026-11-22)
+
+Run as written above; no rules changed after acceptance. Each run took 14–15 min:
+
+```shell
+python src/data/export_a480.py --product s2a          # 24 Earth Engine tasks, run one at a time (~45 min each)
+python src/data/ingest_a480.py --product s2a --download
+python src/analysis/beyond_ndvi.py --baseline s2a_nbr --features mean --out-dir results/beyond_ndvi_s2a_nbr
+python src/analysis/beyond_ndvi.py --baseline s2a_ndvi --features mean --out-dir results/beyond_ndvi_s2a_ndvi
+python src/analysis/beyond_ndvi.py --baseline ndvi --also-cover s2a --features mean --out-dir results/beyond_ndvi_s2a_landsat
+```
+
+**Answer: Clay's transfer edge over ΔNDVI comes from its input, a date-matched scene with SWIR. It is not shown to come from the model.** On a new fire, Clay adds nothing to S2 ΔNBR from the same scenes: Clay's CI is above 0 at 0 of 4 large fires. SWIR carries the edge: over S2 ΔNDVI, Clay's CI is above 0 at 3 of 4.
+
+### Checks
+
+- **Coverage:** all 10 fire-years exported. No tile is empty, and 99.3–100% of tiles have `n_pixels ≥ 2,074` in each fire-year.
+- **Tile loss:** the reduced set loses 10 of 011's inside-perimeter tiles (Dixie 1, Hermits Peak 9). Shared tiles: Camp 2,641, Creek 6,657, Dixie 16,872, Marshall 104, Hermits Peak 6,124.
+- **One-tile check:** `--verify` matches numpy to 3e-8 relative (Camp 2019, Hermits Peak 2021).
+- **No labels needed:**
+  - Median S2 ΔNBR is +0.19 to +0.35 inside the perimeter and −0.01 to +0.04 outside at the four large fires.
+  - S2 ΔNDVI correlates with Landsat ΔNDVI at r = 0.85–0.96. Marshall, at 0.30, is weak as for every product.
+- **Reference run:** the Landsat reference on the reduced set reproduces 011's Clay Δr to 3 decimals at every large fire.
+- **Mean-only path:** `--features mean` on 011's own data reproduces 011's mean rows exactly (260 score, 60 gain, 200 Q1 rows).
+- **Penalty grid:** binds in 0 of 260 score rows in each run.
+
+### Verdict: Clay's LOFO Δr over S2 ΔNBR, k = all, mean features
+
+| | Camp | Creek | Dixie | Hermits Peak | CI above 0 |
+|---|---|---|---|---|---|
+| **Clay over S2 ΔNBR (verdict)** | −0.003 [−0.006, +0.001] | −0.004 [−0.006, −0.003] | −0.007 [−0.009, −0.006] | −0.036 [−0.049, −0.025] | **0 of 4** |
+| Clay over Landsat ΔNDVI, same tiles (reference) | +0.018 [+0.013, +0.026] | +0.009 [+0.007, +0.012] | +0.019 [+0.015, +0.023] | +0.032 [+0.005, +0.058] | 4 of 4 |
+| Clay over S2 ΔNDVI (which part of the input) | +0.014 [+0.009, +0.022] | +0.033 [+0.027, +0.040] | +0.018 [+0.015, +0.021] | +0.002 [−0.018, +0.021] | 3 of 4 |
+
+- **Marshall** (not counted): Clay's Δr is +0.065 over S2 ΔNBR, +0.438 over S2 ΔNDVI and +0.606 over Landsat ΔNDVI.
+- **The reading:** under the rule above, 0 of 4 means the edge comes from the input, and 3 of 4 over S2 ΔNDVI means SWIR carries it.
+- **Size of the gain:** none of Clay's +0.009 to +0.032 over Landsat ΔNDVI survives. Every large fire turns negative, and three of the four CIs lie wholly below 0.
+
+### Context, not part of the verdict
+
+- **The baseline is close to a ceiling in California.** S2 ΔNBR alone has a LOFO r of 0.995, 0.993 and 0.996 with dNBR at Camp, Creek and Dixie, so no added feature can raise r by more than 0.004–0.007 there.
+  - Hermits Peak has room: S2 ΔNBR's r is 0.936. That is where Clay's loss is largest (−0.036).
+  - So the California result means "nothing left to add", and Hermits Peak shows that Clay does not help where there is room.
+- **Training-free.** S2 ΔNBR has r = 0.993–0.996 with dNBR at the California fires and 0.936 at Hermits Peak. That is above every product's cosine distance (Clay 0.752–0.931) and above Landsat NDVI loss (0.868–0.980).
+- **Embedding alone vs the index alone, LOFO.** Clay's embedding alone has r = 0.993, 0.988, 0.987 and 0.899 at the four large fires. That is below S2 ΔNBR alone at every one: a single index from the same scenes transfers better than Clay's 1,024 dimensions.
+- **Within fire (block CV), the embedding still adds a little,** k = all:
+  - over S2 ΔNBR, Clay's Δr is +0.002 to +0.004 in California and +0.035 at Hermits Peak, with CIs above 0;
+  - AlphaEarth and TESSERA show the same pattern.
+  - Inside a fire the embedding helps calibrate a model trained on that fire; on a new fire it does not help.
+- **AlphaEarth and TESSERA** over S2 ΔNBR: 0 of 4 each. TESSERA's Hermits Peak gain over Landsat ΔNDVI (+0.065 [+0.038, +0.093]) becomes −0.002 [−0.010, +0.006].
+- **k = 10** gives the same reading: Clay's LOFO Δr over S2 ΔNBR is −0.017 to +0.000, with no CI above 0.
+
+### Poster wording for Q2
+
+"On a new fire, Clay's gain over ΔNDVI (+0.009 to +0.032 in r) comes from its input. A burn ratio (ΔNBR) computed from the same Sentinel-2 scenes Clay embedded predicts MTBS severity as well or better, and adding Clay's embedding to it does not help (Δr −0.003 to −0.036 at the four large fires). SWIR in a date-matched scene, not the foundation model, carries the edge."
