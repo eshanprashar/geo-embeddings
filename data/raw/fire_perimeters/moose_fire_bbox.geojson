@@ -1,0 +1,8 @@
+{
+"type": "FeatureCollection",
+"name": "moose_fire_bbox",
+"crs": { "type": "name", "properties": { "name": "urn:ogc:def:crs:OGC:1.3:CRS84" } },
+"features": [
+{ "type": "Feature", "properties": { }, "geometry": { "type": "Polygon", "coordinates": [ [ [ -113.88495682558748, 45.177161421543786 ], [ -113.870831290628573, 45.434235286842508 ], [ -114.423697931159737, 45.448054411421815 ], [ -114.435335150288225, 45.190857882610381 ], [ -113.88495682558748, 45.177161421543786 ] ] ] } }
+]
+}
