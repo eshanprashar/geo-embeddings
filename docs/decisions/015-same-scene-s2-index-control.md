@@ -18,7 +18,7 @@ Decision 011 ("Update with Clay", #69) found that Clay is the only product whose
 
 AlphaEarth and TESSERA show no such gain in California. But the inputs differ in a way that could explain Clay's gain without the foundation model:
 
-| Input | Scene timing | Bands |
+| Input | Scene | Bands |
 |---|---|---|
 | MTBS dNBR (target) | One Landsat scene per year, on MTBS's date | NIR, SWIR |
 | Clay recipe A (003) | One Sentinel-2 scene per year, ±30 days of the MTBS scene's day of year | 10 bands, including SWIR (B11, B12) |
@@ -103,15 +103,17 @@ This is context, not part of the verdict.
 
 | Outcome | Poster wording for Q2 |
 |---|---|
-| The CI is above 0 at **3 or 4** of the 4 large fires | **The Clay claim stands:** on a new fire, Clay adds to severity ranking beyond a burn index from the same Sentinel-2 scenes. The gain is not explained by its input's timing or bands |
+| The CI is above 0 at **3 or 4** of the 4 large fires | **The Clay claim stands:** on a new fire, Clay adds to severity ranking beyond a burn index from the same Sentinel-2 scenes. The gain is not explained by its input scene (date, sensor, single image) or its bands |
 | The CI is above 0 at **0, 1 or 2** | Clay's transfer edge over ΔNDVI comes from its input (a date-matched scene with SWIR). It is not shown to come from the model |
+
+**Size of the gain.** The poster wording for either outcome quotes Clay's Δr over S2 ΔNBR at each large fire, beside its Δr over Landsat ΔNDVI on the same tiles (the reference run). S2 ΔNBR on near-MTBS dates is a strong baseline, so with thousands of tiles a CI can clear 0 on a very small gain: the pair shows how much of the gain survives, not only whether it does.
 
 **Which part of the input.** This reading explains the verdict and does not change it. If the verdict fails, the S2 ΔNDVI run is read the same way, as a count of large fires where Clay's Δr has a CI above 0:
 
 | Clay's Δr over S2 ΔNDVI | Reading |
 |---|---|
 | CI above 0 at ≥ 3 large fires | SWIR carries the edge: the same scene without SWIR does not match Clay, but with SWIR it does |
-| CI above 0 at ≤ 2 large fires | Timing carries it: a same-date red/NIR index already matches Clay |
+| CI above 0 at ≤ 2 large fires | The scene carries it (date, sensor, single image), not SWIR: a red/NIR index from the same scenes already matches Clay |
 
 **Other rules:**
 - **Δr is the number for the verdict.** ΔR² is reported but not used, because a joint model's LOFO R² can jump with a penalty flip (gotchas; 011).
@@ -122,7 +124,7 @@ This is context, not part of the verdict.
 ## Alternatives considered
 
 - **Landsat ΔNBR on the MTBS scenes.** That is the target itself, so it would be circular.
-- **Landsat ΔNBR from the Jun–Sep median.** It adds SWIR but not timing, so it would separate only one of the two differences. The same-scene S2 index matches both, and the S2 ΔNDVI run then separates them.
+- **Landsat ΔNBR from the Jun–Sep median.** It adds SWIR but not the scene (date, sensor, single image), so it would separate only one of the two differences. The same-scene S2 index matches both, and the S2 ΔNDVI run then separates them.
 - **Ratio of tile means instead of the tile mean of per-pixel indices.** MTBS computes dNBR per pixel, and `dnbr_mean` is a mean of per-pixel values, so the per-pixel index matches the target.
 - **Keep cloudy pixels, as Clay does.** An index value on a cloud is meaningless, and Clay's model may down-weight such pixels in a way a ratio cannot. The tiles that drop are counted, and the reference run is on the same reduced set.
 - **20 m reduction on the native granule lattice.** B4 and B8 are 10 m. One 10 m lattice serves both indices and is exactly what Clay saw. At 20 m the tile mean differs only in boundary pixels.
