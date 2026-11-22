@@ -40,9 +40,21 @@ Outputs (results/beyond_ndvi/, gitignored):
   headline.md          the Q1 and Q2 tables in Markdown
   q1.png, q2_gain.png
 
+Same-scene Sentinel-2 control (decision 015, #78): `--baseline s2a_nbr` or `s2a_ndvi` swaps
+model A's feature for ΔNBR or ΔNDVI from the exact Clay recipe A scenes (`processed/s2a/`).
+The tile set then also needs s2a coverage, and Q1 gets training-free reference rows for both S2
+indices (S2 index loss = pre − post vs dNBR). `--also-cover s2a` keeps the Landsat baseline on
+that same reduced set (the reference run). `--features mean` skips the mean + stats check.
+Landsat NDVI is always loaded: its coverage, NDVI loss (Q1) and the Landsat 9 check do not
+depend on the baseline. Output column names (`r2_ndvi`, `r_ndvi`, …) mean "baseline A"; the
+`baseline` column names it.
+
 Usage (from the project root; ~5 min for AlphaEarth + TESSERA):
   python src/analysis/beyond_ndvi.py
   python src/analysis/beyond_ndvi.py --products alphaearth --fires camp_fire creek_fire dixie_fire --repeats 1
+  python src/analysis/beyond_ndvi.py --baseline s2a_nbr --features mean --out-dir results/beyond_ndvi_s2a_nbr
+  python src/analysis/beyond_ndvi.py --baseline s2a_ndvi --features mean --out-dir results/beyond_ndvi_s2a_ndvi
+  python src/analysis/beyond_ndvi.py --baseline ndvi --also-cover s2a --features mean --out-dir results/beyond_ndvi_s2a_landsat
 """
 import argparse
 import logging
@@ -74,12 +86,17 @@ logger = logging.getLogger(__name__)
 
 OUT_DIR = Path("results/beyond_ndvi")
 EMBEDDING_PRODUCTS = ["alphaearth", "tessera", "clay"]   # used when their files exist (decision 009)
+# Model A's feature: name → (product folder, value column). Set once in main() (--baseline).
+BASELINES = {"ndvi": ("ndvi", None), "s2a_nbr": ("s2a", "nbr"), "s2a_ndvi": ("s2a", "ndvi")}
 BASELINE = "ndvi"
+FEATURE_SETS = ("mean", "mean+stats")   # --features mean drops the mean + stats check
+S2A_INDICES = ("nbr", "ndvi")
 KS = (bcv.COMPARE_K, bcv.HEADLINE_K)                     # k = 10 beside the headline k = all
 LARGE_FIRES = ["camp_fire", "creek_fire", "dixie_fire", "hermits_peak_fire"]
 FLAG = {"marshall_fire": "MTBS initial assessment (March scenes) vs Jun–Sep NDVI; 4 blocks, no CI"}
 SUBSETS = ["inside_perimeter", "ring"]                   # Q1: headline subset, and burned + unburned ground
-LABEL = {"alphaearth": "AlphaEarth", "tessera": "TESSERA v1.1", "clay": "Clay", "ndvi": "ΔNDVI"}
+LABEL = {"alphaearth": "AlphaEarth", "tessera": "TESSERA v1.1", "clay": "Clay", "ndvi": "ΔNDVI",
+         "s2a_nbr": "S2 ΔNBR (same scene)", "s2a_ndvi": "S2 ΔNDVI (same scene)"}
 COLOURS = sev.COLOURS                                    # one colour per product across the poster
 
 
@@ -97,39 +114,57 @@ def products_available(products: list[str], fires: list[str]) -> list[str]:
     return keep
 
 
-def fire_data(fire_key: str, products: list[str]) -> dict:
+def fire_data(fire_key: str, products: list[str], cover: list[str]) -> dict:
     """
-    Tile table (ring) with per-tile ΔNDVI, cosine distance and ‖d‖ per product, coverage flags,
-    and the difference matrices (mean, and mean + stats) per product. Rows in grid order.
+    Tile table (ring) with per-tile Landsat ΔNDVI, cosine distance and ‖d‖ per product, coverage
+    flags, the baseline's change column (`dn`), and the difference matrices (mean, and mean + stats
+    when FEATURE_SETS has it) per product. `cover` lists extra products the shared set needs
+    (s2a). Rows in grid order.
     """
     pre, post = bcv.primary_pair(fire_key)
     t0 = bcv.tile_table(fire_key, pre, post)
-    t, dn = bcv.change_data(BASELINE, fire_key, pre, post, "mean", t=t0)
-    t = t.rename(columns={"product_ok": f"ok_{BASELINE}"})
+    t, dn = bcv.change_data("ndvi", fire_key, pre, post, "mean", t=t0)
+    t = t.rename(columns={"product_ok": "ok_ndvi"})
     t["d_ndvi"] = dn[:, 0]
     t["ndvi_loss"] = -dn[:, 0]
     nobs = {}
     for year in (pre, post):
-        nobs[year] = pd.read_parquet(bcv.product_path(BASELINE, fire_key, year), columns=["ndvi_n_obs"])["ndvi_n_obs"]
+        nobs[year] = pd.read_parquet(bcv.product_path("ndvi", fire_key, year), columns=["ndvi_n_obs"])["ndvi_n_obs"]
     t["n_obs_pre"], t["n_obs_post"] = nobs[pre].to_numpy(float), nobs[post].to_numpy(float)
+    if "s2a" in cover:  # decision 015: same-scene S2 indices, loss = pre − post (the sign of dNBR)
+        ok_s2a = np.ones(len(t), bool)
+        for col in S2A_INDICES:
+            ts, ds = bcv.change_data("s2a", fire_key, pre, post, "mean", t=t0, column=col)
+            t[f"s2a_{col}_loss"] = -ds[:, 0]
+            ok_s2a &= ts["product_ok"].to_numpy(bool)
+            if BASELINE == f"s2a_{col}":
+                dn = ds
+        t["ok_s2a"] = ok_s2a
     D = {}
     for p in products:
         tp, d = bcv.change_data(p, fire_key, pre, post, "mean", t=t0)
-        _, d_stats = bcv.change_data(p, fire_key, pre, post, "mean+stats", t=t0)
         t[f"ok_{p}"] = tp["product_ok"].to_numpy()
+        D[p] = {"mean": d}
+        if "mean+stats" in FEATURE_SETS:
+            D[p]["mean+stats"] = bcv.change_data(p, fire_key, pre, post, "mean+stats", t=t0)[1]
         _, xa = bcv.load_product(p, fire_key, pre, "mean")
         _, xb = bcv.load_product(p, fire_key, post, "mean")
         t[f"cos_{p}"] = 1 - (xa * xb).sum(1) / (np.linalg.norm(xa, axis=1) * np.linalg.norm(xb, axis=1))
         t[f"norm_{p}"] = np.linalg.norm(d, axis=1)
-        D[p] = {"mean": d, "mean+stats": d_stats}
-    ok = t[f"ok_{BASELINE}"].to_numpy(bool).copy()
-    for p in products:
+    covered = ["ndvi", *cover, *products]
+    ok = t["ok_ndvi"].to_numpy(bool).copy()
+    for p in covered[1:]:
         ok &= t[f"ok_{p}"].to_numpy(bool)
     t["shared_ok"] = ok
     t["ring"] = True
     t["pre_year"], t["post_year"] = pre, post
-    logger.info("%s %d→%d: %d inside-perimeter tiles in the shared set (%s)", fire_key, pre, post,
-                int((ok & t["severity_ok"]).sum()), ", ".join([BASELINE] + products))
+    base_set = t["ok_ndvi"].to_numpy(bool).copy()  # 011's shared set, before the extra coverage
+    for p in products:
+        base_set &= t[f"ok_{p}"].to_numpy(bool)
+    lost = int((t["severity_ok"].to_numpy(bool) & base_set & ~ok).sum())
+    logger.info("%s %d→%d: %d inside-perimeter tiles in the shared set (%s)%s", fire_key, pre, post,
+                int((ok & t["severity_ok"]).sum()), ", ".join(covered),
+                f"; {lost} lost to {', '.join(cover)} coverage" if cover else "")
     return {"t": t, "D": D, "dn": dn}
 
 
@@ -148,7 +183,9 @@ def q1(data: dict, products: list[str]) -> pd.DataFrame:
             n_blocks = int(blocks.max()) + 1 if len(blocks) else 0
             tests = {  # y → {x name: column}
                 "ndvi_loss": {f"{kind}_{p}": f"{kind}_{p}" for p in products for kind in ("cos", "norm")},
-                "dnbr_mean": {"ndvi_loss": "ndvi_loss", **{f"cos_{p}": f"cos_{p}" for p in products}},
+                "dnbr_mean": {"ndvi_loss": "ndvi_loss",
+                              **{f"s2a_{c}_loss": f"s2a_{c}_loss" for c in S2A_INDICES if f"s2a_{c}_loss" in t},
+                              **{f"cos_{p}": f"cos_{p}" for p in products}},
             }
             for yname, xs in tests.items():
                 y = d[yname].to_numpy(float)
@@ -168,7 +205,7 @@ def landsat9_check(data: dict) -> pd.DataFrame:
     rows = []
     for fire_key, fd in data.items():
         t = fd["t"]
-        ok = t[f"ok_{BASELINE}"].to_numpy(bool) & t["label_ok"].to_numpy(bool)
+        ok = t["ok_ndvi"].to_numpy(bool) & t["label_ok"].to_numpy(bool)
         ctrl = ok & (t["extent_y"] == 0).to_numpy()
         inside = ok & t["inside_perimeter"].to_numpy(bool)
         d = t[ctrl]
@@ -207,7 +244,8 @@ def models(fd: dict, m: np.ndarray, products: list[str]) -> dict:
     for p in products:
         out[p] = (fd["D"][p]["mean"][m], 0, "mean")
         out[f"{BASELINE}+{p}"] = (np.hstack([dn, fd["D"][p]["mean"][m]]), 1, "mean")
-        out[f"{BASELINE}+{p} (mean+stats)"] = (np.hstack([dn, fd["D"][p]["mean+stats"][m]]), 1, "mean+stats")
+        if "mean+stats" in fd["D"][p]:
+            out[f"{BASELINE}+{p} (mean+stats)"] = (np.hstack([dn, fd["D"][p]["mean+stats"][m]]), 1, "mean+stats")
     return out
 
 
@@ -296,11 +334,14 @@ def gains(data: dict, products: list[str], scores: pd.DataFrame, oof: dict) -> p
         A = s[(s["model"] == BASELINE)].set_index("repeat")
         for p in products:
             for b_name in (f"{BASELINE}+{p}", f"{BASELINE}+{p} (mean+stats)"):
+                if b_name not in set(s["model"]):  # --features mean
+                    continue
                 for k in ks_for(b_name):
                     B = s[(s["model"] == b_name) & (s["k"] == str(k))].set_index("repeat")
                     E = s[(s["model"] == p) & (s["k"] == str(k))].set_index("repeat")
                     fold_d = np.concatenate([np.subtract(B.at[r, "fold_r2"], A.at[r, "fold_r2"]) for r in repeats])
-                    row = {"scheme": scheme, "fire": fire_key, "product": p, "model_b": b_name, "k": str(k),
+                    row = {"scheme": scheme, "fire": fire_key, "baseline": BASELINE, "product": p,
+                           "model_b": b_name, "k": str(k),
                            "n_tiles": len(y), "n_blocks": int(blocks.max()) + 1 if len(blocks) else 0,
                            "r2_ndvi": A["r2"].mean(), "r2_embedding": E["r2"].mean() if len(E) else np.nan,
                            "r2_joint": B["r2"].mean(), "r_ndvi": A["r"].mean(),
@@ -338,7 +379,8 @@ def summarise(g: pd.DataFrame) -> pd.DataFrame:
             ss = s[s["fire"].isin(fires)]
             rows.append(dict(zip(["scheme", "product", "model_b", "k"], keys)) | {"over": name, "n_fires": len(ss)}
                         | {c: ss[c].median() for c in cols}
-                        | {"fires_d_r2_ci_above_0": int((ss.get("d_r2_lo", pd.Series(dtype=float)) > 0).sum())})
+                        | {"fires_d_r2_ci_above_0": int((ss.get("d_r2_lo", pd.Series(dtype=float)) > 0).sum()),
+                           "fires_d_r_ci_above_0": int((ss.get("d_r_lo", pd.Series(dtype=float)) > 0).sum())})
     return pd.DataFrame(rows)
 
 
@@ -382,12 +424,18 @@ def _ci(v, lo, hi, fmt="{:.3f}", signed=False) -> str:
     return f(v) + (f" [{f(lo)}, {f(hi)}]" if np.isfinite(lo) else "")
 
 
-def headline_md(q1t: pd.DataFrame, l9: pd.DataFrame, g: pd.DataFrame, summ: pd.DataFrame, products: list[str]) -> str:
-    out = ["# Beyond-NDVI test (#31)", "",
-           "Primary pairs, inside the perimeter, shared tiles (NDVI and every embedding product ≥ 90% covered in "
+def headline_md(q1t: pd.DataFrame, l9: pd.DataFrame, g: pd.DataFrame, summ: pd.DataFrame, products: list[str],
+                cover: tuple = ()) -> str:
+    control = BASELINE != "ndvi" or "s2a" in cover  # decision 015 runs
+    lb = LABEL[BASELINE]
+    out = ["# Beyond-NDVI test (#31)" + (f", baseline {lb} (decision 015, #78)" if control else ""), "",
+           "Primary pairs, inside the perimeter, shared tiles (NDVI and every embedding product"
+           + (" and the same-scene S2 indices (s2a)" if "s2a" in cover else "") + " ≥ 90% covered in "
            "both years; labels per decision 007). 95% spatial block bootstrap (5.76 km blocks); no CI below 10 "
-           "blocks. Marshall: MTBS initial assessment (March scenes) vs Jun–Sep NDVI, 4 blocks.", "",
-           "## Q1: does embedding change track NDVI loss? (Pearson r, inside the perimeter)", ""]
+           "blocks. Marshall: MTBS initial assessment (March scenes) vs Jun–Sep NDVI, 4 blocks.", ""]
+    if control:
+        out += verdict_md(g, products) + training_free_md(q1t, products)
+    out += ["## Q1: does embedding change track NDVI loss? (Pearson r, inside the perimeter)", ""]
     p1 = q1t[(q1t["subset"] == "inside_perimeter") & (q1t["method"] == "pearson")]
     head = ["Fire", "n"] + [f"{LABEL[p]}: cos vs NDVI loss" for p in products] + \
            [f"{LABEL[p]}: ‖d‖ vs NDVI loss" for p in products] + ["NDVI loss vs dNBR"] + \
@@ -413,7 +461,7 @@ def headline_md(q1t: pd.DataFrame, l9: pd.DataFrame, g: pd.DataFrame, summ: pd.D
         out += ["", f"## Q2: severity R² and the gain from adding the embedding, {title}", ""]
         for k in (str(bcv.HEADLINE_K), str(bcv.COMPARE_K)):
             out += [f"**k = {k}**", "",
-                    "| Fire | n | Product | ΔNDVI alone R² (r) | Embedding alone R² (r) | ΔNDVI + embedding R² (r) | "
+                    f"| Fire | n | Product | {lb} alone R² (r) | Embedding alone R² (r) | {lb} + embedding R² (r) | "
                     "ΔR² [95% CI] | Δr [95% CI] |" + (" ΔR² per fold: mean ± SD (folds > 0) |" if scheme == "block" else ""),
                     "|---|---|---|---|---|---|---|---|" + ("---|" if scheme == "block" else "")]
             gs = g[(g["scheme"] == scheme) & (g["k"] == k) & (g["model_b"] == BASELINE + "+" + g["product"])]
@@ -432,6 +480,8 @@ def headline_md(q1t: pd.DataFrame, l9: pd.DataFrame, g: pd.DataFrame, summ: pd.D
                            f"({r['r_joint']:.3f}) | {r['d_r2']:+.3f} | {r['d_r']:+.3f} |" + (" |" if scheme == "block" else ""))
             out.append("")
     chk = g[g["model_b"].str.endswith("(mean+stats)")]
+    if chk.empty:
+        return "\n".join(out) + "\n"
     out += ["## Check: embedding mean + std/min/max (decision 005), k = all", "",
             "| Scheme | Fire | Product | ΔNDVI + embedding mean R² | ΔNDVI + embedding mean+stats R² |", "|---|---|---|---|---|"]
     base = g[g["model_b"] == BASELINE + "+" + g["product"]].set_index(["scheme", "fire", "product", "k"])
@@ -439,6 +489,40 @@ def headline_md(q1t: pd.DataFrame, l9: pd.DataFrame, g: pd.DataFrame, summ: pd.D
         b = base.loc[(r["scheme"], r["fire"], r["product"], r["k"]), "r2_joint"]
         out.append(f"| {r['scheme']} | {_fire(r['fire'])} | {LABEL[r['product']]} | {b:.3f} | {r['r2_joint']:.3f} |")
     return "\n".join(out) + "\n"
+
+
+def verdict_md(g: pd.DataFrame, products: list[str]) -> list[str]:
+    """Decision 015's count: large fires where the LOFO Δr (k = all, mean features) has a CI above 0."""
+    lb = LABEL[BASELINE]
+    d = g[(g["scheme"] == "lofo") & (g["k"] == str(bcv.HEADLINE_K)) & (g["model_b"] == BASELINE + "+" + g["product"])
+          & g["fire"].isin(LARGE_FIRES)]
+    out = [f"## Decision 015 count: LOFO Δr over {lb}, k = all, CI above 0 (of the 4 large fires)", "",
+           "| Product | Fires with CI above 0 | Camp | Creek | Dixie | Hermits Peak |", "|---|---|---|---|---|---|"]
+    for p in products:
+        s = d[d["product"] == p].set_index("fire")
+        if s.empty:
+            continue
+        above = [f for f in LARGE_FIRES if f in s.index and s.at[f, "d_r_lo"] > 0]
+        cells = [_ci(s.at[f, "d_r"], s.at[f, "d_r_lo"], s.at[f, "d_r_hi"], signed=True) if f in s.index else ""
+                 for f in LARGE_FIRES]
+        out.append(f"| {LABEL[p]} | {len(above)} of {len(LARGE_FIRES)} | " + " | ".join(cells) + " |")
+    return out + [""]
+
+
+def training_free_md(q1t: pd.DataFrame, products: list[str]) -> list[str]:
+    """Training-free r with dNBR (decision 015): S2 index loss, Landsat NDVI loss and cosine distance."""
+    p1 = q1t[(q1t["subset"] == "inside_perimeter") & (q1t["method"] == "pearson") & (q1t["y"] == "dnbr_mean")]
+    xs = [x for x in ("s2a_nbr_loss", "s2a_ndvi_loss", "ndvi_loss") if x in set(p1["x"])] + \
+         [f"cos_{p}" for p in products]
+    name = {"s2a_nbr_loss": "S2 ΔNBR", "s2a_ndvi_loss": "S2 ΔNDVI", "ndvi_loss": "Landsat NDVI loss",
+            **{f"cos_{p}": f"{LABEL[p]} cos" for p in products}}
+    out = ["## Training-free: Pearson r with dNBR, inside the perimeter (decision 015)", "",
+           "| Fire | n | " + " | ".join(name[x] for x in xs) + " |", "|---|---|" + "---|" * len(xs)]
+    for fire, s in p1.groupby("fire", sort=False):
+        s = s.set_index("x")
+        out.append(f"| {_fire(fire)} | {s['n'].iat[0]:,} | "
+                   + " | ".join(_ci(s.at[x, "r"], s.at[x, "lo"], s.at[x, "hi"]) for x in xs) + " |")
+    return out + ["", "Spearman is in `q1.csv`.", ""]
 
 
 def _style(ax) -> None:
@@ -521,7 +605,7 @@ def fig_q2(g: pd.DataFrame, products: list[str], path: Path) -> None:
         _style(ax)
     handles, labels = axes[0].get_legend_handles_labels()
     fig.legend(handles, labels, fontsize=8, frameon=False, loc="upper right", ncol=len(labels))
-    fig.suptitle("Q2: severity gain from adding the embedding to ΔNDVI (k = all; 95% paired block bootstrap; "
+    fig.suptitle(f"Q2: severity gain from adding the embedding to {LABEL[BASELINE]} (k = all; 95% paired block bootstrap; "
                  "Marshall in the tables only)", fontsize=10, x=0.01, ha="left")
     fig.tight_layout(w_pad=3)
     fig.savefig(path, dpi=200)
@@ -537,7 +621,21 @@ def main() -> None:
     parser.add_argument("--fires", nargs="+", choices=list(FIRES), default=list(FIRES))
     parser.add_argument("--repeats", type=int, default=3, help="Fold shuffles for within-fire block CV.")
     parser.add_argument("--out-dir", type=Path, default=OUT_DIR)
+    parser.add_argument("--baseline", choices=list(BASELINES), default="ndvi",
+                        help="Model A's feature: Landsat ΔNDVI (011) or a same-scene S2 index (decision 015).")
+    parser.add_argument("--also-cover", nargs="+", choices=["s2a"], default=[],
+                        help="Extra products the shared tile set must cover (s2a: the decision 015 reduced set).")
+    parser.add_argument("--features", nargs="+", choices=["mean", "mean+stats"], default=["mean", "mean+stats"],
+                        help="'mean' alone skips the mean + std/min/max check (hours with Clay).")
     args = parser.parse_args()
+
+    global BASELINE, FEATURE_SETS
+    BASELINE, FEATURE_SETS = args.baseline, tuple(args.features)
+    cover = sorted({*args.also_cover, *([BASELINES[BASELINE][0]] if BASELINE != "ndvi" else [])})
+    if (cover or BASELINE != "ndvi") and args.out_dir.resolve() == OUT_DIR.resolve():
+        raise SystemExit(f"--baseline/--also-cover runs must not write {OUT_DIR} (decision 011's results): pass --out-dir")
+    if "mean" not in FEATURE_SETS:
+        raise SystemExit("--features must include 'mean' (the headline model)")
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
     products = products_available(args.products, args.fires)
@@ -545,7 +643,7 @@ def main() -> None:
         raise SystemExit("No embedding product has files for every fire")
     for p in products:
         bcv.reference_check(p)
-    data = {f: fire_data(f, products) for f in args.fires}
+    data = {f: fire_data(f, products, cover) for f in args.fires}
 
     q1t = q1(data, products)
     q1t.to_csv(args.out_dir / "q1.csv", index=False)
@@ -568,7 +666,7 @@ def main() -> None:
     summ = summarise(g)
     summ.to_csv(args.out_dir / "q2_summary.csv", index=False)
     class_rmse(data, products, oof).to_csv(args.out_dir / "q2_classes.csv", index=False)
-    (args.out_dir / "headline.md").write_text(headline_md(q1t, l9, g, summ, products))
+    (args.out_dir / "headline.md").write_text(headline_md(q1t, l9, g, summ, products, tuple(cover)))
     fig_q1(q1t, products, args.out_dir / "q1.png")
     fig_q2(g, products, args.out_dir / "q2_gain.png")
     logger.info("Wrote %s", args.out_dir)
