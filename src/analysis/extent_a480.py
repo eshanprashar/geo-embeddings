@@ -32,7 +32,7 @@ Outputs (results/extent_a480/, gitignored):
   auc_delta.csv         AUC(product) − AUC(alphaearth), shared set, paired CI
   group_summary.csv     cosine distance by group (controls split by distance band), per product
   clay_cloud.csv        Clay controls with clear_frac < 0.9 in either year, and AUC without them
-  sensitivity_auc.csv   clay_b and clay_event vs clay (Camp; decisions 003, 014): AUC and paired difference
+  sensitivity_auc.csv   clay_b and clay_event vs clay (Camp; decisions 003, 016): AUC and paired difference
   trained.csv           LOFO and block-CV extent AUC from results/block_cv/{product}/headline.csv
   headline.md           one table for the poster: training-free (shared) + trained
   figures/extent_auc.png, figures/group_distributions.png

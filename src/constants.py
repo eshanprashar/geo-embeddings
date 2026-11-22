@@ -283,7 +283,7 @@ CLAY_PATCH_M = 80
 # a480 product directory → Clay recipe (decision 003): A is the headline for every
 # fire; B (Jun–Sep median) exists for Camp only, as a sensitivity result.
 CLAY_PRODUCTS = {"clay": "A", "clay_b": "B"}
-# Event-timed Camp pair (decision 014, #45): one single-date image just before ignition
+# Event-timed Camp pair (decision 016, #45): one single-date image just before ignition
 # (Epre) and one just after containment (Epost), both 2018, so files are named by role,
 # not year: data/processed/clay_event/camp_fire_{pre,post}_a480.parquet. A Camp-only
 # sensitivity product set against `clay`; never a distance across the two.
@@ -304,7 +304,7 @@ EXPECTED_N_PIXELS = {
     "tessera_v1": TESSERA_EXPECTED_PIXELS,  # legacy v1.0 model (decision 008)
     "clay": CLAY_EXPECTED_PATCHES,          # ~80 m patches
     "clay_b": CLAY_EXPECTED_PATCHES,        # Camp recipe B, sensitivity only (decision 003)
-    "clay_event": CLAY_EXPECTED_PATCHES,    # Camp event-timed pair, sensitivity only (decision 014)
+    "clay_event": CLAY_EXPECTED_PATCHES,    # Camp event-timed pair, sensitivity only (decision 016)
     "ndvi": 256,         # 30 m Landsat pixels
 }
 GRID_COVERAGE_MIN = 0.9

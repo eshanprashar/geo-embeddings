@@ -1,5 +1,5 @@
 """
-clay_event_camp.py — event-timed vs summer Clay pair at Camp (#45, decision 014).
+clay_event_camp.py — event-timed vs summer Clay pair at Camp (#45, decision 016).
 
 Scores the event-timed Clay pair (`clay_event`: 2018-11-06, two days before ignition →
 2018-12-31, after containment) against the summer pair (`clay`, recipe A:
@@ -17,11 +17,12 @@ own unburned controls.
              change), on burned tiles, their difference, and the difference in units
              of the controls' robust spread (1.4826 × MAD)
   cloud      clear_frac of both event images; severity and extent again without
-             tiles whose clear_frac < 0.9 in either event image (decision 014)
+             tiles whose clear_frac < 0.9 in either event image (decision 016)
 
 Outputs:
   results/clay_event/severity.csv, extent.csv, contrast.csv, cloud.csv, table.md,
-  by_cover.csv (post hoc: r per pre-fire cover class, NDVI 2018 < 0.4 / 0.4–0.6 / > 0.6)
+  by_cover.csv (post hoc: r per pre-fire cover class, NDVI 2018 < 0.4 / 0.4–0.6 / > 0.6),
+  coverage_loss.csv (inside tiles the clay_event filter removes, their dNBR, r without the filter)
   assets/poster/clay_event_camp_fire.png   MTBS dNBR | summer change | event change + table
 
 Usage (from the project root; needs data/processed/clay_event/, see ingest_clay.py):
@@ -55,7 +56,7 @@ BASE, EVENT = "clay", CLAY_EVENT_PRODUCT
 DIFF = f"{EVENT}-{BASE}"
 TARGETS = ["dnbr_mean", "rdnbr_mean"]
 TESTS = (ext.HEADLINE_TEST, ext.HARD_TEST)
-CLEAR_MIN = 0.9                     # decision 014: the cloud row drops tiles below this in either event image
+CLEAR_MIN = 0.9                     # decision 016: the cloud row drops tiles below this in either event image
 MAD_SCALE = 1.4826                  # MAD → σ for a normal distribution
 COVER_BINS = [-1, 0.4, 0.6, 1]      # post hoc cover classes from pre-fire summer NDVI (by_cover)
 COVER_LABELS = ["grass/open", "mixed", "forest"]
@@ -103,7 +104,7 @@ def load() -> pd.DataFrame:
 
 
 def scored(df: pd.DataFrame) -> np.ndarray:
-    """The tile set of decision 014: headline shared tiles that clay_event also covers."""
+    """The tile set of decision 016: headline shared tiles that clay_event also covers."""
     return ext.coverage(df, sev.headline_products(df) + [EVENT])
 
 
@@ -150,9 +151,29 @@ def standardised(df: pd.DataFrame, p: str) -> np.ndarray:
     return (df[f"cos_{p}"].to_numpy(float) - mc) / (MAD_SCALE * np.median(np.abs(c - mc)))
 
 
+def coverage_loss(df: pd.DataFrame) -> dict:
+    """
+    What the clay_event coverage filter removes inside the perimeter: of the headline shared tiles
+    with labels, the share clay_event does not cover (winter blue = 0 voids patches, see gotchas),
+    their median dNBR vs the scored tiles', and the event pair's r vs dNBR without the filter.
+    """
+    from scipy import stats
+
+    inside = df["inside_perimeter"].to_numpy(bool) & df["labels_ok"].to_numpy(bool)
+    base = inside & ext.coverage(df, sev.headline_products(df))
+    lost = base & ~df[f"ok_{EVENT}"].to_numpy(bool)
+    kept = base & ~lost
+    d = df[inside & df[f"cos_{EVENT}"].notna().to_numpy() & df[f"cos_{BASE}"].notna().to_numpy()]
+    return {"n_shared_inside": int(base.sum()), "n_unscored": int(lost.sum()), "share_unscored": lost.sum() / base.sum(),
+            "dnbr_median_unscored": float(df.loc[lost, "dnbr_mean"].median()),
+            "dnbr_median_scored": float(df.loc[kept, "dnbr_mean"].median()),
+            "n_no_filter": len(d), f"r_{EVENT}_no_filter": float(stats.pearsonr(d[f"cos_{EVENT}"], d["dnbr_mean"])[0]),
+            f"r_{BASE}_no_filter": float(stats.pearsonr(d[f"cos_{BASE}"], d["dnbr_mean"])[0])}
+
+
 def by_cover(df: pd.DataFrame) -> pd.DataFrame:
     """
-    Post hoc (not in decision 014): severity r and control change per pre-fire cover class.
+    Post hoc (not in decision 016): severity r and control change per pre-fire cover class.
     Class = summer 2018 Landsat NDVI of the tile (the reference product's pre year): < 0.4
     grass and open, 0.4–0.6 mixed, > 0.6 forest. Explains the event pair: annual grass
     greens up after the late-November rains, a change that is not fire.
@@ -243,7 +264,7 @@ def write_md(rows: list[list[str]], dates: dict[str, list[str]], path: Path) -> 
     path.write_text("\n".join(lines) + "\n")
 
 
-def figure(df: pd.DataFrame, rows: list[list[str]], dates: dict[str, list[str]], path: Path) -> None:
+def figure(df: pd.DataFrame, rows: list[list[str]], dates: dict[str, list[str]], loss: dict, path: Path) -> None:
     import geopandas as gpd
     import matplotlib
 
@@ -264,9 +285,9 @@ def figure(df: pd.DataFrame, rows: list[list[str]], dates: dict[str, list[str]],
 
     plt.rcParams.update({"font.family": "DejaVu Sans", "text.color": INK, "axes.labelcolor": INK_2,
                          "xtick.color": INK_2, "ytick.color": INK_2})
-    fig = plt.figure(figsize=(13, 8.4), facecolor=SURFACE)
+    fig = plt.figure(figsize=(13, 8.7), facecolor=SURFACE)
     gs = fig.add_gridspec(2, 3, height_ratios=[1, 0.42], hspace=0.02, wspace=0.04,
-                          left=0.02, right=0.98, top=0.9, bottom=0.07)
+                          left=0.02, right=0.98, top=0.9, bottom=0.095)
     panels = [
         ("MTBS dNBR (the label)\nLandsat, Jul 2018 → Jul 2019", dnbr, oranges, np.nanpercentile(dnbr, 1),
          np.nanpercentile(dnbr, 99), "dNBR (tile mean)"),
@@ -310,11 +331,15 @@ def figure(df: pd.DataFrame, rows: list[list[str]], dates: dict[str, list[str]],
              "Same tiles, same model; each pair scaled by its own unburned controls (0 = typical control change). "
              "Outline: MTBS perimeter; grey: not scored. Ignition 8 Nov, containment 25 Nov 2018.",
              fontsize=9, color=INK_2)
-    fig.text(0.02, 0.005,
-             "Event-timed caveats: annual grass greens up after the late-Nov storms (largest event change is in barely "
-             "burned grassland, SW); low winter sun (zenith 65° vs 57°)\nand terrain shadow (grey: tiles short of "
-             "valid patches); the MTBS label measures one-year severity, not immediate damage. "
-             "95% CIs: 5.76 km spatial block bootstrap. Decision 014, #45.",
+    fig.text(0.02, 0.014,
+             "How to read (decision 016): the label is one-year severity (extended assessment). A lower r for the "
+             "event-timed pair measures what delayed mortality and season add, not a failure of the pair.\n"
+             f"Unscored: {loss['share_unscored']:.0%} of inside-perimeter tiles (winter blue = 0 voids patches), "
+             f"mostly high severity (median dNBR {loss['dnbr_median_unscored']:.0f} vs {loss['dnbr_median_scored']:.0f}); "
+             "the summer r is on the same reduced set. "
+             f"Without this filter, event r = {loss[f'r_{EVENT}_no_filter']:.2f}.\n"
+             "Post hoc: annual grass greens up after the late-Nov storms (largest event change is in barely burned "
+             "grassland, SW). Low winter sun (zenith 65° vs 57°). 95% CIs: 5.76 km spatial block bootstrap. #45.",
              fontsize=8, color=INK_2)
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=200, facecolor=SURFACE)
@@ -322,7 +347,7 @@ def figure(df: pd.DataFrame, rows: list[list[str]], dates: dict[str, list[str]],
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Event-timed vs summer Clay pair at Camp (#45, decision 014).")
+    parser = argparse.ArgumentParser(description="Event-timed vs summer Clay pair at Camp (#45, decision 016).")
     parser.add_argument("--out-dir", type=Path, default=OUT_DIR)
     parser.add_argument("--figure", type=Path, default=FIG_PATH)
     parser.add_argument("--no-figure", action="store_true")
@@ -340,6 +365,7 @@ def main() -> None:
     ct = contrast(df)
     cl = cloud(df)
     bc = by_cover(df)
+    loss = coverage_loss(df)
     rows = table_rows(sv, ex, ct)
 
     sv.to_csv(args.out_dir / "severity.csv", index=False)
@@ -347,6 +373,7 @@ def main() -> None:
     ct.to_csv(args.out_dir / "contrast.csv", index=False)
     cl.to_csv(args.out_dir / "cloud.csv", index=False)
     bc.to_csv(args.out_dir / "by_cover.csv", index=False)
+    pd.DataFrame([loss]).to_csv(args.out_dir / "coverage_loss.csv", index=False)
     write_md(rows, dates, args.out_dir / "table.md")
 
     pd.set_option("display.width", 220)
@@ -359,11 +386,13 @@ def main() -> None:
     print(ct.round(4).to_string(index=False))
     print("\nEvent images, min clear_frac per tile:")
     print(cl.round(4).to_string(index=False))
+    print("\nCoverage loss inside the perimeter (clay_event filter):")
+    print(pd.Series(loss).round(3).to_string())
     print("\nPost hoc, by pre-fire cover (NDVI 2018), inside perimeter r vs dNBR:")
     print(bc.round(3).to_string(index=False))
     print("\n" + (args.out_dir / "table.md").read_text())
     if not args.no_figure:
-        figure(df, rows, dates, args.figure)
+        figure(df, rows, dates, loss, args.figure)
         logger.info(f"Wrote {args.figure}")
     logger.info(f"Wrote {args.out_dir}/")
 

@@ -1,6 +1,6 @@
 # 003: Clay input imagery: recipe, choice rule, model inputs
 
-**Status:** Accepted (2026-11-18) · **Amended by:** [010](010-clay-inference.md) (chip step, blend, precision, output format; nodata = any spectral band 0); [014](014-event-timed-clay-pair.md) (event-timed pair at Camp, recipes `Epre`/`Epost`)
+**Status:** Accepted (2026-11-18) · **Amended by:** [010](010-clay-inference.md) (chip step, blend, precision, output format; nodata = any spectral band 0); [016](016-event-timed-clay-pair.md) (event-timed pair at Camp, recipes `Epre`/`Epost`)
 **Date:** 2026-11-18 · **Issue:** #24
 
 ## Context
@@ -72,7 +72,7 @@ Target day-of-year, from the MTBS scene dates in decision 006 (the same target i
 
 **Recipe A qualifies for a fire** if there is a pre-year date and a post-year date that both qualify (≥ 95% clear, within ±30 days of the target) and lie **within 30 days of each other by day-of-year**. If several pairs qualify, take the pair with the highest lower clear fraction (`min(clear_pre, clear_post)`); break ties by the smaller day-of-year gap, then by closeness to the target.
 
-> **Amended by [014](014-event-timed-clay-pair.md):** an event-timed Camp pair (just before ignition, just after containment) as a sensitivity product, with its own date rule.
+> **Amended by [016](016-event-timed-clay-pair.md):** an event-timed Camp pair (just before ignition, just after containment) as a sensitivity product, with its own date rule.
 
 ### Choice rule (pre-registered; uses no labels and no Clay output)
 

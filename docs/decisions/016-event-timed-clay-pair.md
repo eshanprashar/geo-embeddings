@@ -1,4 +1,4 @@
-# 014: Event-timed Clay pair at Camp: windows, date rule, scoring
+# 016: Event-timed Clay pair at Camp: windows, date rule, scoring
 
 **Status:** Proposed
 **Date:** 2026-11-21 · **Issue:** #45 · **Amends:** 003

@@ -11,7 +11,7 @@ for the poster. Rules are decision 009 (docs/decisions/009-severity-metric-rules
     tessera_v1 (legacy model) is used only in the old-vs-new table. clay_b (Camp,
     Clay recipe B; decision 003) is a sensitivity product: scored against clay (A)
     on the shared tiles plus its own coverage, never a headline product. So is
-    clay_event (Camp, event-timed pair 2018-11-06 → 2018-12-31; decision 014),
+    clay_event (Camp, event-timed pair 2018-11-06 → 2018-12-31; decision 016),
     whose files are named pre/post instead of by year (PAIR_KEYS).
   - Tiles: headline subset inside_perimeter (decision 001). A tile counts when every
     compared product has n_pixels >= 0.9 x expected in both years and the labels have
@@ -83,9 +83,9 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 HEADLINE_PRODUCTS = ["alphaearth", "tessera", "clay"]  # used when their files exist
 COMPARISON_PRODUCT = "tessera_v1"                      # old-vs-new table only (decision 008)
-# sensitivity product → headline product it is set against (decisions 003, 014)
+# sensitivity product → headline product it is set against (decisions 003, 016)
 SENSITIVITY_PRODUCTS = {"clay_b": "clay", CLAY_EVENT_PRODUCT: "clay"}
-# Products whose pair is not the fire's primary years: file keys (pre, post) instead of years (decision 014)
+# Products whose pair is not the fire's primary years: file keys (pre, post) instead of years (decision 016)
 PAIR_KEYS = {CLAY_EVENT_PRODUCT: tuple(CLAY_EVENT_ROLE.values())}
 EXPECTED = EXPECTED_N_PIXELS   # n_pixels of a full tile per product (decision 001; src/constants.py)
 COVERAGE = GRID_COVERAGE_MIN   # decision 001

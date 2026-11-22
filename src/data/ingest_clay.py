@@ -22,7 +22,7 @@ For each run (fire, year, recipe) in the manifest:
 Output (decision 001 contract + decision 005 statistics), one row per grid tile in
 grid order, at data/processed/{product}/{fire}_{year}_a480.parquet, where product
 is `clay` for recipe A (headline) and `clay_b` for recipe B (Camp sensitivity).
-The event-timed Camp pair (decision 014; recipes Epre, Epost, both 2018) goes to
+The event-timed Camp pair (decision 016; recipes Epre, Epost, both 2018) goes to
 data/processed/clay_event/{fire}_{pre,post}_a480.parquet, named by role, not year:
     fire_key       str
     year           int
@@ -92,7 +92,7 @@ logger = logging.getLogger(__name__)
 
 STRIP_ROWS = 32  # patch rows per read: one Zarr chunk row (chunks are 32 × 32 × 1024)
 RECIPE_PRODUCT = {recipe: product for product, recipe in CLAY_PRODUCTS.items()}
-RECIPE_PRODUCT.update({recipe: CLAY_EVENT_PRODUCT for recipe in CLAY_EVENT_ROLE})  # decision 014
+RECIPE_PRODUCT.update({recipe: CLAY_EVENT_PRODUCT for recipe in CLAY_EVENT_ROLE})  # decision 016
 MIN_FULL = GRID_COVERAGE_MIN * CLAY_EXPECTED_PATCHES  # 32.4: the coverage filter (decision 001, 009)
 
 
