@@ -54,6 +54,7 @@ from constants import (
     CLAY_TARGET_DATE,
     DATA_ROOT,
     FIRE_YEAR_CONFIG,
+    ALL_FIRES,
     FIRES,
     GEE_PROJECT,
     GRID_CRS,
@@ -486,7 +487,7 @@ def quicklook(rec: dict, out_dir: str = f"{QA_DIR}/quicklooks") -> str:
 # ---------------------------------------------------------------------------
 def main() -> None:
     p = argparse.ArgumentParser(description="Sentinel-2 imagery for Clay (decision 003).")
-    p.add_argument("--fire", choices=[*FIRES, "all"], default="all")
+    p.add_argument("--fire", choices=[*ALL_FIRES, "all"], default="all")
     p.add_argument("--years", type=int, nargs="+", default=None)
     p.add_argument("--recipe", nargs="+", choices=["A", "B"], default=["B"])
     p.add_argument("--frames", action="store_true", help="Print the export frame per fire.")

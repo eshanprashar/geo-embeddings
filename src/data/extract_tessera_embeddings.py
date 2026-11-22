@@ -65,6 +65,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from constants import (
     A480_STAGING_DIR,
+    ALL_FIRES,
     FIRES,
     GRID_CRS,
     GRID_ORIGIN_M,
@@ -453,7 +454,7 @@ def run(fires: list[str], years: list[int] | None, root: Path, force: bool, stri
         if len(zones) > 1:
             raise NotImplementedError(f"{fire_key}: grid spans UTM zones {sorted(zones)}")
         reader = ZoneReader(product, zones.pop())
-        for year in years or FIRES[fire_key]["all_years"]:
+        for year in years or ALL_FIRES[fire_key]["all_years"]:
             out = output_path(fire_key, year, root, product)
             if out.exists() and not force:
                 logger.info(f"[{fire_key} {year}] exists, skipping (--force to redo): {out}")
@@ -490,7 +491,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--product", choices=list(TESSERA_PRODUCTS), default=PRODUCT,
                         help="Dataset to read; 'tessera' is the pinned headline (default).")
-    parser.add_argument("--fire", choices=[*FIRES, "all"], default="all")
+    parser.add_argument("--fire", choices=[*ALL_FIRES, "all"], default="all")
     parser.add_argument("--years", type=int, nargs="+", default=None, help="Default: the fire's all_years.")
     parser.add_argument("--staging", action="store_true", help=f"Write to {A480_STAGING_DIR} instead of data/processed.")
     parser.add_argument("--force", action="store_true", help="Overwrite existing outputs.")

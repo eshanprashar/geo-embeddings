@@ -54,6 +54,7 @@ from constants import (
     DATA_ROOT,
     FIRE_EVENT_IDS,
     FIRE_PERIMETERS_DIR,
+    ALL_FIRES,
     FIRES,
     GRID_CRS,
     GRID_DIR,
@@ -256,7 +257,8 @@ def check_mtbs_alignment(grid: gpd.GeoDataFrame, fire_key: str, size_m: int = GR
 # ---------------------------------------------------------------------------
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build the canonical tile grid (decision 001).")
-    parser.add_argument("--fire", choices=list(FIRES), default=None, help="One fire (default: all).")
+    parser.add_argument("--fire", choices=list(ALL_FIRES), default=None,
+                        help="One fire, held-out fires included (default: the five FIRES).")
     parser.add_argument("--size", type=int, default=GRID_TILE_SIZE_M, help="Tile side in metres (multiple of 30).")
     parser.add_argument("--check-only", action="store_true", help="Load existing grid files and re-run the check.")
     parser.add_argument("--force", action="store_true", help="Overwrite existing grid files.")

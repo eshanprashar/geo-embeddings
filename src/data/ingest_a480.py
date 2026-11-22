@@ -45,7 +45,7 @@ import pyarrow.parquet as pq
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from constants import A480_STAGING_DIR, DATA_ROOT, FIRES, PROCESSED_DIR
+from constants import A480_STAGING_DIR, ALL_FIRES, DATA_ROOT, FIRES, PROCESSED_DIR
 from grid import load_grid
 from export_a480 import EXTRA_BANDS, PRODUCTS, YEARS, n_chunks, output_names, task_description
 
@@ -226,7 +226,7 @@ def ingest(products: list[str], fires: list[str], years: list[int], force: bool,
 def main() -> None:
     parser = argparse.ArgumentParser(description="Ingest a480 Earth Engine exports (decision 001 contract).")
     parser.add_argument("--product", choices=[*PRODUCTS, "all"], default="all")
-    parser.add_argument("--fire", choices=[*FIRES, "all"], default="all")
+    parser.add_argument("--fire", choices=[*ALL_FIRES, "all"], default="all")
     parser.add_argument("--years", type=int, nargs="+", default=YEARS)
     parser.add_argument("--force", action="store_true", help="Overwrite existing a480 parquet files.")
     parser.add_argument("--download", action="store_true", help="First copy the CSVs from Drive into data/raw/.")

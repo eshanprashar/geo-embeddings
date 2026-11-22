@@ -33,6 +33,13 @@ Camp and Creek dNBR/RdNBR rasters declare no nodata value, and `zonal_severity.p
 ### MTBS: −32768 is fill in dNBR at every fire, and no file says so
 dNBR declares **no** nodata at any fire, yet every dNBR raster contains −32768 (int16 minimum, MTBS's fill code): 17,828 pixels inside Dixie's grid, three quarters of them at Lake Almanor. RdNBR declares it only at Dixie, Marshall and Hermits Peak. Reading `src.nodata` is therefore not enough: mask −32768 explicitly (`MTBS_FILL`). One fill pixel in a 256-pixel tile moves the mean by 128. dnbr6 class 6 (cloud, shadow, missing data) still carries dNBR values, biased in no consistent direction; decision 007 excludes them (`DNBR6_NON_PROCESSING`).
 
+### MTBS's newer bundle layout: renamed folder, declared nodata 0, RdNBR cut at ~3 km
+The held-out fires' bundles (downloaded 2026-11-21 from the USGS burn severity portal: product **MTBS**, projection **Albers**; #82) differ from the five fires' 2026-03 downloads:
+- **Folder and file names:** the zip unpacks to `mtbs/{year}/mtbs_{event_id}_{n}/` with files `mtbs_{event_id}_{n}_{pre}_{post}_dnbr.tif` etc. `grid.mtbs_rasters()` looks in `data/raw/mtbs_fire_severity/{event_id}/` (lowercase), so rename the folder to the bare event ID; the `*_dnbr.tif` globs still match. The perimeter shapefile is `*_burn_area.shp` (was `*_burn_bndy.shp`) and the mask `*_mask_area.shp`.
+- **dNBR and dnbr6 declare `nodata = 0`.** 0 is a valid dNBR and dnbr6 class 0 counts as `frac_c0` (decision 007). `zonal_severity_a480.read_blocks` reads raw arrays and ignores the declared nodata; any reader that uses `masked=True` or `src.nodata` drops real pixels.
+- **RdNBR is −32768 beyond ~3 km from the perimeter** (17–35% of each raster; nearest fill pixel 3.0 km out). The 2 km ring is clear of it (dNBR and RdNBR valid counts are equal at all three fires), but a wider ring would lose RdNBR there while dNBR continues.
+- Moose's MTBS assessment uses Sentinel-2 scenes (`*_s2b_refl.tif`, `*_s2a_refl.tif`); its dNBR is still delivered at 30 m on the Albers lattice and passes the alignment check.
+
 ### Dixie's "clean controls" include other fires
 367 of Dixie's 4,513 clean control tiles overlap other MTBS fires from 2020–2021 (Sugar, Sheep, North Complex, Hog), and 420 have `dnbr_mean >= 200`. Embeddings see real change there. Before scoring extent, drop controls that overlap other MTBS perimeters in the pre-to-post window (`MTBS_PERIMETERS`). Camp, Creek, Marshall and Hermits Peak have ≤ 18 such tiles each (decision 007).
 

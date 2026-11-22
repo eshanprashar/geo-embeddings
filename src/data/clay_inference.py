@@ -63,7 +63,7 @@ import yaml
 import zarr
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from constants import CLAY_BUCKET, CLAY_BUCKET_PREFIX, CLAY_CHIP_PX, CLAY_GSD_M, CLAY_S2_BANDS, FIRES
+from constants import CLAY_BUCKET, CLAY_BUCKET_PREFIX, CLAY_CHIP_PX, CLAY_GSD_M, CLAY_S2_BANDS, ALL_FIRES
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
 log = logging.getLogger("clay")
@@ -428,7 +428,7 @@ def check(name: str, step: int) -> None:
 
 def main() -> None:
     p = argparse.ArgumentParser(description="Clay v1.5 patch embeddings (decision 003, #25).")
-    p.add_argument("--fire", choices=list(FIRES))
+    p.add_argument("--fire", choices=list(ALL_FIRES))
     p.add_argument("--years", type=int, nargs="+")
     p.add_argument("--recipe", nargs="+", choices=["A", "B"], default=["A"])
     p.add_argument("--step", type=int, default=64, help="Chip step in px; must divide 256 and be a multiple of 8.")
