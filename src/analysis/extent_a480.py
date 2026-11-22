@@ -39,6 +39,11 @@ Outputs (results/extent_a480/, gitignored):
 Usage (from the project root):
   python src/analysis/extent_a480.py
   python src/analysis/extent_a480.py --block-cv-dir ../geo-embeddings/results/block_cv   # from a worktree
+  python src/analysis/extent_a480.py --pair e0_e_plus1 --out-dir results/extent_a480_e0_e_plus1
+
+--pair scores a fire-year pair (decision 002, #32) with the same rules, controls on that
+pair's own window, no trained rows (block_cv.py is primary-pair only). The cross-pair
+comparison is fire_year_a480.py.
 """
 
 import argparse
@@ -55,6 +60,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from constants import EXPECTED_N_PIXELS, FIRE_YEAR_CONFIG, FIRES, GRID_COVERAGE_MIN, PROCESSED_DIR  # noqa: E402
+from utils import PAIR_NAMES, fire_year_pairs  # noqa: E402
 
 import block_cv  # noqa: E402
 import severity_a480 as sev  # noqa: E402
@@ -119,18 +125,28 @@ def clay_clear(fire_key: str, pre: int, post: int, tile_ids: np.ndarray) -> np.n
     return np.fmin(*out)
 
 
-def load_tiles(fire_key: str) -> pd.DataFrame:
+def load_tiles(fire_key: str, pair: tuple[int, int] | None = None) -> pd.DataFrame:
     """One row per grid tile: cos_/ok_ per product (#29), extent groups (#30), ΔNDVI, Clay clear_frac."""
-    path = sev.tile_path(fire_key)
+    pre, post = pair if pair is not None else FIRE_YEAR_CONFIG[fire_key]["primary"]
+    path = sev.tile_path(fire_key, (pre, post))
     if not path.exists():
         logger.info(f"{path} missing; building it with severity_a480.build_tiles")
-        sev.build_tiles(fire_key)
+        sev.build_tiles(fire_key, (pre, post))
     df = pd.read_parquet(path)
-    pre, post = FIRE_YEAR_CONFIG[fire_key]["primary"]
     if (df["pre_year"].iat[0], df["post_year"].iat[0]) != (pre, post):
-        raise ValueError(f"{path} is for {df['pre_year'].iat[0]}→{df['post_year'].iat[0]}, not the primary pair")
+        raise ValueError(f"{path} is for {df['pre_year'].iat[0]}→{df['post_year'].iat[0]}, not {pre}→{post}")
+    return add_groups(df, fire_key)
 
-    t = block_cv.tile_table(fire_key, pre, post)
+
+def add_groups(df: pd.DataFrame, fire_key: str, window: tuple[int, int] | None = None) -> pd.DataFrame:
+    """
+    Add extent groups, test flags, ΔNDVI loss and Clay clear_frac to a severity_a480 per-tile table (in place).
+
+    window: the [first, last] ignition years whose other MTBS fires disqualify a control
+    (004); default the table's own pair. Decision 002 passes the union of the pairs' windows.
+    """
+    pre, post = int(df["pre_year"].iat[0]), int(df["post_year"].iat[0])
+    t = block_cv.tile_table(fire_key, *(window or (pre, post)))
     if not np.array_equal(t["tile_id"].to_numpy(), df["tile_id"].to_numpy()):
         raise ValueError(f"{fire_key}: tile order differs between the per-tile table and tile_table()")
     for c in ("extent_y", "other_fire", "label_ok"):
@@ -488,20 +504,28 @@ def fig_groups(tiles: dict[str, pd.DataFrame], path: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Burned vs unburned extent metrics on the a480 grid (#28).")
     parser.add_argument("--fire", nargs="+", choices=list(FIRES), default=list(FIRES))
+    parser.add_argument("--pair", choices=list(PAIR_NAMES), default="primary",
+                        help="year pair (decision 002); a fire-year pair needs its own --out-dir")
     parser.add_argument("--out-dir", type=Path, default=OUT_DIR)
     parser.add_argument("--block-cv-dir", type=Path, default=BLOCK_CV_DIR,
                         help="block_cv.py results (trained metric); from a worktree, point at the main checkout's")
     parser.add_argument("--no-figures", action="store_true")
     args = parser.parse_args()
+    primary = args.pair == "primary"
+    if not primary and args.out_dir.resolve() == OUT_DIR.resolve():
+        parser.error(f"--pair {args.pair}: {OUT_DIR} holds the primary-pair headline; pass another --out-dir")
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
     check_auc()
-    tiles = {f: load_tiles(f) for f in args.fire}
+    fires = [f for f in args.fire if args.pair in fire_year_pairs(FIRE_YEAR_CONFIG[f])]
+    if skipped := sorted(set(args.fire) - set(fires)):
+        logger.info(f"{args.pair} equals the primary pair at {skipped}; skipped")
+    tiles = {f: load_tiles(f, fire_year_pairs(FIRE_YEAR_CONFIG[f])[args.pair]) for f in fires}
     auc, delta = extent_auc(tiles)
     cnt = counts(tiles)
     groups = group_summary(tiles)
     cloud = clay_cloud(tiles)
-    tr = trained(args.block_cv_dir, args.fire)
+    tr = trained(args.block_cv_dir, fires) if primary else pd.DataFrame()  # block_cv.py: primary pairs only
 
     auc.to_csv(args.out_dir / "auc.csv", index=False)
     delta.to_csv(args.out_dir / "auc_delta.csv", index=False)
