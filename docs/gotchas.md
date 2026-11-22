@@ -94,6 +94,8 @@ At 500 m (~2,475 tiles, 2,500 pixels per tile) both limits are comfortably avoid
 ### Earth Engine exports queue for hours
 Batch exports can sit in the queue for hours before running. Launch them early and do other work meanwhile; never put an export on a critical path the day it is needed.
 
+In #83 (16 small tasks launched at 00:05 on 22 Nov), the first started 5.7 h later, and after that Earth Engine started **one task about every 30 minutes**, each running under a minute. Total time scales with the number of tasks, not their size: budget ~30 min per task after the first, and avoid splitting work into more tasks than needed.
+
 The task list can also lag behind the outputs. In #24, `hermits_peak_fire_2023_B` still showed `READY` (never started) more than an hour after both of its GeoTIFFs had been written to the bucket. A polling loop that waits for "no READY or RUNNING" never ends. Check the outputs as well: GCS objects appear only once fully uploaded, so a file that is listed and whose last block reads correctly is complete.
 
 ### Expired Earth Engine token: "Please authorize access…" although a credentials file exists
