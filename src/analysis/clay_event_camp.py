@@ -20,7 +20,8 @@ own unburned controls.
              tiles whose clear_frac < 0.9 in either event image (decision 014)
 
 Outputs:
-  results/clay_event/severity.csv, extent.csv, contrast.csv, cloud.csv, table.md
+  results/clay_event/severity.csv, extent.csv, contrast.csv, cloud.csv, table.md,
+  by_cover.csv (post hoc: r per pre-fire cover class, NDVI 2018 < 0.4 / 0.4–0.6 / > 0.6)
   assets/poster/clay_event_camp_fire.png   MTBS dNBR | summer change | event change + table
 
 Usage (from the project root; needs data/processed/clay_event/, see ingest_clay.py):
@@ -40,7 +41,7 @@ import pyarrow.parquet as pq
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from constants import CLAY_EVENT_PRODUCT, FIRE_PERIMETERS_DIR, FIRE_YEAR_CONFIG, GRID_CRS  # noqa: E402
+from constants import CLAY_EVENT_PRODUCT, FIRE_PERIMETERS_DIR, FIRE_YEAR_CONFIG, GRID_CRS, PROCESSED_DIR  # noqa: E402
 from grid import load_grid  # noqa: E402
 
 import extent_a480 as ext  # noqa: E402
@@ -56,6 +57,8 @@ TARGETS = ["dnbr_mean", "rdnbr_mean"]
 TESTS = (ext.HEADLINE_TEST, ext.HARD_TEST)
 CLEAR_MIN = 0.9                     # decision 014: the cloud row drops tiles below this in either event image
 MAD_SCALE = 1.4826                  # MAD → σ for a normal distribution
+COVER_BINS = [-1, 0.4, 0.6, 1]      # post hoc cover classes from pre-fire summer NDVI (by_cover)
+COVER_LABELS = ["grass/open", "mixed", "forest"]
 OUT_DIR = Path("results/clay_event")
 FIG_PATH = Path("assets/poster/clay_event_camp_fire.png")
 
@@ -109,7 +112,7 @@ def scored(df: pd.DataFrame) -> np.ndarray:
 # ---------------------------------------------------------------------------
 def severity(df: pd.DataFrame, label: str) -> pd.DataFrame:
     r = sev.sensitivity_r({FIRE: df})
-    r = r[r["product"].isin([BASE, EVENT, DIFF]) & r["target"].isin(TARGETS)
+    r = r[(r["sensitivity"] == EVENT) & r["target"].isin(TARGETS)
           & (r["subset"] == sev.HEADLINE_SUBSET)].copy()
     r.insert(0, "tiles", label)
     return r
@@ -117,7 +120,7 @@ def severity(df: pd.DataFrame, label: str) -> pd.DataFrame:
 
 def extent(df: pd.DataFrame, label: str, keep: np.ndarray | None = None) -> pd.DataFrame:
     a = ext.sensitivity_auc({FIRE: df}, TESTS, keep=None if keep is None else {FIRE: keep})
-    a = a[a["product"].isin([BASE, EVENT, DIFF])].copy()
+    a = a[a["sensitivity"] == EVENT].copy()
     a.insert(0, "tiles", label)
     return a
 
@@ -145,6 +148,44 @@ def standardised(df: pd.DataFrame, p: str) -> np.ndarray:
     c = df.loc[m, f"cos_{p}"].to_numpy(float)
     mc = np.median(c)
     return (df[f"cos_{p}"].to_numpy(float) - mc) / (MAD_SCALE * np.median(np.abs(c - mc)))
+
+
+def by_cover(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Post hoc (not in decision 014): severity r and control change per pre-fire cover class.
+    Class = summer 2018 Landsat NDVI of the tile (the reference product's pre year): < 0.4
+    grass and open, 0.4–0.6 mixed, > 0.6 forest. Explains the event pair: annual grass
+    greens up after the late-November rains, a change that is not fire.
+    """
+    from scipy import stats
+
+    pre, _ = FIRE_YEAR_CONFIG[FIRE]["primary"]
+    nd = pd.read_parquet(PROCESSED_DIR / ext.REFERENCE / f"{FIRE}_{pre}_a480.parquet", columns=["tile_id", "ndvi"])
+    if not np.array_equal(nd["tile_id"].to_numpy(), df["tile_id"].to_numpy()):
+        raise ValueError("ndvi: tiles differ from the per-tile table")
+    cover = pd.cut(nd["ndvi"], COVER_BINS, labels=COVER_LABELS).to_numpy()
+    m = scored(df)
+    rows = []
+    for c in COVER_LABELS:
+        inside = m & (cover == c) & df["inside_perimeter"].to_numpy(bool) & df["dnbr_mean"].notna().to_numpy()
+        ctrl = m & (cover == c) & (df["group"].to_numpy() == "control")
+        d = df[inside]
+        y = d["dnbr_mean"].to_numpy(float)
+        x = {p: d[f"cos_{p}"].to_numpy(float) for p in (BASE, EVENT)}
+        blocks, w = sev._boot_setup(d)
+        boots = sev.boot_r(x, y, blocks, w, spearman=False) if w is not None else None
+        row = {"cover": c, "n_inside": len(d), "n_blocks": int(blocks.max()) + 1 if len(blocks) else 0,
+               "dnbr_median": float(np.median(y)), "n_control": int(ctrl.sum())}
+        for p in (BASE, EVENT):
+            row[f"r_{p}"] = float(stats.pearsonr(x[p], y)[0])
+            row[f"r_{p}_lo"], row[f"r_{p}_hi"] = sev.ci(boots[p]) if boots else (np.nan, np.nan)
+        row["r_diff"] = row[f"r_{EVENT}"] - row[f"r_{BASE}"]
+        row["r_diff_lo"], row["r_diff_hi"] = sev.ci(boots[EVENT] - boots[BASE]) if boots else (np.nan, np.nan)
+        for p in (BASE, EVENT):
+            row[f"inside_median_{p}"] = float(np.median(x[p]))
+            row[f"control_median_{p}"] = float(df.loc[ctrl, f"cos_{p}"].median())
+        rows.append(row)
+    return pd.DataFrame(rows)
 
 
 def cloud(df: pd.DataFrame) -> pd.DataFrame:
@@ -270,9 +311,10 @@ def figure(df: pd.DataFrame, rows: list[list[str]], dates: dict[str, list[str]],
              "Outline: MTBS perimeter; grey: not scored. Ignition 8 Nov, containment 25 Nov 2018.",
              fontsize=9, color=INK_2)
     fig.text(0.02, 0.005,
-             "Event-timed caveats: low winter sun (zenith 65° vs 57°) and terrain shadow; wet soils after late-Nov "
-             "storms; the MTBS label measures one-year severity\n(extended assessment), not immediate damage. "
-             "95% CIs: 5.76 km spatial block bootstrap. Decision 014, issue #45.",
+             "Event-timed caveats: annual grass greens up after the late-Nov storms (largest event change is in barely "
+             "burned grassland, SW); low winter sun (zenith 65° vs 57°)\nand terrain shadow (grey: tiles short of "
+             "valid patches); the MTBS label measures one-year severity, not immediate damage. "
+             "95% CIs: 5.76 km spatial block bootstrap. Decision 014, #45.",
              fontsize=8, color=INK_2)
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=200, facecolor=SURFACE)
@@ -297,12 +339,14 @@ def main() -> None:
     ex = pd.concat([extent(df, "all"), extent(df, f"clear_frac >= {CLEAR_MIN}", keep=clear)], ignore_index=True)
     ct = contrast(df)
     cl = cloud(df)
+    bc = by_cover(df)
     rows = table_rows(sv, ex, ct)
 
     sv.to_csv(args.out_dir / "severity.csv", index=False)
     ex.to_csv(args.out_dir / "extent.csv", index=False)
     ct.to_csv(args.out_dir / "contrast.csv", index=False)
     cl.to_csv(args.out_dir / "cloud.csv", index=False)
+    bc.to_csv(args.out_dir / "by_cover.csv", index=False)
     write_md(rows, dates, args.out_dir / "table.md")
 
     pd.set_option("display.width", 220)
@@ -315,6 +359,8 @@ def main() -> None:
     print(ct.round(4).to_string(index=False))
     print("\nEvent images, min clear_frac per tile:")
     print(cl.round(4).to_string(index=False))
+    print("\nPost hoc, by pre-fire cover (NDVI 2018), inside perimeter r vs dNBR:")
+    print(bc.round(3).to_string(index=False))
     print("\n" + (args.out_dir / "table.md").read_text())
     if not args.no_figure:
         figure(df, rows, dates, args.figure)

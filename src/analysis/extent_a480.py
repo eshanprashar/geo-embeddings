@@ -288,7 +288,7 @@ def sensitivity_auc(tiles: dict[str, pd.DataFrame], tests: tuple[str, ...] = (HE
                 est = {p: roc_auc_score(y, v) if enough else np.nan for p, v in x.items()}
                 boots = (boot_auc(x, y, blocks, boot_weights(n_blocks))
                          if enough and n_blocks >= sev.MIN_BLOCKS else None)
-                b0 = {"fire": fire_key, "test": test, "n_pos": n_pos, "n_neg": n_neg, "n_blocks": n_blocks}
+                b0 = {"fire": fire_key, "sensitivity": sens, "test": test, "n_pos": n_pos, "n_neg": n_neg, "n_blocks": n_blocks}
                 for p in (base, sens):
                     lo, hi = ci(boots[p]) if boots else (np.nan, np.nan)
                     rows.append({**b0, "product": p, "auc": est[p], "auc_lo": lo, "auc_hi": hi})

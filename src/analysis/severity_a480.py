@@ -335,7 +335,7 @@ def sensitivity_r(tiles: dict[str, pd.DataFrame]) -> pd.DataFrame:
                     y = d[target].to_numpy(float)
                     x = {p: d[f"cos_{p}"].to_numpy() for p in (base, sens)}
                     blocks, w = _boot_setup(d)
-                    base_row = {"fire": fire_key, "pair": pair, "subset": subset, "target": target, "n": int(m.sum()),
+                    base_row = {"fire": fire_key, "pair": pair, "sensitivity": sens, "subset": subset, "target": target, "n": int(m.sum()),
                                 "n_blocks": int(blocks.max()) + 1 if len(blocks) else 0}
                     fns = {"pearson": stats.pearsonr, "spearman": stats.spearmanr}
                     est = {k: {p: float(fn(x[p], y)[0]) if len(y) > 2 else np.nan for p in x} for k, fn in fns.items()}
@@ -698,8 +698,8 @@ def main() -> None:
     print(d[["fire", "product", "n", "pearson_delta", "pearson_lo", "pearson_hi"]].round(3).to_string(index=False))
     if len(sens):
         s = sens[(sens["subset"] == HEADLINE_SUBSET) & (sens["target"] == HEADLINE_TARGET)]
-        print("\nSensitivity (Camp Clay recipe B vs A), shared tiles + recipe B coverage:")
-        print(s[["fire", "product", "n", "pearson_r", "pearson_lo", "pearson_hi", "spearman_r"]].round(3)
+        print("\nSensitivity products vs their headline product, shared tiles + the sensitivity product's coverage:")
+        print(s[["fire", "sensitivity", "product", "n", "pearson_r", "pearson_lo", "pearson_hi", "spearman_r"]].round(3)
               .to_string(index=False))
     print("\nAUC between neighbouring dnbr6 classes:")
     print(auc.pivot_table(index=["fire", "classes"], columns="product", values="auc", sort=False).round(3).to_string())
