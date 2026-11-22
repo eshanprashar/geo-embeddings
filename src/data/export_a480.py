@@ -67,6 +67,7 @@ from constants import (
     COLLECTION_ID,
     DATA_ROOT,
     EMBEDDING_BANDS,
+    ALL_FIRES,
     FIRES,
     GEE_CHUNK_SIZE,
     GEE_PROJECT,
@@ -602,7 +603,7 @@ def smoke_report(fire_key: str, year: int, out_dir: str = "results/a480_checks")
 def main() -> None:
     parser = argparse.ArgumentParser(description="Export AlphaEarth, NDVI and s2a on the a480 grid (decision 001).")
     parser.add_argument("--product", choices=[*PRODUCTS, "all"], default="all")
-    parser.add_argument("--fire", choices=[*FIRES, "all"], default="all")
+    parser.add_argument("--fire", choices=[*ALL_FIRES, "all"], default="all")
     parser.add_argument("--years", type=int, nargs="+", default=YEARS)
     parser.add_argument("--dry-run", action="store_true", help="Resolve projections and chunks; launch nothing.")
     parser.add_argument("--chunks", type=int, nargs="+", default=None, help="Launch only these chunk indices.")

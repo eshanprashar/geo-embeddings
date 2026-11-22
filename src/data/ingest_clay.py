@@ -21,7 +21,9 @@ For each run (fire, year, recipe) in the manifest:
 
 Output (decision 001 contract + decision 005 statistics), one row per grid tile in
 grid order, at data/processed/{product}/{fire}_{year}_a480.parquet, where product
-is `clay` for recipe A (headline) and `clay_b` for recipe B (Camp sensitivity):
+is `clay` for recipe A (headline) and `clay_b` for recipe B (Camp sensitivity).
+The event-timed Camp pair (decision 016; recipes Epre, Epost, both 2018) goes to
+data/processed/clay_event/{fire}_{pre,post}_a480.parquet, named by role, not year:
     fire_key       str
     year           int
     tile_id        str
@@ -30,7 +32,7 @@ is `clay` for recipe A (headline) and `clay_b` for recipe B (Camp sensitivity):
     embedding_std  list<float32>[1024]   population std; null if n_pixels < 2
     embedding_min  list<float32>[1024]   null if n_pixels == 0
     embedding_max  list<float32>[1024]   null if n_pixels == 0
-    clear_frac     float  (recipe A)     tile mean of the patch `clear` fraction; null if n_pixels == 0
+    clear_frac     float  (A, Epre, Epost) tile mean of the patch `clear` fraction; null if n_pixels == 0
     n_obs_mean     float  (recipe B)     tile mean of the patch mean `n_obs`; null if n_pixels == 0
     n_nan_patches  int                   NaN (nodata) patches whose centres fall in the tile
 The QA column is not a filter (decision 003: analysis decides). The parquet schema
@@ -69,10 +71,13 @@ from constants import (  # noqa: E402
     CLAY_EMBED_LOCAL_DIR,
     CLAY_EMBED_MANIFEST,
     CLAY_EMBED_PREFIX,
+    CLAY_EVENT_PRODUCT,
+    CLAY_EVENT_ROLE,
     CLAY_EXPECTED_PATCHES,
     CLAY_PATCH_M,
     CLAY_PRODUCTS,
     CLAY_QA_COLUMN,
+    ALL_FIRES,
     FIRES,
     GRID_COVERAGE_MIN,
     GRID_CRS,
@@ -88,6 +93,7 @@ logger = logging.getLogger(__name__)
 
 STRIP_ROWS = 32  # patch rows per read: one Zarr chunk row (chunks are 32 × 32 × 1024)
 RECIPE_PRODUCT = {recipe: product for product, recipe in CLAY_PRODUCTS.items()}
+RECIPE_PRODUCT.update({recipe: CLAY_EVENT_PRODUCT for recipe in CLAY_EVENT_ROLE})  # decision 016
 MIN_FULL = GRID_COVERAGE_MIN * CLAY_EXPECTED_PATCHES  # 32.4: the coverage filter (decision 001, 009)
 
 
@@ -100,7 +106,8 @@ def zarr_path(name: str) -> Path:
 
 
 def output_path(fire_key: str, year: int, recipe: str, root: Path = PROCESSED_DIR) -> Path:
-    return root / RECIPE_PRODUCT[recipe] / f"{fire_key}_{year}_a480.parquet"
+    key = CLAY_EVENT_ROLE.get(recipe, year)  # event pair: both images are 2018, so the file is named by role
+    return root / RECIPE_PRODUCT[recipe] / f"{fire_key}_{key}_a480.parquet"
 
 
 def load_manifest() -> pd.DataFrame:
@@ -289,6 +296,7 @@ def ingest_run(rec: pd.Series, root: Path, force: bool, do_check: bool) -> dict 
 
     n = stats["n"]
     c = extra["counts"]
+    clear_qa = CLAY_QA_COLUMN[recipe] == "clear_frac"
     full = n >= MIN_FULL
     short = (n > 0) & ~full
     summary = {
@@ -299,8 +307,8 @@ def ingest_run(rec: pd.Series, root: Path, force: bool, do_check: bool) -> dict 
         "patches_valid_in_grid": c["valid_in_grid"], "patches_nan_in_grid": c["nan_in_grid"],
         "patches_valid": c["valid"], "patches_nan": c["nan"],
         "views_min_in_grid": int(extra["views_min"][has].min()) if has.any() else None,
-        f"tiles_{CLAY_QA_COLUMN[recipe]}_lt1" if recipe == "A" else "n_obs_mean_min":
-            int((extra["qa_mean"][has] < 1).sum()) if recipe == "A" else float(np.nanmin(extra["qa_mean"])),
+        f"tiles_{CLAY_QA_COLUMN[recipe]}_lt1" if clear_qa else "n_obs_mean_min":
+            int((extra["qa_mean"][has] < 1).sum()) if clear_qa else float(np.nanmin(extra["qa_mean"])),
         "size_mb": round(out_path.stat().st_size / 1e6, 1),
         "check": check, "created": metadata["created"],
     }
@@ -333,7 +341,7 @@ def report(root: Path = PROCESSED_DIR) -> pd.DataFrame:
             "short_by_nan": int((short & (n + nan >= MIN_FULL)).sum()),  # would pass without the NaN patches
             "n_median": float(n.median()), "n_min": int(n.min()), "n_max": int(n.max()),
             "qa": qa_col, "qa_min": float(df[qa_col].min()),
-            "qa_lt1": int((df[qa_col] < 1).sum()) if rec.recipe == "A" else None,  # clear fraction < 1
+            "qa_lt1": int((df[qa_col] < 1).sum()) if qa_col == "clear_frac" else None,  # clear fraction < 1
         })
     out = pd.DataFrame(rows)
     if len(out):
@@ -343,7 +351,7 @@ def report(root: Path = PROCESSED_DIR) -> pd.DataFrame:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Clay patch embeddings → a480 tile tables (#26).")
-    parser.add_argument("--fire", nargs="+", choices=list(FIRES), default=list(FIRES))
+    parser.add_argument("--fire", nargs="+", choices=list(ALL_FIRES), default=list(FIRES))
     parser.add_argument("--recipe", nargs="+", choices=list(RECIPE_PRODUCT), default=list(RECIPE_PRODUCT))
     parser.add_argument("--years", nargs="+", type=int)
     parser.add_argument("--download", action="store_true", help="fetch missing Zarr maps from the bucket first")

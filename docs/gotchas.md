@@ -33,6 +33,13 @@ Camp and Creek dNBR/RdNBR rasters declare no nodata value, and `zonal_severity.p
 ### MTBS: −32768 is fill in dNBR at every fire, and no file says so
 dNBR declares **no** nodata at any fire, yet every dNBR raster contains −32768 (int16 minimum, MTBS's fill code): 17,828 pixels inside Dixie's grid, three quarters of them at Lake Almanor. RdNBR declares it only at Dixie, Marshall and Hermits Peak. Reading `src.nodata` is therefore not enough: mask −32768 explicitly (`MTBS_FILL`). One fill pixel in a 256-pixel tile moves the mean by 128. dnbr6 class 6 (cloud, shadow, missing data) still carries dNBR values, biased in no consistent direction; decision 007 excludes them (`DNBR6_NON_PROCESSING`).
 
+### MTBS's newer bundle layout: renamed folder, declared nodata 0, RdNBR cut at ~3 km
+The held-out fires' bundles (downloaded 2026-11-21 from the USGS burn severity portal: product **MTBS**, projection **Albers**; #82) differ from the five fires' 2026-03 downloads:
+- **Folder and file names:** the zip unpacks to `mtbs/{year}/mtbs_{event_id}_{n}/` with files `mtbs_{event_id}_{n}_{pre}_{post}_dnbr.tif` etc. `grid.mtbs_rasters()` looks in `data/raw/mtbs_fire_severity/{event_id}/` (lowercase), so rename the folder to the bare event ID; the `*_dnbr.tif` globs still match. The perimeter shapefile is `*_burn_area.shp` (was `*_burn_bndy.shp`) and the mask `*_mask_area.shp`.
+- **dNBR and dnbr6 declare `nodata = 0`.** 0 is a valid dNBR and dnbr6 class 0 counts as `frac_c0` (decision 007). `zonal_severity_a480.read_blocks` reads raw arrays and ignores the declared nodata; any reader that uses `masked=True` or `src.nodata` drops real pixels.
+- **RdNBR is −32768 beyond ~3 km from the perimeter** (17–35% of each raster; nearest fill pixel 3.0 km out). The 2 km ring is clear of it (dNBR and RdNBR valid counts are equal at all three fires), but a wider ring would lose RdNBR there while dNBR continues.
+- Moose's MTBS assessment uses Sentinel-2 scenes (`*_s2b_refl.tif`, `*_s2a_refl.tif`); its dNBR is still delivered at 30 m on the Albers lattice and passes the alignment check.
+
 ### Dixie's "clean controls" include other fires
 367 of Dixie's 4,513 clean control tiles overlap other MTBS fires from 2020–2021 (Sugar, Sheep, North Complex, Hog), and 420 have `dnbr_mean >= 200`. Embeddings see real change there. Before scoring extent, drop controls that overlap other MTBS perimeters in the pre-to-post window (`MTBS_PERIMETERS`). Camp, Creek, Marshall and Hermits Peak have ≤ 18 such tiles each (decision 007).
 
@@ -138,10 +145,13 @@ v1.1 "dclimate" leaves some pixels without an embedding (non-finite scale) where
 ## Google Cloud GPU VM (Clay)
 
 ### L4 stockouts in us-west1: try every zone
-`g2-standard-4` + L4 creation failed with `STOCKOUT` (`resource_availability`) in us-west1-b and -c on 2026-11-19, and succeeded in us-west1-a on the second attempt. `scripts/clay-vm create` tries b, a, c in turn; if all fail, wait a few minutes and rerun. The project's GPU quota is 1, so a stopped VM keeps its zone: `start` can also hit a stockout (it did once, a minute later it worked). `scripts/clay-vm start` retries and then waits for sshd, which answers about a minute after the VM shows `RUNNING`; an `ssh` sent earlier fails with "Connection refused" while the VM bills.
+`g2-standard-4` + L4 creation failed with `STOCKOUT` (`resource_availability`) in us-west1-b and -c on 2026-11-19, and succeeded in us-west1-a on the second attempt. `scripts/clay-vm create` tries b, a, c in turn; if all fail, wait a few minutes and rerun. On 2026-11-21 (Friday evening PT) all three zones stayed in stockout for over an hour (#45). The fallback is `CLAY_VM_ZONES="us-west1-b us-west1-a us-west1-c us-central1-a us-central1-b us-central1-c us-east4-a us-east4-c" scripts/clay-vm create`. Each of those regions has an L4 quota of 1. A VM outside us-west1 reads and writes the bucket cross-region (about $0.02/GB), so get approval first. The project's GPU quota is 1, so a stopped VM keeps its zone: `start` can also hit a stockout (it did once, a minute later it worked). `scripts/clay-vm start` retries and then waits for sshd, which answers about a minute after the VM shows `RUNNING`; an `ssh` sent earlier fails with "Connection refused" while the VM bills.
 
 ### A Sentinel-2 export pixel can be missing one band only
 `export_s2_clay.spectral` clamps valid values to ≥ 1, but `unmask(0)` runs per band afterwards, so a pixel whose source had one band masked (saturated or defective) is 0 in that band only. Camp 2018 A has 167 such pixels (mostly blue) and none with all bands 0. Treat **any** band = 0 as nodata (decision 010), not "all bands 0", or the 0 enters the encoder as a real reflectance.
+
+### Winter scenes: blue = 0 on dark pixels costs whole patches
+In Camp's 2018-12-31 scene (#45), Sen2Cor's blue surface reflectance (sometimes green as well) is 0 on dark char and terrain-shadow pixels under the low sun, while the other bands are normal (median NIR ≈ 1,300). Only 0.3% of pixels are affected, but a patch with any such pixel is NaN under decision 010's nodata rule. One bad pixel costs the whole 80 m patch (64 pixels). As a result, 906 of 4,398 tiles fell below 33 of 36 patches, 25% of the tiles inside the perimeter, and these are the more severely burned ones (median dNBR 321 vs 202 on full tiles). The summer scenes lose 3–4 tiles. Check `tiles_short_with_nan_patches` in the ingest log before trusting a late-season scene's tile set.
 
 ### `gcloud config list` asks to enable the Cloud Resource Manager API
 With `geo-embeddings-clay` as the active project, `gcloud config list` prompts to enable `cloudresourcemanager.googleapis.com` and warns about a missing `environment` tag. Neither is needed for Compute Engine or Cloud Storage; answer N.
@@ -152,6 +162,9 @@ Decision 010 says "about 16 views per patch". With a 64 px (8-patch) step and th
 ### `gcloud storage du` over Zarr stores is slow
 A Zarr store is hundreds of small objects. Listing sizes of `clay_embeddings/` takes minutes; read `size_mb` from the run records or the manifest instead.
 
+### `ingest_clay.py` reads a local copy of the embeddings manifest
+`clay_inference.py --manifest` (on the VM) writes `gs://geo-embeddings-clay-usw1/clay_embeddings/manifest.csv` only. `ingest_clay.py` reads `data/processed/clay_embeddings/manifest.csv`, so after new runs copy it down first (`gcloud storage cp gs://geo-embeddings-clay-usw1/clay_embeddings/manifest.csv data/processed/clay_embeddings/`), or ingest logs `0 runs` and writes nothing, without an error.
+
 ---
 
 ## Data schemas
@@ -160,6 +173,8 @@ A Zarr store is hundreds of small objects. Listing sizes of `clay_embeddings/` t
 Per-tile products on the a480 grid are `data/processed/{product}/{fire}_{year}_a480.parquet` with `fire_key, year, tile_id, n_pixels` + values (`embedding` list column for embeddings), one row per grid tile, unweighted mean of native pixels whose centres fall in the tile. Decision 005 adds per-dimension `embedding_std`, `embedding_min`, `embedding_max` (and `ndvi_std`, `ndvi_min`, `ndvi_max`) over the same pixels; std is null when `n_pixels < 2`. Full spec in `docs/decisions/001-canonical-grid.md` and `docs/decisions/005-tile-pooling-stats.md`. Select `embedding` by name; it is no longer the only list column. The AlphaEarth `A00`…`A63` layout below is legacy.
 
 Clay (#26) adds `n_nan_patches` and a QA column whose name depends on the recipe: `clear_frac` in `clay/` (recipe A) and `n_obs_mean` in `clay_b/` (recipe B, Camp only). `clay_b` is a sensitivity product: never compute a distance between `clay` and `clay_b` embeddings.
+
+`clay_event/` (#45, decision 016) breaks the `{fire}_{year}` pattern: both images of Camp's event-timed pair are from 2018, so the files are `camp_fire_pre_a480.parquet` and `camp_fire_post_a480.parquet` (the `year` column is 2018 in both). Read them through `severity_a480.product_path(product, fire, key)` with `pair_keys()`, not by building `{fire}_{year}` paths yourself; a loop over `post_years()` finds nothing for `clay_event`.
 
 ### AlphaEarth vs TESSERA embedding schema mismatch
 AlphaEarth parquet has 64 **separate columns** (`A00`…`A63`), because GEE `reduceRegions` names each output column after its band. TESSERA has a single `embedding` **list column** (128 floats). The metadata columns (`fire_key`, `year`, `tile_id`, `grid_col`, `grid_row`, `centroid_lon`, `centroid_lat`) match. Reshape at load time:

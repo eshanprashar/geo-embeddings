@@ -46,7 +46,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # ---------------------------------------------------------------------------
 from constants import (
     TILE_SIZE_M,
-    FIRE_YEAR_CONFIG
+    FIRE_YEAR_CONFIG,
+    FIRES,
 )
 # ---------------------------------------------------------------------------
 # Core computation
@@ -222,7 +223,7 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--fire", type=str, default=None,
-        help=f"Fire key — one of: {list(FIRE_YEAR_CONFIG.keys())}",
+        help=f"Fire key — one of: {list(FIRES)}",
     )
     parser.add_argument(
         "--all", action="store_true",
@@ -247,11 +248,11 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     if args.all:
-        fire_keys = list(FIRE_YEAR_CONFIG.keys())
+        fire_keys = list(FIRES)
     elif args.fire:
-        if args.fire not in FIRE_YEAR_CONFIG:
+        if args.fire not in FIRES:
             raise SystemExit(
-                f"Unknown fire '{args.fire}'. Available: {list(FIRE_YEAR_CONFIG.keys())}"
+                f"Unknown fire '{args.fire}'. Available: {list(FIRES)}"
             )
         fire_keys = [args.fire]
     else:

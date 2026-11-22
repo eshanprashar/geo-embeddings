@@ -1,0 +1,8 @@
+{
+"type": "FeatureCollection",
+"name": "cameron_peak_fire_bbox",
+"crs": { "type": "name", "properties": { "name": "urn:ogc:def:crs:OGC:1.3:CRS84" } },
+"features": [
+{ "type": "Feature", "properties": { }, "geometry": { "type": "Polygon", "coordinates": [ [ [ -105.175253083321238, 40.443774336120512 ], [ -105.176180463425737, 40.797686997896996 ], [ -105.930433699403039, 40.794070139160219 ], [ -105.925536898774382, 40.440202110583208 ], [ -105.175253083321238, 40.443774336120512 ] ] ] } }
+]
+}

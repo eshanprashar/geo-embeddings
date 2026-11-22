@@ -1,0 +1,8 @@
+{
+"type": "FeatureCollection",
+"name": "schneider_springs_fire_bbox",
+"crs": { "type": "name", "properties": { "name": "urn:ogc:def:crs:OGC:1.3:CRS84" } },
+"features": [
+{ "type": "Feature", "properties": { }, "geometry": { "type": "Polygon", "coordinates": [ [ [ -120.887912131104301, 46.684645954789652 ], [ -120.87609886195203, 46.985184302136012 ], [ -121.308004400967874, 46.992383408136668 ], [ -121.31741850988783, 46.691770268720319 ], [ -120.887912131104301, 46.684645954789652 ] ] ] } }
+]
+}
