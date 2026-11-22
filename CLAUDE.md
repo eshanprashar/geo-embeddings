@@ -230,7 +230,7 @@ python src/data/ingest_clay.py --report                                   # cove
 | `src/grid.py` | Canonical grid: `make_grid()`, `load_grid()`, `grid_to_crs()`, MTBS alignment check |
 | `src/run_rq1.py` | RQ1 orchestrator (Steps 1–4; legacy 500 m, see `severity_a480.py`) |
 | `src/data/extract_ae_embeddings.py` | GEE tile grid + Drive export (AlphaEarth) |
-| `src/data/extract_tessera_embeddings.py` | TESSERA streamed from the pinned Zarr dataset (`TESSERA_PRODUCTS`) → a480 parquet with decision 005 stats |
+| `src/data/extract_tessera_embeddings.py` | TESSERA streamed from the pinned Zarr dataset (`TESSERA_PRODUCTS`) → a480 parquet with decision 005 stats; a grid spanning two UTM zones (Moose) is read from both, each pixel from its own zone (#83) |
 | `src/analysis/zonal_severity.py` | MTBS severity per tile (borrows the AlphaEarth grid; legacy) |
 | `src/analysis/zonal_severity_a480.py` | MTBS severity and extent labels on the a480 grid (decision 007) |
 | `src/analysis/severity_a480.py` | Severity metrics on a480 (decision 009): per-tile table, Pearson/Spearman with spatial block-bootstrap CIs, class AUC, old vs new. Replaces the legacy `cosine_distance` → `correlate` → `visualize` chain |

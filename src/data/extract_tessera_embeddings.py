@@ -10,6 +10,10 @@ How
 ---
 For each (fire, year):
   1. Load the grid (`grid.load_grid`) and its tile footprints in the zone's UTM.
+     A grid that spans two UTM zones (Moose, 11/12; #83) is read from each
+     zone's array in turn, into the same accumulators. The arrays overlap by
+     kilometres at the zone line, so each pixel is taken only from the zone its
+     centre lies in (by longitude); single-zone grids take every pixel, as before.
   2. Read the store in strips of rows; each strip covers only the columns that
      hold grid tiles in that band of rows. Strips are fetched ahead on threads.
   3. Per strip: transform pixel centres to EPSG:5070, take
@@ -94,8 +98,22 @@ def store_url(product: str = PRODUCT) -> str:
     return zarr_store_url(*TESSERA_PRODUCTS[product])
 
 
-def utm_zone(lon: float) -> int:
-    return int(np.floor((lon + 180) / 6)) + 1
+def utm_zone(lon):
+    """UTM zone number of a longitude (scalar or array)."""
+    z = np.floor((np.asarray(lon) + 180) / 6).astype(np.int64) + 1
+    return int(z) if z.ndim == 0 else z
+
+
+def tile_lon_ranges(grid) -> np.ndarray:
+    """(T, 2) min and max longitude of each tile's footprint."""
+    b = grid.to_crs("EPSG:4326").geometry.bounds.to_numpy()
+    return b[:, [0, 2]]
+
+
+def grid_zones(grid) -> list[int]:
+    """UTM zones any tile of the grid reaches into, west to east."""
+    lon = tile_lon_ranges(grid)
+    return list(range(utm_zone(lon[:, 0].min()), utm_zone(lon[:, 1].max()) + 1))
 
 
 class ZoneReader:
@@ -258,7 +276,8 @@ def plan_strips(utm_bounds: np.ndarray, reader: ZoneReader, strip_rows: int) -> 
 # ---------------------------------------------------------------------------
 @dataclass
 class PixelCounts:
-    in_grid: int = 0  # pixel centres in a grid tile
+    in_grid: int = 0  # pixel centres in a grid tile (and in the zone they are read from)
+    other_zone: int = 0  # pixel centres in a grid tile but in another zone (multi-zone grids)
     nonfinite: int = 0  # ... with a NaN / inf scale (water, no data)
     zero: int = 0  # ... finite scale but an all-zero vector
     bytes_read: int = 0  # decoded int8 + float32 bytes
@@ -273,8 +292,13 @@ def pool_strip(
     lookup: TileLookup,
     acc: Accumulator,
     counts: PixelCounts,
+    zone_filter: tuple[Transformer, int] | None = None,
 ) -> None:
-    """Assign one strip's pixels to grid tiles and add the valid ones."""
+    """Assign one strip's pixels to grid tiles and add the valid ones.
+
+    ``zone_filter`` (to-lon/lat transformer, zone) keeps only pixels whose centre
+    lies in that UTM zone; used when a grid spans two zones.
+    """
     b, h, w = emb.shape
     X, Y = np.meshgrid(xs, ys)
     gx, gy = to_grid.transform(X.ravel(), Y.ravel())
@@ -282,6 +306,12 @@ def pool_strip(
     iy = np.floor((gy - GRID_ORIGIN_M) / GRID_TILE_SIZE_M).astype(np.int64)
     tiles = lookup(ix, iy)
     in_grid = tiles >= 0
+    if zone_filter is not None:
+        to_lonlat, zone = zone_filter
+        lon, _ = to_lonlat.transform(X.ravel(), Y.ravel())
+        here = utm_zone(lon) == zone
+        counts.other_zone += int((in_grid & ~here).sum())
+        in_grid &= here
     flat = emb.reshape(b, h * w)
     sc = scales.ravel()
     finite = np.isfinite(sc)
@@ -297,37 +327,48 @@ def pool_strip(
 
 
 def extract_fire_year(
-    fire_key: str, year: int, reader: ZoneReader, grid, strip_rows: int, prefetch: int
+    fire_key: str, year: int, readers: list[ZoneReader], grid, strip_rows: int, prefetch: int
 ) -> tuple[Accumulator, PixelCounts, dict]:
-    grid_utm = grid_to_crs(grid, reader.crs)
-    utm_bounds = grid_utm.geometry.bounds.to_numpy()
-    strips = plan_strips(utm_bounds, reader, strip_rows)
+    """Pool one fire-year from one zone, or from each of several zones into the same accumulators."""
     lookup = TileLookup(grid["ix"].to_numpy(), grid["iy"].to_numpy())
-    to_grid = Transformer.from_crs(reader.crs, GRID_CRS, always_xy=True)
     acc, counts = Accumulator(len(grid)), PixelCounts()
-    ti = reader.time_index(year)
-    n_px = sum((s.r1 - s.r0) * (s.c1 - s.c0) for s in strips)
-    logger.info(
-        f"[{fire_key} {year}] {len(strips)} strips of ≤{strip_rows} rows, {n_px / 1e6:.1f} M pixels "
-        f"(~{n_px * (TESSERA_NUM_BANDS + 4) / 1e9:.1f} GB decoded) in {reader.crs}"
-    )
+    multi = len(readers) > 1
+    lon_ranges = tile_lon_ranges(grid) if multi else None
     started = last = time.monotonic()
-    with ThreadPoolExecutor(max_workers=prefetch) as pool:
-        futures = [pool.submit(reader.read, ti, s.r0, s.r1, s.c0, s.c1) for s in strips[:prefetch]]
-        for i, s in enumerate(strips):
-            emb, scales = futures[i].result()
-            futures[i] = None
-            if i + prefetch < len(strips):
-                n = strips[i + prefetch]
-                futures.append(pool.submit(reader.read, ti, n.r0, n.r1, n.c0, n.c1))
-            pool_strip(emb, scales, reader.xs[s.c0:s.c1], reader.ys[s.r0:s.r1], to_grid, lookup, acc, counts)
-            now = time.monotonic()
-            if now - last > 30 or i + 1 == len(strips):
-                last = now
-                rate = counts.bytes_read / (now - started) / 1e6
-                logger.info(f"  strip {i + 1}/{len(strips)}, {counts.bytes_read / 1e9:.2f} GB decoded, {rate:.0f} MB/s")
+    n_strips = 0
+    for reader in readers:
+        utm_bounds = grid_to_crs(grid, reader.crs).geometry.bounds.to_numpy()
+        zone_filter = None
+        if multi:  # read only over the tiles that reach into this zone; keep only its pixels
+            w, e = -180 + 6 * (reader.zone - 1), -180 + 6 * reader.zone
+            utm_bounds = utm_bounds[(lon_ranges[:, 1] >= w) & (lon_ranges[:, 0] < e)]
+            zone_filter = (Transformer.from_crs(reader.crs, "EPSG:4326", always_xy=True), reader.zone)
+        strips = plan_strips(utm_bounds, reader, strip_rows)
+        n_strips += len(strips)
+        to_grid = Transformer.from_crs(reader.crs, GRID_CRS, always_xy=True)
+        ti = reader.time_index(year)
+        n_px = sum((s.r1 - s.r0) * (s.c1 - s.c0) for s in strips)
+        logger.info(
+            f"[{fire_key} {year}] {len(strips)} strips of ≤{strip_rows} rows, {n_px / 1e6:.1f} M pixels "
+            f"(~{n_px * (TESSERA_NUM_BANDS + 4) / 1e9:.1f} GB decoded) in {reader.crs}"
+        )
+        with ThreadPoolExecutor(max_workers=prefetch) as pool:
+            futures = [pool.submit(reader.read, ti, s.r0, s.r1, s.c0, s.c1) for s in strips[:prefetch]]
+            for i, s in enumerate(strips):
+                emb, scales = futures[i].result()
+                futures[i] = None
+                if i + prefetch < len(strips):
+                    n = strips[i + prefetch]
+                    futures.append(pool.submit(reader.read, ti, n.r0, n.r1, n.c0, n.c1))
+                pool_strip(emb, scales, reader.xs[s.c0:s.c1], reader.ys[s.r0:s.r1], to_grid, lookup, acc, counts,
+                           zone_filter)
+                now = time.monotonic()
+                if now - last > 30 or i + 1 == len(strips):
+                    last = now
+                    rate = counts.bytes_read / (now - started) / 1e6
+                    logger.info(f"  strip {i + 1}/{len(strips)}, {counts.bytes_read / 1e9:.2f} GB decoded, {rate:.0f} MB/s")
     run = {
-        "strips": len(strips),
+        "strips": n_strips,
         "strip_rows": strip_rows,
         "seconds": round(time.monotonic() - started, 1),
         "gb_decoded": round(counts.bytes_read / 1e9, 3),
@@ -379,7 +420,8 @@ def output_path(fire_key: str, year: int, root: Path = PROCESSED_DIR, product: s
 # One-tile check against numpy (decision 005)
 # ---------------------------------------------------------------------------
 def pick_check_tile(grid, acc: Accumulator) -> int:
-    """A full tile, preferably one merged from several strips and crossing a 0.1° line."""
+    """A full tile, preferably one merged from several strips and crossing a 0.1° line;
+    on a multi-zone grid, first a full tile the zone line cuts."""
     full = acc.n >= 0.98 * TESSERA_EXPECTED_PIXELS
     multi = full & (acc.n_strips >= 2)
     half = 0.0035  # ~ half a 480 m tile in degrees
@@ -387,28 +429,42 @@ def pick_check_tile(grid, acc: Accumulator) -> int:
     crosses = (np.floor((lon - half) * 10) != np.floor((lon + half) * 10)) | (
         np.floor((lat - half) * 10) != np.floor((lat + half) * 10)
     )
-    for cand in (multi & crosses, multi, full):
+    lon_ranges = tile_lon_ranges(grid)
+    zone_cut = utm_zone(lon_ranges[:, 0]) != utm_zone(lon_ranges[:, 1])
+    for cand in (full & zone_cut, multi & crosses, multi, full):
         if cand.any():
             return int(np.flatnonzero(cand)[0])
     raise ValueError("no full tile to check")
 
 
-def check_tile(fire_key: str, year: int, row: int, grid, table: pa.Table, reader: ZoneReader, n_strips: int) -> dict:
-    """Recompute one tile's statistics with numpy from geotessera's own region read."""
+def check_tile(fire_key: str, year: int, row: int, grid, table: pa.Table, readers: list[ZoneReader],
+               n_strips: int) -> dict:
+    """Recompute one tile's statistics with numpy from geotessera's own region read
+    (per zone, keeping each zone's own pixels, when the grid spans several)."""
     from geotessera.store import GeoTesseraZarr
 
     tile = grid.iloc[row]
     x0, y0, x1, y1 = tile_bounds(int(tile["ix"]), int(tile["iy"]))
-    utm = grid_to_crs(grid.iloc[[row]], reader.crs).geometry.iloc[0].bounds
-    pad = 2 * reader.px
-    ds = GeoTesseraZarr(reader.url).open_zone(zone=reader.zone)
-    mosaic, transform = ds.tessera.read_region((utm[0] - pad, utm[1] - pad, utm[2] + pad, utm[3] + pad), year)
-    h, w, b = mosaic.shape
-    cols, rows = np.meshgrid(np.arange(w) + 0.5, np.arange(h) + 0.5)
-    ux, uy = transform * (cols.ravel(), rows.ravel())
-    gx, gy = Transformer.from_crs(reader.crs, GRID_CRS, always_xy=True).transform(ux, uy)
-    inside = (gx >= x0) & (gx < x1) & (gy >= y0) & (gy < y1)
-    px = mosaic.reshape(-1, b)[inside]
+    lon_lo, lon_hi = tile_lon_ranges(grid.iloc[[row]])[0]
+    parts, zones_used = [], []
+    for reader in readers:
+        if len(readers) > 1 and not (utm_zone(lon_lo) <= reader.zone <= utm_zone(lon_hi)):
+            continue
+        utm = grid_to_crs(grid.iloc[[row]], reader.crs).geometry.iloc[0].bounds
+        pad = 2 * reader.px
+        ds = GeoTesseraZarr(reader.url).open_zone(zone=reader.zone)
+        mosaic, transform = ds.tessera.read_region((utm[0] - pad, utm[1] - pad, utm[2] + pad, utm[3] + pad), year)
+        h, w, b = mosaic.shape
+        cols, rows = np.meshgrid(np.arange(w) + 0.5, np.arange(h) + 0.5)
+        ux, uy = transform * (cols.ravel(), rows.ravel())
+        gx, gy = Transformer.from_crs(reader.crs, GRID_CRS, always_xy=True).transform(ux, uy)
+        inside = (gx >= x0) & (gx < x1) & (gy >= y0) & (gy < y1)
+        if len(readers) > 1:
+            lon, _ = Transformer.from_crs(reader.crs, "EPSG:4326", always_xy=True).transform(ux, uy)
+            inside &= utm_zone(lon) == reader.zone
+        parts.append(mosaic.reshape(-1, b)[inside])
+        zones_used.append(reader.zone)
+    px = np.concatenate(parts)
     finite = np.isfinite(px).all(axis=1)
     zero = finite & (px == 0).all(axis=1)
     valid = px[finite & ~zero]
@@ -423,7 +479,7 @@ def check_tile(fire_key: str, year: int, row: int, grid, table: pa.Table, reader
         "fire_key": fire_key, "year": year, "tile_id": tile["tile_id"],
         "n_extractor": int(table["n_pixels"][row].as_py()), "n_numpy": int(len(valid)),
         "excluded_nonfinite": int((~finite).sum()), "excluded_zero": int(zero.sum()),
-        "strips_merged": n_strips,
+        "strips_merged": n_strips, "zones": zones_used,
     }
     ok = out["n_extractor"] == out["n_numpy"]
     for col, r in ref.items():
@@ -449,23 +505,24 @@ def run(fires: list[str], years: list[int] | None, root: Path, force: bool, stri
     log_path = root / product / "_extract_log.jsonl"
     for fire_key in fires:
         grid = load_grid(fire_key)
-        lon = grid["centroid_lon"]
-        zones = {utm_zone(lon.min()), utm_zone(lon.max())}
+        zones = grid_zones(grid)
         if len(zones) > 1:
-            raise NotImplementedError(f"{fire_key}: grid spans UTM zones {sorted(zones)}")
-        reader = ZoneReader(product, zones.pop())
+            logger.info(f"[{fire_key}] grid spans UTM zones {zones}: each pixel is read from its own zone")
+        readers = [ZoneReader(product, z) for z in zones]
+        zone_meta = {"tessera_zone_crs": ",".join(r.crs for r in readers)}
         for year in years or ALL_FIRES[fire_key]["all_years"]:
             out = output_path(fire_key, year, root, product)
             if out.exists() and not force:
                 logger.info(f"[{fire_key} {year}] exists, skipping (--force to redo): {out}")
                 continue
-            acc, counts, run_info = extract_fire_year(fire_key, year, reader, grid, strip_rows, prefetch)
-            meta = {**reader.metadata, "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+            acc, counts, run_info = extract_fire_year(fire_key, year, readers, grid, strip_rows, prefetch)
+            meta = {**readers[0].metadata, **zone_meta,
+                    "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds")}
             table = to_table(fire_key, year, grid["tile_id"], acc.finalize(), meta)
             check_info = None
             if check:
                 row = pick_check_tile(grid, acc) if check == "auto" else int(np.flatnonzero(grid["tile_id"] == check)[0])
-                check_info = check_tile(fire_key, year, row, grid, table, reader, int(acc.n_strips[row]))
+                check_info = check_tile(fire_key, year, row, grid, table, readers, int(acc.n_strips[row]))
             out.parent.mkdir(parents=True, exist_ok=True)
             pq.write_table(table, out)
             n = acc.n
@@ -474,6 +531,7 @@ def run(fires: list[str], years: list[int] | None, root: Path, force: bool, stri
                 "full_90": int((n >= FULL * TESSERA_EXPECTED_PIXELS).sum()), "median_n_pixels": int(np.median(n)),
                 "min_n_pixels": int(n.min()), "pixels_in_grid": counts.in_grid,
                 "excluded_nonfinite": counts.nonfinite, "excluded_zero": counts.zero,
+                "zones": zones, "other_zone_pixels": counts.other_zone,
                 **run_info, "dataset": f"{version}-{variant}",
                 "file": out.name, "check": check_info,
             }
