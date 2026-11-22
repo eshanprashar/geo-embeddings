@@ -1,9 +1,9 @@
 # 015: Same-scene Sentinel-2 index control for Clay's beyond-NDVI gain
 
-**Status:** Proposed
+**Status:** Accepted (2026-11-21)
 **Date:** 2026-11-21 · **Issue:** #78 · **Builds on:** 001 (grid, output contract), 003 (recipe A scenes, clear mask, frame), 005 (tile statistics), 009 (tile set, block bootstrap), 011 (beyond-NDVI test)
 
-These rules are fixed before any index value exists. The `s2a` exports, the training-free check and the Q2 runs come after this record is accepted.
+These rules are fixed before any labelled result exists. The `s2a` exports (no labels) were launched before acceptance; the training-free check and the Q2 runs come after it.
 
 ## Context
 
