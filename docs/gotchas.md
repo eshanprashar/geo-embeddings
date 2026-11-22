@@ -140,6 +140,9 @@ Decision 010 says "about 16 views per patch". With a 64 px (8-patch) step and th
 ### `gcloud storage du` over Zarr stores is slow
 A Zarr store is hundreds of small objects. Listing sizes of `clay_embeddings/` takes minutes; read `size_mb` from the run records or the manifest instead.
 
+### `ingest_clay.py` reads a local copy of the embeddings manifest
+`clay_inference.py --manifest` (on the VM) writes `gs://geo-embeddings-clay-usw1/clay_embeddings/manifest.csv` only. `ingest_clay.py` reads `data/processed/clay_embeddings/manifest.csv`, so after new runs copy it down first (`gcloud storage cp gs://geo-embeddings-clay-usw1/clay_embeddings/manifest.csv data/processed/clay_embeddings/`), or ingest logs `0 runs` and writes nothing, without an error.
+
 ---
 
 ## Data schemas
@@ -148,6 +151,8 @@ A Zarr store is hundreds of small objects. Listing sizes of `clay_embeddings/` t
 Per-tile products on the a480 grid are `data/processed/{product}/{fire}_{year}_a480.parquet` with `fire_key, year, tile_id, n_pixels` + values (`embedding` list column for embeddings), one row per grid tile, unweighted mean of native pixels whose centres fall in the tile. Decision 005 adds per-dimension `embedding_std`, `embedding_min`, `embedding_max` (and `ndvi_std`, `ndvi_min`, `ndvi_max`) over the same pixels; std is null when `n_pixels < 2`. Full spec in `docs/decisions/001-canonical-grid.md` and `docs/decisions/005-tile-pooling-stats.md`. Select `embedding` by name; it is no longer the only list column. The AlphaEarth `A00`…`A63` layout below is legacy.
 
 Clay (#26) adds `n_nan_patches` and a QA column whose name depends on the recipe: `clear_frac` in `clay/` (recipe A) and `n_obs_mean` in `clay_b/` (recipe B, Camp only). `clay_b` is a sensitivity product: never compute a distance between `clay` and `clay_b` embeddings.
+
+`clay_event/` (#45, decision 014) breaks the `{fire}_{year}` pattern: both images of Camp's event-timed pair are from 2018, so the files are `camp_fire_pre_a480.parquet` and `camp_fire_post_a480.parquet` (the `year` column is 2018 in both). Read them through `severity_a480.product_path(product, fire, key)` with `pair_keys()`, not by building `{fire}_{year}` paths yourself; a loop over `post_years()` finds nothing for `clay_event`.
 
 ### AlphaEarth vs TESSERA embedding schema mismatch
 AlphaEarth parquet has 64 **separate columns** (`A00`…`A63`), because GEE `reduceRegions` names each output column after its band. TESSERA has a single `embedding` **list column** (128 floats). The metadata columns (`fire_key`, `year`, `tile_id`, `grid_col`, `grid_row`, `centroid_lon`, `centroid_lat`) match. Reshape at load time:

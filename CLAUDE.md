@@ -104,7 +104,7 @@ geo-embeddings/
 │   │   ├── ingest_a480.py           # a480 Drive CSVs → {product}/{fire}_{year}_a480.parquet
 │   │   ├── export_s2_clay.py        # Sentinel-2 Clay inputs (decision 003): mask, inventory, GeoTIFFs → GCS (#24)
 │   │   ├── clay_inference.py        # Clay v1.5 patch embeddings on the GPU VM (decision 010) → Zarr in GCS (#25)
-│   │   └── ingest_clay.py           # Clay Zarr patch maps → {clay,clay_b}/{fire}_{year}_a480.parquet (#26)
+│   │   └── ingest_clay.py           # Clay Zarr patch maps → {clay,clay_b}/{fire}_{year}_a480.parquet (#26); clay_event/camp_fire_{pre,post}_a480.parquet (#45)
 │   │
 │   └── analysis/
 │       ├── severity_a480.py         # Cosine distance vs MTBS severity on a480: r + block-bootstrap CIs, classes, old vs new (decision 009)
@@ -120,6 +120,7 @@ geo-embeddings/
 │       ├── recovery_comparison.py   # RQ3: embedding vs NDVI recovery, by severity
 │       ├── plot_tile_grid.py        # README figure: perimeter → tiles
 │       ├── plot_canonical_grid.py   # Decision 001 figure: a480 grid over MTBS
+│       ├── clay_event_camp.py       # Event-timed Clay pair vs summer pair at Camp: severity r, extent AUC, control contrast, poster panel (decision 014)
 │       ├── check_a480.py            # a480 AE/NDVI/TESSERA/Clay coverage, n_pixels, Camp maps + go/no-go panel, r vs dNBR
 │       └── plot_extraction_paths.py # How AE / TESSERA / Clay pixels reach the grid
 │
@@ -128,7 +129,7 @@ geo-embeddings/
 └── data/                            # Gitignored; shared by all worktrees (as is results/, via symlink)
     ├── raw/        (fire_perimeters/, mtbs_fire_severity/, ndvi/, {product}_a480/, clay_embeddings/ (local Zarr copies))
     ├── interim/    (per-step cache: {model}/{fire}_cosine.parquet, mtbs/{fire}_severity.parquet, mtbs/{fire}_severity_a480.parquet, severity_a480/{fire}_primary.parquet)
-    └── processed/  (grid/{fire}_a480.parquet; alphaearth/, tessera/, tessera_v1/, ndvi/, clay/ (recipe A), clay_b/ (Camp recipe B): one parquet per fire × year; clay_inputs/ and clay_embeddings/ manifests)
+    └── processed/  (grid/{fire}_a480.parquet; alphaearth/, tessera/, tessera_v1/, ndvi/, clay/ (recipe A), clay_b/ (Camp recipe B): one parquet per fire × year; clay_event/ (Camp event-timed pair: pre/post, not years); clay_inputs/ and clay_embeddings/ manifests)
 ```
 
 Results (`src/analysis/results/`, `results/`) are gitignored; poster figures that must be versioned go in `assets/`.
@@ -180,6 +181,8 @@ python src/analysis/check_a480.py --staging                           # coverage
 python src/data/export_s2_clay.py --inventory                         # Clay recipe A clear-date inventory (decision 003)
 python src/data/export_s2_clay.py --export --fire camp_fire --recipe A B   # S2 GeoTIFFs → gs://geo-embeddings-clay-usw1/s2_composites/
 python src/data/export_s2_clay.py --status | --manifest | --quicklooks
+python src/data/export_s2_clay.py --event-inventory --fire camp_fire       # event-timed pair dates (decision 014) → results/clay_inputs/event_*.csv
+python src/data/export_s2_clay.py --export --fire camp_fire --recipe Epre Epost   # refuses if a 014 stop-and-ask flag fired
 python src/analysis/block_cv.py --product alphaearth                  # PCA + block CV + leave-one-fire-out → results/block_cv/alphaearth/
 python src/analysis/beyond_ndvi.py                                    # Q1 + Q2 beyond-NDVI tables and figures → results/beyond_ndvi/ (~5 min)
 python src/analysis/extent_a480.py                                    # extent AUC tables and figures → results/extent_a480/ (~1 min; needs block_cv results in results/block_cv/)
@@ -190,6 +193,9 @@ scripts/clay-vm stop                                                       # aft
 python src/data/ingest_clay.py --fire camp_fire --download --check-tile   # Clay patches → a480 (local copy in data/raw/clay_embeddings/)
 python src/data/ingest_clay.py --download --prune --check-tile            # every run; delete each local map after it passes
 python src/data/ingest_clay.py --report                                   # coverage per fire-year (short tiles, nodata, QA)
+scripts/clay-vm ssh "cd ~/geo-embeddings && ~/clay-env/bin/python src/data/clay_inference.py --fire camp_fire --years 2018 --recipe Epre Epost"   # event pair
+python src/data/ingest_clay.py --fire camp_fire --years 2018 --recipe Epre Epost --download --check-tile   # → clay_event/camp_fire_{pre,post}_a480.parquet
+python src/analysis/clay_event_camp.py                                    # event vs summer pair → results/clay_event/ + assets/poster/clay_event_camp_fire.png
 ```
 
 ### Code style
@@ -220,6 +226,7 @@ python src/data/ingest_clay.py --report                                   # cove
 | `src/data/export_s2_clay.py` | Sentinel-2 Clay input imagery: frame, cloud + smoke mask, recipe A/B, manifest (decision 003) |
 | `src/analysis/block_cv.py` | Evaluation framework (decision 004): `tile_table()` (labels, coverage, other-fire controls), `change_data()`, block folds, leave-one-fire-out |
 | `src/analysis/beyond_ndvi.py` | Beyond-NDVI test (decision 011): Q1 r of cosine distance and ‖d‖ with NDVI loss (block-bootstrap CIs); Q2 ΔNDVI alone vs embedding alone vs ΔNDVI + embedding PCs on the same tiles and folds, gain with paired block-bootstrap CIs, LOFO + within fire |
+| `src/analysis/clay_event_camp.py` | Event-timed Clay pair at Camp (decision 014): `clay_event` vs `clay` on the same tiles, severity r and extent AUC with paired differences, control-referenced contrast, cloud check, poster panel |
 | `src/data/clay_inference.py` | Clay v1.5 on the GPU VM: 64 px chip step, Hann blend, nodata rule, Zarr patch maps + manifest in `clay_embeddings/` (decision 010) |
 | `src/data/ingest_clay.py` | Clay patches → a480 tiles (decisions 001, 005): centre-in mean/std/min/max, QA column (`clear_frac` A / `n_obs_mean` B), `n_nan_patches`, one-tile numpy check |
 | `scripts/clay-vm` | The only way to make the Clay VM: bakes in `--max-run-duration=6h` → STOP and the size limits |
