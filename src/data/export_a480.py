@@ -530,6 +530,16 @@ def smoke_report(fire_key: str, year: int, out_dir: str = "results/a480_checks")
     print(f"  tile ΔNDVI (with − without mask): mean {d.mean():+.4f}, median {d.median():+.4f}, "
           f"p5 {d.quantile(0.05):+.4f}, p95 {d.quantile(0.95):+.4f}")
     print(f"  tiles with |ΔNDVI| > 0.02: {(d.abs() > 0.02).mean():.1%}; > 0.05: {(d.abs() > 0.05).mean():.1%}")
+    # Decision 006's table: the same numbers per tile group (clean burned / clean control, as in 001).
+    g = grid[["tile_id", "frac_in_perimeter", "dist_to_perimeter_m"]].merge(tiles, on="tile_id", how="left")
+    groups = {"clean burned": g["frac_in_perimeter"] >= 1 - 1e-9,
+              "clean control": (g["frac_in_perimeter"] == 0) & (g["dist_to_perimeter_m"] >= 480)}
+    print("  by group: observations removed | median tile ΔNDVI | tiles |ΔNDVI| > 0.02 | tiles left with no observation")
+    for name, sel in groups.items():
+        s = g[sel]
+        print(f"    {name:<13} (n={len(s):,}): {1 - s['n_obs'].sum() / s['n_obs_nomask'].sum():.1%} | "
+              f"{s['d_ndvi'].median():+.4f} | {(s['d_ndvi'].dropna().abs() > 0.02).mean():.1%} | "
+              f"{int((s['ndvi'].isna() & s['ndvi_nomask'].notna()).sum())}")
     print("  scenes with high aerosol (share of cloud-clear pixels over the grid envelope, 300 m sample):")
     for _, r in scenes[scenes["high_share_of_clear"] > 0.01].iterrows():
         print(f"    {r['date']}  {r['id']:<28} {r['high_share_of_clear']:.1%}")
