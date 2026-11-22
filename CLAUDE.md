@@ -98,7 +98,7 @@ geo-embeddings/
 │
 ├── src/                             # Scripts (run directly, not a package)
 │   ├── constants.py                 # FIRES dict, paths, grid and model constants
-│   ├── utils.py                     # get_utm_epsg(), pre_years(), post_years()
+│   ├── utils.py                     # get_utm_epsg(), pre_years(), post_years(), fire_year_pairs()
 │   ├── grid.py                      # Canonical a480 grid (decision 001): make/load/check
 │   ├── run_rq1.py                   # Orchestrator: RQ1 Steps 1–4 (legacy 500 m)
 │   │
@@ -118,6 +118,7 @@ geo-embeddings/
 │   └── analysis/
 │       ├── severity_a480.py         # Cosine distance vs MTBS severity on a480: r + block-bootstrap CIs, classes, old vs new (decision 009); --cloud-check (#69)
 │       ├── extent_a480.py           # Burned vs unburned AUC on a480: training-free + harder tests, block-bootstrap CIs, trained AUC from block_cv (decision 013)
+│       ├── fire_year_a480.py        # Fire-year (E0) pairs vs primary: severity r + extent AUC on one cross-pair tile set, paired CIs, expectation verdict (decision 002)
 │       ├── cosine_distance.py       # Step 1: pre/post cosine distance per tile (legacy 500 m)
 │       ├── zonal_severity.py        # Step 2: MTBS severity per tile (legacy 500 m grid)
 │       ├── zonal_severity_a480.py   # MTBS severity + extent labels on the a480 grid (decision 007)
@@ -136,7 +137,7 @@ geo-embeddings/
 │
 └── data/                            # Gitignored; shared by all worktrees (as is results/, via symlink)
     ├── raw/        (fire_perimeters/, mtbs_fire_severity/, ndvi/, {product}_a480/, clay_embeddings/ (local Zarr copies))
-    ├── interim/    (per-step cache: {model}/{fire}_cosine.parquet, mtbs/{fire}_severity.parquet, mtbs/{fire}_severity_a480.parquet, severity_a480/{fire}_primary.parquet)
+    ├── interim/    (per-step cache: {model}/{fire}_cosine.parquet, mtbs/{fire}_severity.parquet, mtbs/{fire}_severity_a480.parquet, severity_a480/{fire}_primary.parquet and {fire}_{pre}_{post}.parquet for fire-year pairs)
     └── processed/  (grid/{fire}_a480.parquet; alphaearth/, tessera/, tessera_v1/, ndvi/, s2a/ (same-scene S2 indices, primary pairs), clay/ (recipe A), clay_b/ (Camp recipe B): one parquet per fire × year; clay_inputs/ and clay_embeddings/ manifests)
 ```
 
@@ -202,6 +203,8 @@ python src/analysis/beyond_ndvi.py --baseline s2a_nbr --features mean --out-dir 
 python src/analysis/beyond_ndvi.py --baseline s2a_ndvi --features mean --out-dir results/beyond_ndvi_s2a_ndvi
 python src/analysis/beyond_ndvi.py --baseline ndvi --also-cover s2a --features mean --out-dir results/beyond_ndvi_s2a_landsat   # Landsat reference on the reduced set
 python src/analysis/extent_a480.py                                    # extent AUC tables and figures → results/extent_a480/ (~1 min; needs block_cv results in results/block_cv/)
+python src/analysis/fire_year_a480.py                                 # fire-year (E0) pairs vs primary, severity + extent → results/fire_year_a480/ (~5 min)
+python src/analysis/severity_a480.py --pair e0_e_plus1 --out-dir results/severity_a480_e0_e_plus1   # one fire-year pair, full 009 outputs (also extent_a480.py)
 scripts/clay-vm create && scripts/clay-vm push && scripts/clay-vm setup     # GPU VM (costs money; 6 h hard stop)
 scripts/clay-vm ssh "cd ~/geo-embeddings && ~/clay-env/bin/python src/data/clay_inference.py --fire camp_fire --years 2018 2019 --recipe A B"
 scripts/clay-vm ssh "cd ~/geo-embeddings && ~/clay-env/bin/python src/data/clay_inference.py --manifest"   # or --check (seams + PCA png)
@@ -227,7 +230,7 @@ python src/data/ingest_clay.py --report                                   # cove
 | `docs/plans/2026-12-conference.md` | Active workplan: scope, workstreams, timeline, pending decisions |
 | `docs/gotchas.md` | Known pitfalls (read before data work) |
 | `src/constants.py` | `FIRES` dict, all path/model/grid constants (incl. `DATA_ROOT`, `INTERIM_DIR`, `EXPECTED_N_PIXELS`) |
-| `src/utils.py` | `get_utm_epsg()`, `pre_years()`, `post_years()` |
+| `src/utils.py` | `get_utm_epsg()`, `pre_years()`, `post_years()`, `fire_year_pairs()` (primary, E−1→E0, E0→E+1; decision 002) |
 | `src/grid.py` | Canonical grid: `make_grid()`, `load_grid()`, `grid_to_crs()`, MTBS alignment check |
 | `src/run_rq1.py` | RQ1 orchestrator (Steps 1–4; legacy 500 m, see `severity_a480.py`) |
 | `src/data/extract_ae_embeddings.py` | GEE tile grid + Drive export (AlphaEarth) |
@@ -236,6 +239,7 @@ python src/data/ingest_clay.py --report                                   # cove
 | `src/analysis/zonal_severity_a480.py` | MTBS severity and extent labels on the a480 grid (decision 007) |
 | `src/analysis/severity_a480.py` | Severity metrics on a480 (decision 009): per-tile table, Pearson/Spearman with spatial block-bootstrap CIs, class AUC, old vs new. Replaces the legacy `cosine_distance` → `correlate` → `visualize` chain |
 | `src/analysis/extent_a480.py` | Extent metrics (decision 013): groups from `block_cv.tile_table()`, training-free cosine-distance AUC (burned, low-severity burned, partly burned, with other-fire controls) on the shared tiles with block-bootstrap CIs and paired differences, ΔNDVI reference, Clay cloud check, trained LOFO/block-CV AUC read from `results/block_cv/` |
+| `src/analysis/fire_year_a480.py` | Fire-year condition (decision 002): primary, E−1→E0 and E0→E+1 pairs for AlphaEarth and TESSERA on one cross-pair tile set and one control window per fire; severity r and extent AUC with paired block-bootstrap differences (pair − primary, TESSERA − AlphaEarth, difference in differences) and the pre-registered verdict. Reuses `severity_a480.build_tiles(pair=…)` and `extent_a480.add_groups(window=…)` |
 | `src/data/export_s2_clay.py` | Sentinel-2 Clay input imagery: frame, cloud + smoke mask, recipe A/B, manifest (decision 003) |
 | `src/analysis/block_cv.py` | Evaluation framework (decision 004): `tile_table()` (labels, coverage, other-fire controls), `change_data()`, block folds, leave-one-fire-out |
 | `src/analysis/beyond_ndvi.py` | Beyond-NDVI test (decision 011): Q1 r of cosine distance and ‖d‖ with NDVI loss (block-bootstrap CIs); Q2 ΔNDVI alone vs embedding alone vs ΔNDVI + embedding PCs on the same tiles and folds, gain with paired block-bootstrap CIs, LOFO + within fire. `--baseline s2a_nbr/s2a_ndvi`, `--also-cover s2a`, `--features mean`: the same-scene S2 control (decision 015) |
@@ -255,7 +259,7 @@ python src/data/ingest_clay.py --report                                   # cove
 
 ## Temporal Alignment & Embedding Resolution
 
-AlphaEarth and TESSERA produce **annual** (calendar-year) embeddings. For fires that ignite mid-year, the fire-year (E0) embedding mixes pre- and post-fire conditions. The primary pairs avoid the fire year. The TESSERA paper (arXiv 2609.25731) finds E0 is the most informative year for TESSERA, so pairs that include E0 are run as a sensitivity condition (decision 002 in the plan); primary pairs stay the headline. Clay embeds a single image, so its "year" is a composite we define (decision 003).
+AlphaEarth and TESSERA produce **annual** (calendar-year) embeddings. For fires that ignite mid-year, the fire-year (E0) embedding mixes pre- and post-fire conditions. The primary pairs avoid the fire year. Knezevic et al. (arXiv 2609.25731) find TESSERA's E0 embedding separates burned from unburned best, so pairs that include E0 are run as a sensitivity condition (decision 002, `docs/decisions/002-fire-year-condition.md`; `src/analysis/fire_year_a480.py`); primary pairs stay the headline. Result: in change pairs, E0 lowers TESSERA's severity r at every large fire; this scores a different readout from Knezevic et al. (single-year E0 input, burned vs unburned) and does not contradict it. Clay embeds a single image, so its "year" is a composite we define (decision 003).
 
 ### Primary Year Pairs
 
