@@ -1,6 +1,6 @@
 # 017: Held-out evaluation: one run, tile sets, and how agreement is read
 
-**Status:** Proposed
+**Status:** Accepted (2026-11-23)
 **Date:** 2026-11-23 · **Issue:** #86 · **Amends:** 014
 
 These rules are fixed before any held-out number exists. The only held-out data read so far is coverage and label counts from the dry run (below), which compares no feature with a label.

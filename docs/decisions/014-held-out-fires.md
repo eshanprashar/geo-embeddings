@@ -1,6 +1,6 @@
 # 014: Held-out fires: selection criteria, choice and evaluation rules
 
-**Status:** Accepted (2026-11-21)
+**Status:** Accepted (2026-11-21) · **Amended by:** [017](017-held-out-run-and-reading.md) (one held-out run, training and test tile sets, how agreement is read)
 **Date:** 2026-11-21 · **Issue:** #80 · **Builds on:** 001 (grid), 003 (Clay input), 004 (trained readouts), 007 (labels), 009 (severity metrics), 011 (beyond-NDVI test), 013 (extent metrics) · **Evidence:** [`docs/research/2026-11-held-out-fires/survey.md`](../research/2026-11-held-out-fires/survey.md)
 
 ## Context
@@ -75,6 +75,8 @@ These are the same as for the five, with no changes:
    - (a) the severity ranking of products (TESSERA and Clay ahead of AlphaEarth, 009 / 012);
    - (b) the extent ranking (AlphaEarth first, 013);
    - (c) the sign of the transfer gain Δr (011, "Update with Clay").
+
+> **Amended by [017](017-held-out-run-and-reading.md):** one run (when Clay lands for all three fires or at the 28 Nov cut-off), training tiles as in the five-fire runs, test on each held-out fire's shared set, and each readout row read from its 95% CI as agrees / not shown / disagrees.
 
 ### Implementation
 
