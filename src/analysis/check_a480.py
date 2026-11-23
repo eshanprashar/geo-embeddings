@@ -19,8 +19,15 @@ Writes to results/a480_checks/ (gitignored): coverage.csv, n_pixels_hist.png,
 {fire}_{product}_cosine_2018_2019.png, camp_fire_cosine_scatter_2018_2019.png,
 camp_fire_panel_2018_2019.png, severity_r.csv.
 
+Held-out fires (decision 014, #83): --fire accepts them by name and then runs
+checks 1–2 only, over each fire's primary-pair years, into
+results/a480_checks/held_out/. Checks 3–4 compute change and r against dNBR,
+which are held-out numbers (014 rule 3), so they are skipped; the default
+(the five fires) is unchanged.
+
 Usage (from the project root):
     python src/analysis/check_a480.py
+    python src/analysis/check_a480.py --staging --fire cameron_peak_fire moose_fire schneider_springs_fire
 """
 
 import argparse
@@ -42,7 +49,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 from scipy import stats
 
-from constants import FIRE_PERIMETERS_DIR, FIRE_YEAR_CONFIG, FIRES, GRID_CRS, INTERIM_DIR, PROCESSED_DIR
+from constants import ALL_FIRES, FIRE_PERIMETERS_DIR, FIRE_YEAR_CONFIG, FIRES, GRID_CRS, INTERIM_DIR, PROCESSED_DIR
 from constants import CLAY_EXPECTED_PATCHES, CLAY_PRODUCTS, CLAY_QA_COLUMN, TESSERA_EXPECTED_PIXELS, TESSERA_PRODUCTS
 from grid import load_grid
 from export_a480 import PRODUCTS as EE_PRODUCTS
@@ -50,6 +57,7 @@ from ingest_a480 import STAGING_DIR
 from ingest_a480 import output_path as _output_path
 
 ROOT = PROCESSED_DIR  # set to STAGING_DIR by --staging
+CHECK_FIRES = list(FIRES)  # set by --fire
 
 
 def output_path(product: str, fire_key: str, year: int) -> Path:
@@ -70,12 +78,17 @@ EMBEDDINGS = ["alphaearth", *TESSERA_PRODUCTS, *CLAY_PRODUCTS]
 YEARS = list(range(2017, 2026))  # TESSERA has 2025; absent files are reported, not errors
 
 
+def fire_years(fire_key: str) -> list[int]:
+    """Years checked: YEARS for the five, the primary pair (all_years) for a held-out fire (014)."""
+    return YEARS if fire_key in FIRES else list(ALL_FIRES[fire_key]["all_years"])
+
+
 def coverage() -> pd.DataFrame:
     rows = []
-    for fire_key in FIRES:
+    for fire_key in CHECK_FIRES:
         grid_ids = load_grid(fire_key)["tile_id"].to_numpy()
         for product, expected in EXPECTED.items():
-            for year in YEARS:
+            for year in fire_years(fire_key):
                 path = output_path(product, fire_key, year)
                 if not path.exists():
                     rows.append({"product": product, "fire": fire_key, "year": year, "present": False})
@@ -97,6 +110,8 @@ def coverage() -> pd.DataFrame:
                     "n_pixels_median": float(np.median(n)),
                     "n_pixels_p95": float(np.percentile(n, 95)),
                     "n_obs_mean": float(df["ndvi_n_obs"].mean()) if product == "ndvi" else np.nan,
+                    **{f"n_obs_{q}": float(df["ndvi_n_obs"].quantile(v)) if product == "ndvi" else np.nan
+                       for q, v in (("p5", 0.05), ("median", 0.5), ("p95", 0.95))},
                     "qa_mean": float(df[extra[0]].mean()) if extra else np.nan,  # ndvi_n_obs / Clay QA
                 })
     return pd.DataFrame(rows)
@@ -105,7 +120,7 @@ def coverage() -> pd.DataFrame:
 def plot_n_pixels(path: Path, products: list[str]) -> None:
     fig, axes = plt.subplots(1, len(products), figsize=(5 * len(products), 3.5), squeeze=False)
     for ax, product in zip(axes[0], products):
-        files = [output_path(product, f, y) for f in FIRES for y in YEARS]
+        files = [output_path(product, f, y) for f in CHECK_FIRES for y in fire_years(f)]
         n = np.concatenate([pd.read_parquet(p, columns=["n_pixels"])["n_pixels"].to_numpy() for p in files if p.exists()] or [np.array([])])
         exp = EXPECTED[product]
         pos = n[n > 0]
@@ -233,7 +248,7 @@ def camp_panel(fire_key: str, pre: int, post: int, cos: dict[str, np.ndarray], p
 def severity_r(products: list[str]) -> pd.DataFrame:
     """Primary-pair cosine distance vs dNBR per fire and product, on one tile set per fire."""
     rows = []
-    for fire_key in FIRES:
+    for fire_key in CHECK_FIRES:
         pre, post = FIRE_YEAR_CONFIG[fire_key]["primary"]
         have = [p for p in products if output_path(p, fire_key, pre).exists() and output_path(p, fire_key, post).exists()]
         sev_path = INTERIM_DIR / "mtbs" / f"{fire_key}_severity_a480.parquet"
@@ -266,10 +281,17 @@ def severity_r(products: list[str]) -> pd.DataFrame:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Sanity checks for the a480 outputs (AlphaEarth, NDVI, TESSERA).")
-    parser.add_argument("--out-dir", type=Path, default=OUT_DIR)
+    parser.add_argument("--out-dir", type=Path, default=None,
+                        help=f"Default {OUT_DIR}, or {OUT_DIR / 'held_out'} when a held-out fire is checked.")
     parser.add_argument("--staging", action="store_true", help=f"Check the staged run in {STAGING_DIR}.")
+    parser.add_argument("--fire", nargs="+", choices=list(ALL_FIRES), default=list(FIRES),
+                        help="Fires to check (default: the five). Held-out fires get coverage checks only.")
     args = parser.parse_args()
-    global ROOT
+    global ROOT, CHECK_FIRES
+    CHECK_FIRES = args.fire
+    held_out = [f for f in CHECK_FIRES if f not in FIRES]
+    if args.out_dir is None:
+        args.out_dir = OUT_DIR / "held_out" if held_out else OUT_DIR
     if args.staging:
         ROOT = STAGING_DIR
         args.out_dir = args.out_dir / "staging"
@@ -292,6 +314,11 @@ def main() -> None:
         print("\nEmpty tiles (sum over years):")
         print(present.pivot_table(index="fire", columns="product", values="empty", aggfunc="sum").to_string())
         plot_n_pixels(args.out_dir / "n_pixels_hist.png", list(present["product"].unique()))
+
+    if held_out:  # decision 014 rule 3: no change or r vs dNBR on held-out fires here
+        print(f"\nHeld-out fire(s) {held_out}: coverage only; cosine maps and r vs dNBR skipped (014).")
+        logger.info(f"Wrote {args.out_dir}/")
+        return
 
     pre, post = 2018, 2019
     cos = {}
