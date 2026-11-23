@@ -265,3 +265,10 @@ Do not run other heavy jobs beside it. Each process's numpy uses every core, so 
 
 ### Poetry makes a separate venv per worktree
 Poetry keys virtualenvs on the project path, so each new worktree needs `poetry install` (a few minutes) before scripts run.
+If `poetry install` reports "No dependencies to install or update" but `poetry env info -p` prints nothing (and `poetry run` exits 1 silently), Poetry picked the system Python 3.11, which the project rejects (≥ 3.12). Run `poetry env use python3.13` and then `poetry install` (#86).
+
+### `cv_predict` drops k values passed as strings
+`block_cv.cv_predict(ks=…)` keeps only the k values in `_k_list()`, which are the ints 3, 5, 10, 20 and the string `"all"`. A k of `"10"` (a string, as in the `k` column of every results CSV) is dropped without a warning, so the model comes back with k = all only. Pass `[bcv.HEADLINE_K, bcv.COMPARE_K]` and convert to strings only for output (#86).
+
+### Held-out fires: one run, and only through `held_out.py`
+The analysis CLIs reject held-out keys by design (#82). `held_out.py` calls their functions instead, with `severity_a480.build_tiles(write=False)`, so `data/interim/severity_a480/` gets no held-out tables, and it writes only `results/held_out/`. A finished run is final (014 rule 3, 017). The script refuses to overwrite `results/held_out/headline.md` unless you pass `--rerun-reason`, which is for a bug fix recorded on #86. To test the code path, use `--check` (five fires, with a Camp rehearsal written to `results/held_out/check_run/`) or `--dry-run` (counts only). Never run it on held-out fires to "see if it works".

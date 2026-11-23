@@ -26,6 +26,7 @@ Keep this table current: add a row when a record is written, and update the stat
 | [014](014-held-out-fires.md) | Held-out fires: seven selection criteria; Cameron Peak (CO 2020), Moose (ID 2022), Schneider Springs (WA 2021); train on the five, test once, no tuning, reported separately; drop rule by data availability (26 Nov) | Accepted 2026-11-21 | #80 | held-out stage issues, #34 |
 | [015](015-same-scene-s2-index-control.md) | Same-scene S2 index control: ΔNBR (B8A, B12) and ΔNDVI from the exact recipe A scenes, clear pixels, 10 m frame lattice, centre-in mean; 011's models with baseline A swapped, mean features, reduced shared set with a Landsat reference run; Clay claim stands if its LOFO Δr over S2 ΔNBR has a CI above 0 at ≥ 3 of 4 large fires | Accepted 2026-11-21 | #78 | #34 |
 | [016](016-event-timed-clay-pair.md) | Event-timed Clay pair at Camp (amends 003): pre 1 Oct – 7 Nov 2018, post 26 Nov – 31 Dec 2018, clearest date under 003's mask (ties → nearer the event), stop-and-ask checks; product `clay_event` scored against `clay` with 009/013 rules on the same tiles | Accepted 2026-11-22 | #45 | #34 |
+| [017](017-held-out-run-and-reading.md) | Held-out evaluation (amends 014): one run when Clay lands or at the 28 Nov cut-off; training tiles as the five-fire runs, test on the held-out shared set; readout from the training-free r / AUC differences and trained Δr, each read as agrees / not shown / disagrees from its 95% block-bootstrap CI | Accepted 2026-11-23 | #86 | #34 |
 
 ## Handoff to downstream issues
 

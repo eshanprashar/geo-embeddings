@@ -1,6 +1,6 @@
 # 014: Held-out fires: selection criteria, choice and evaluation rules
 
-**Status:** Accepted (2026-11-21)
+**Status:** Accepted (2026-11-21) · **Amended by:** [017](017-held-out-run-and-reading.md) (one held-out run, training and test tile sets, how agreement is read)
 **Date:** 2026-11-21 · **Issue:** #80 · **Builds on:** 001 (grid), 003 (Clay input), 004 (trained readouts), 007 (labels), 009 (severity metrics), 011 (beyond-NDVI test), 013 (extent metrics) · **Evidence:** [`docs/research/2026-11-held-out-fires/survey.md`](../research/2026-11-held-out-fires/survey.md)
 
 ## Context
@@ -76,6 +76,8 @@ These are the same as for the five, with no changes:
    - (b) the extent ranking (AlphaEarth first, 013);
    - (c) the sign of the transfer gain Δr (011, "Update with Clay").
 
+> **Amended by [017](017-held-out-run-and-reading.md):** one run (when Clay lands for all three fires or at the 28 Nov cut-off), training tiles as in the five-fire runs, test on each held-out fire's shared set, and each readout row read from its 95% CI as agrees / not shown / disagrees.
+
 ### Implementation
 
 - `FIRES` gets a held-out flag. Headline scripts must default to the five, because several iterate over `list(FIRES)`.
@@ -124,3 +126,55 @@ Other options:
 - `FIRES` must keep the five as the default everywhere. A script that iterates over all of `FIRES` would silently change a headline number. The setup issue adds the flag and checks every `list(FIRES)` default.
 - The poster gains one held-out table, or a line if space is short. Disagreement on a held-out fire is reported, not explained away.
 - Kamran et al. share no fire with us. Comparison with them rests on method, including #78's S2 baseline, not on shared fires.
+
+## Results (2026-11-23, #86)
+
+Run once, as 014 and 017 set out, on 2026-11-23 at 14:53 from commit b84a54e. It took 7 min, and there has been no rerun. All three fires had every product: AlphaEarth, TESSERA v1.1, Clay (#85), Landsat ΔNDVI and S2 ΔNBR (`s2a`). No fire was dropped. Full tables: `results/held_out/headline.md`; figure: `results/held_out/held_out.png`.
+
+```shell
+python src/analysis/held_out.py
+```
+
+### Replication readout (017)
+
+The difference [95% block-bootstrap CI] and its reading. (a) and (b) are training-free and compare the product with AlphaEarth. (c) is trained on the five at k = all.
+
+| Row | Product | Expected | Cameron Peak | Moose | Schneider Springs |
+|---|---|---|---|---|---|
+| (a) severity r | TESSERA | > 0 | −0.007 [−0.056, +0.037] not shown | −0.088 [−0.144, −0.048] **disagrees** | −0.004 [−0.032, +0.022] not shown |
+| (a) severity r | Clay | > 0 | +0.068 [+0.004, +0.128] agrees | −0.066 [−0.102, −0.039] **disagrees** | +0.016 [−0.006, +0.041] not shown |
+| (b) burned AUC | TESSERA | < 0 | +0.001 [−0.003, +0.005] not shown | −0.018 [−0.048, +0.015] not shown | −0.031 [−0.059, −0.011] agrees |
+| (b) burned AUC | Clay | < 0 | −0.011 [−0.026, +0.005] not shown | −0.038 [−0.074, −0.001] agrees | +0.002 [−0.001, +0.006] not shown |
+| (c) Δr over Landsat ΔNDVI | AlphaEarth | no gain | −0.032 [−0.045, −0.018] agrees | +0.007 [+0.001, +0.013] **disagrees** | −0.019 [−0.025, −0.014] agrees |
+| (c) Δr over Landsat ΔNDVI | TESSERA | no gain | +0.007 [−0.002, +0.017] agrees | −0.008 [−0.021, +0.003] agrees | −0.020 [−0.027, −0.013] agrees |
+| (c) Δr over Landsat ΔNDVI | Clay | > 0 | +0.033 [+0.024, +0.044] agrees | +0.023 [+0.016, +0.031] agrees | +0.004 [+0.002, +0.005] agrees |
+| (c) Δr over S2 ΔNBR | AlphaEarth | no gain | −0.031 [−0.041, −0.021] agrees | −0.007 [−0.011, −0.005] agrees | −0.009 [−0.012, −0.007] agrees |
+| (c) Δr over S2 ΔNBR | TESSERA | no gain | −0.026 [−0.034, −0.020] agrees | −0.031 [−0.048, −0.019] agrees | −0.024 [−0.033, −0.017] agrees |
+| (c) Δr over S2 ΔNBR | Clay | no gain | −0.000 [−0.002, +0.001] agrees | −0.003 [−0.004, −0.002] agrees | −0.001 [−0.001, −0.000] agrees |
+
+### What replicates
+
+- **(c) Transfer gain: replicates.**
+  - Over a burn ratio from the same Sentinel-2 scenes (015), no embedding adds to severity ranking at any held-out fire. S2 ΔNBR alone already reaches r 0.989–0.997, so little room is left.
+  - Clay's gain over Landsat ΔNDVI is above 0 at each fire (+0.004 to +0.033).
+  - TESSERA shows no gain at any fire, and AlphaEarth none at Cameron Peak or Schneider Springs. AlphaEarth's small gain at Moose (+0.007) is the one disagreement in (c).
+- **(b) Extent ranking: replicates where it is shown.** No product beats AlphaEarth on burned vs control AUC at any held-out fire. Clay at Moose and TESSERA at Schneider Springs are below AlphaEarth with CIs that exclude 0; every other pairing is a tie.
+- **(a) Severity ranking: does not replicate.**
+  - Cameron Peak: Clay leads AlphaEarth (+0.068), and TESSERA ties.
+  - Moose: AlphaEarth leads both TESSERA (r 0.935 vs 0.847) and Clay (0.869), with CIs that exclude 0.
+  - Schneider Springs: all three tie (r 0.914–0.934).
+  - The five-fire claim that TESSERA and Clay grade severity better than AlphaEarth (009, 012) is not shown on fires outside the training set. The trained models rank differently: Clay's trained r is ahead of AlphaEarth at all three fires (+0.014 to +0.061). This is reported beside the readout and not read (017).
+
+### Checks
+
+- Before the run:
+  - `held_out.py --check` reproduced 34 five-fire numbers to 1e-6.
+  - A dry run read coverage and class counts only.
+- After the run: a read-only bug check of Moose, whose grid spans UTM zones 11 and 12 (#83). The severity r gap is the same in each zone: TESSERA 0.854 vs AlphaEarth 0.938 in zone 11 (2,044 tiles), and 0.802 vs 0.929 in zone 12 (383 tiles). Clay doesn't use #83's zone code at all. No bug was found, so there was no rerun.
+- Clay cloud check (#69's rule, read-only, after the run, orchestrator): removing tiles with Clay `clear_frac` < 0.9 moves Clay − AlphaEarth severity r by ≤ 0.004 at every fire (table on PR #97).
+- Cameron Peak's ΔNDVI rests on 2–3 clear Landsat observations per pixel, so its Δr over Landsat ΔNDVI is an upper bound. The S2 ΔNBR rows don't share this weakness.
+- Moose's labelled tiles are mostly unburned-to-low or low severity (1,772 of 2,427 shared tiles, 73%), against 35% at Cameron Peak and 56% at Schneider Springs. This is a post hoc description. It is not offered as the cause of the Moose result (Consequences: disagreement is reported, not explained away).
+
+### For the poster
+
+Suggested line: "On three fires held out from the start (CO, ID, WA), the transfer result replicates: no embedding adds to a same-scene Sentinel-2 burn ratio, and AlphaEarth stays first or tied for extent. The severity ranking does not: TESSERA leads at no held-out fire, Clay only at Cameron Peak, and at Moose AlphaEarth leads both."

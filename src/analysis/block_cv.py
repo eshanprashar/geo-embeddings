@@ -648,6 +648,26 @@ def lofo_scores(product: str, fires: list[str], b: int) -> list:
     return rows
 
 
+def fit_apply(task: str, X_train: np.ndarray, y_train: np.ndarray, fire_ids_train: np.ndarray, X_test: np.ndarray,
+              ks=None, keep: int = 0) -> dict:
+    """
+    Train on a list of fires and predict on another (decision 014: train on the five, test once on each
+    held-out fire). The model is the leave-one-fire-out model of `lofo_scores`: one outer split whose
+    training side is every row of X_train and whose test side is X_test, so the scaler, PCA and the
+    final fit see the training fires only and the inner CV leaves one training fire out at a time
+    (`fire_ids_train`). Test targets are never read. The caller drops training tiles that lie on the
+    test fire's grid, as `lofo_scores` does.
+    Returns {k: (predictions for X_test, chosen penalty, edge gain)}.
+    """
+    n_tr = len(y_train)
+    X = np.vstack([X_train, X_test])
+    y = np.concatenate([np.asarray(y_train, float), np.full(len(X_test), np.nan)])
+    groups = np.concatenate([fire_ids_train, np.full(len(X_test), -1)])
+    tr, te = np.arange(n_tr), np.arange(n_tr, len(y))
+    res, _ = cv_predict(task, X, y, groups, "lofo", 0, splits=[(tr, te)], ks=ks, keep=keep)
+    return {k: (pred[te], chosen[0], gains[0]) for k, (pred, chosen, gains) in res.items()}
+
+
 # ---------------------------------------------------------------------------
 # Checkpoints (#69): each fire's within-fire results and the LOFO results are saved
 # under out_dir/parts/ as soon as they are done, so a crash loses one piece, not the run.
