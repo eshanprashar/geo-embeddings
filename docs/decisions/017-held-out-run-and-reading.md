@@ -17,6 +17,8 @@ Decision 014 says how the three held-out fires are evaluated: train on the five,
    | Moose | yes | yes | yes | no | no |
    | Schneider Springs | yes | yes | yes | no | no |
 
+   Clay and `s2a` arrived with #85 (PR #98, merged 23 Nov), which triggered the run.
+
    009's headline tile set is the **shared** set: tiles that every headline product covers. When Clay arrives, the shared set shrinks wherever Clay misses tiles, so a run now followed by a rerun with Clay would change the AlphaEarth and TESSERA numbers after they had been seen. 014 rule 3 forbids changing a tile filter once a held-out number has been seen.
 2. **Tile sets for the trained models.** 014 says "trained on the five" but not on which tiles, or which tiles each held-out fire is scored on.
 3. **How agreement is read.** 014 rule 6 says to say, for each fire, whether it agrees with the five-fire results on (a) the severity ranking, (b) the extent ranking, and (c) the sign of Δr, with no new thresholds. It does not say how a difference with a confidence interval counts as agreeing.

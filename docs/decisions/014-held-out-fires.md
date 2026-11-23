@@ -171,6 +171,7 @@ The difference [95% block-bootstrap CI] and its reading. (a) and (b) are trainin
   - `held_out.py --check` reproduced 34 five-fire numbers to 1e-6.
   - A dry run read coverage and class counts only.
 - After the run: a read-only bug check of Moose, whose grid spans UTM zones 11 and 12 (#83). The severity r gap is the same in each zone: TESSERA 0.854 vs AlphaEarth 0.938 in zone 11 (2,044 tiles), and 0.802 vs 0.929 in zone 12 (383 tiles). Clay doesn't use #83's zone code at all. No bug was found, so there was no rerun.
+- Clay cloud check (#69's rule, read-only, after the run, orchestrator): removing tiles with Clay `clear_frac` < 0.9 moves Clay − AlphaEarth severity r by ≤ 0.004 at every fire (table on PR #97).
 - Cameron Peak's ΔNDVI rests on 2–3 clear Landsat observations per pixel, so its Δr over Landsat ΔNDVI is an upper bound. The S2 ΔNBR rows don't share this weakness.
 - Moose's labelled tiles are mostly unburned-to-low or low severity (1,772 of 2,427 shared tiles, 73%), against 35% at Cameron Peak and 56% at Schneider Springs. This is a post hoc description. It is not offered as the cause of the Moose result (Consequences: disagreement is reported, not explained away).
 
