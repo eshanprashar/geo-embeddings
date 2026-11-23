@@ -101,8 +101,15 @@ The task list can also lag behind the outputs. In #24, `hermits_peak_fire_2023_B
 ### Expired Earth Engine token: "Please authorize access…" although a credentials file exists
 `~/.config/earthengine/credentials` holds a refresh token that Google eventually rejects (`invalid_grant`); `ee.Initialize` then reports it as missing credentials. Signing in on the Code Editor website does not refresh it. `earthengine authenticate` defaults to the gcloud flow when gcloud is installed, and that flow hangs under Claude Code's `!` prompt. What works from a session: `poetry run earthengine authenticate --force --auth_mode=localhost` run in the background. It opens the browser and catches the redirect on `localhost:8085`, so it needs no typed input (2026-11-15).
 
-### s2a exports run one at a time, ~45 min each, and `--status` counts every session's tasks (#78)
-The 24 `s2a` chunks (decision 015) ran one after another, about 45 min each, so 18 h in all. Each chunk rebuilds the recipe A image with Cloud Score+, and Earth Engine runs this account's batch tasks one at a time. Launch exports the day before they are needed.
+### s2a exports start about an hour apart, and `--status` counts every session's tasks (#78)
+The 24 `s2a` chunks (decision 015) ran one after another, about 45 min apart, so 18 h in all. Earth Engine runs this account's batch tasks one at a time. Launch exports the day before they are needed.
+
+The wait is in the queue, not the run (#85). Earth Engine's timestamps for the 8 held-out s2a tasks, all launched at 23:06 on 22 Nov:
+- Each task ran for 6–55 s from start to COMPLETED.
+- The gaps between starts grew from 63 to 116 min.
+- The last task finished 15 h after launch.
+
+Smaller tasks do not shorten the wait. Fewer tasks (each one is a queue slot) and an earlier launch do.
 
 `export_a480.py --status` counts every `_a480_chunk` task on the account, including other sessions' tasks (e.g. held-out fires). A loop that waits for "no READY" keeps waiting on someone else's queue. Filter the task list by product (`_s2a_` in the description) to see your own.
 
@@ -168,6 +175,12 @@ The held-out fires (014, #84) break the "≥ 99% from 2018" rule: Schneider Spri
 ### L4 stockouts in us-west1: try every zone
 `g2-standard-4` + L4 creation failed with `STOCKOUT` (`resource_availability`) in us-west1-b and -c on 2026-11-19, and succeeded in us-west1-a on the second attempt. `scripts/clay-vm create` tries b, a, c in turn; if all fail, wait a few minutes and rerun. On 2026-11-21 (Friday evening PT) all three zones stayed in stockout for over an hour (#45). The fallback is `CLAY_VM_ZONES="us-west1-b us-west1-a us-west1-c us-central1-a us-central1-b us-central1-c us-east4-a us-east4-c" scripts/clay-vm create`. Each of those regions has an L4 quota of 1. A VM outside us-west1 reads and writes the bucket cross-region (about $0.02/GB), so get approval first. The project's GPU quota is 1, so a stopped VM keeps its zone: `start` can also hit a stockout (it did once, a minute later it worked). `scripts/clay-vm start` retries and then waits for sshd, which answers about a minute after the VM shows `RUNNING`; an `ssh` sent earlier fails with "Connection refused" while the VM bills.
 
+On 2026-11-23 (Monday morning PT, #85) us-west1 was in stockout again. A retry loop over the full fallback list, one `create` every 5 min, got a VM in us-east4-c on the 8th attempt (~45 min). Plan for this: launch the retry loop as soon as the inputs are ready, and get the cross-region approval up front.
+
+### Long runs on the VM: detach them, and wait for sshd after `create`
+- `scripts/clay-vm create` returns as soon as the VM exists. Unlike `start`, it does not wait for sshd, so a `push` straight after fails with `scp ... exited with return code [255]`. Retry it after a minute (#85).
+- Start long jobs with `nohup ... > ~/run.log 2>&1 < /dev/null &`, then check `~/run.log` over separate `clay-vm ssh` calls. Without `< /dev/null`, the launching `ssh` stays attached until the job ends. A run in the foreground of an `ssh` dies if the connection drops.
+
 ### A Sentinel-2 export pixel can be missing one band only
 `export_s2_clay.spectral` clamps valid values to ≥ 1, but `unmask(0)` runs per band afterwards, so a pixel whose source had one band masked (saturated or defective) is 0 in that band only. Camp 2018 A has 167 such pixels (mostly blue) and none with all bands 0. Treat **any** band = 0 as nodata (decision 010), not "all bands 0", or the 0 enters the encoder as a real reflectance.
 
@@ -232,7 +245,7 @@ With copy-on-write (pandas 3), `df["ok"].to_numpy(bool)` may return a read-only 
 geotessera 0.8+ requires Python ≥ 3.12. `pip index versions geotessera` run with the system Python 3.11 lists 0.7.5 as the latest. Check PyPI or the Poetry venv (Python 3.13) instead.
 
 ### Git worktrees share `results/` through a symlink
-`results/` is gitignored and scripts write to it by a relative path, so each worktree used to have its own copy: a new worktree saw none of the main checkout's results (#28), and `git worktree remove` deleted the worktree's own (#21, #25, #28, #29). `start-issue` now makes `results` in each worktree a symlink to `../geo-embeddings/results` (#75); for a worktree made by hand, run `ln -s ../geo-embeddings/results results`. `git worktree remove` deletes only the link. The `/results` line in `.gitignore` (no trailing slash) ignores the link too.
+`results/` is gitignored and scripts write to it by a relative path, so each worktree used to have its own copy: a new worktree saw none of the main checkout's results (#28), and `git worktree remove` deleted the worktree's own (#21, #25, #28, #29). Lost this way: the five fires' Clay inventory (`results/clay_inputs/inventory_{dates,pairs}.csv`, #24). Their dates survive in `data/processed/clay_inputs/manifest.csv` and decision 003 (found in #85). `start-issue` now makes `results` in each worktree a symlink to `../geo-embeddings/results` (#75); for a worktree made by hand, run `ln -s ../geo-embeddings/results results`. `git worktree remove` deletes only the link. The `/results` line in `.gitignore` (no trailing slash) ignores the link too.
 
 - **Same risk as `data/interim/`:** two issues running the same script write the same `results/` folder and overwrite each other. Issues that run the same script at the same time need distinct output dirs (the a480 scripts take `--out-dir`, the legacy ones `--results-dir`).
 - **Deleting is shared too:** `rm -r results/<something>` in a worktree deletes it in the main checkout.

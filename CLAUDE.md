@@ -193,6 +193,8 @@ python src/analysis/check_a480.py --staging                           # coverage
 python src/data/export_s2_clay.py --inventory                         # Clay recipe A clear-date inventory (decision 003)
 python src/data/export_s2_clay.py --export --fire camp_fire --recipe A B   # S2 GeoTIFFs → gs://geo-embeddings-clay-usw1/s2_composites/
 python src/data/export_s2_clay.py --status | --manifest | --quicklooks
+python src/data/export_s2_clay.py --inventory --fire held_out          # held-out fires (014) → results/clay_inputs/inventory_*_held_out.csv
+python src/data/export_s2_clay.py --export --fire held_out --recipe A  # recipe A only, skips a fire where A does not qualify
 python src/data/export_s2_clay.py --event-inventory --fire camp_fire       # event-timed pair dates (decision 016) → results/clay_inputs/event_*.csv
 python src/data/export_s2_clay.py --export --fire camp_fire --recipe Epre Epost   # refuses if a 016 stop-and-ask flag fired
 python src/analysis/block_cv.py --product alphaearth                  # PCA + block CV + leave-one-fire-out → results/block_cv/alphaearth/ (saves parts/ per fire)

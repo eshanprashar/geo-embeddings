@@ -26,6 +26,8 @@ Usage (from the project root):
     python src/data/export_s2_clay.py --mask-report --fire dixie_fire --years 2020
     python src/data/export_s2_clay.py --inventory                    # clear-date inventory, 10 fire-years
     python src/data/export_s2_clay.py --export --fire camp_fire --recipe A B
+    python src/data/export_s2_clay.py --inventory --fire held_out    # held-out fires (014) → inventory_*_held_out.csv
+    python src/data/export_s2_clay.py --export --fire held_out --recipe A   # only where A qualifies
     python src/data/export_s2_clay.py --event-inventory              # decision 016 dates (Camp)
     python src/data/export_s2_clay.py --export --fire camp_fire --recipe Epre Epost
     python src/data/export_s2_clay.py --status
@@ -64,6 +66,7 @@ from constants import (
     ALL_FIRES,
     FIRES,
     GEE_PROJECT,
+    HELD_OUT_FIRES,
     GRID_CRS,
     PROCESSED_DIR,
     S2_CLOUD_SCORE,
@@ -345,6 +348,18 @@ def candidate_dates(fire_key: str, year: int) -> tuple[date, date]:
     return target - timedelta(days=WINDOW_DAYS), target + timedelta(days=WINDOW_DAYS + 1)  # end exclusive
 
 
+def inventory_paths(fires: list[str]) -> tuple[str, str]:
+    """
+    (dates, pairs) inventory CSVs. The held-out fires (decision 014) get their own files,
+    so a held-out run never overwrites the five fires' inventory; mixing the two is refused.
+    """
+    held_out = [f in HELD_OUT_FIRES for f in fires]
+    if any(held_out) and not all(held_out):
+        raise SystemExit("Run the inventory for the five fires and for held-out fires separately (014).")
+    suffix = "_held_out" if all(held_out) else ""
+    return f"{QA_DIR}/inventory_dates{suffix}.csv", f"{QA_DIR}/inventory_pairs{suffix}.csv"
+
+
 def inventory(fires: list[str], scale: int = GROUP_SCALE_M) -> pd.DataFrame:
     """Clear fraction over the ring for every date within ±30 days of the target, per primary fire-year."""
     rows = []
@@ -363,7 +378,7 @@ def inventory(fires: list[str], scale: int = GROUP_SCALE_M) -> pd.DataFrame:
             rows.append(df)
     inv = pd.concat(rows, ignore_index=True)[["fire", "year", "role", "date", "offset_days", "data", "clear"]]
     os.makedirs(QA_DIR, exist_ok=True)
-    inv.to_csv(f"{QA_DIR}/inventory_dates.csv", index=False)
+    inv.to_csv(inventory_paths(fires)[0], index=False)
     return inv
 
 
@@ -578,7 +593,8 @@ def quicklook(rec: dict, out_dir: str = f"{QA_DIR}/quicklooks") -> str:
 # ---------------------------------------------------------------------------
 def main() -> None:
     p = argparse.ArgumentParser(description="Sentinel-2 imagery for Clay (decision 003).")
-    p.add_argument("--fire", choices=[*ALL_FIRES, "all"], default="all")
+    p.add_argument("--fire", choices=[*ALL_FIRES, "all", "held_out"], default="all",
+                   help="One fire, 'all' (the five) or 'held_out' (the held-out fires, 014).")
     p.add_argument("--years", type=int, nargs="+", default=None)
     p.add_argument("--recipe", nargs="+", choices=["A", "B", "Epre", "Epost"], default=["B"])
     p.add_argument("--frames", action="store_true", help="Print the export frame per fire.")
@@ -593,7 +609,7 @@ def main() -> None:
     p.add_argument("--quicklooks", action="store_true")
     args = p.parse_args()
 
-    fires = list(FIRES) if args.fire == "all" else [args.fire]
+    fires = {"all": list(FIRES), "held_out": list(HELD_OUT_FIRES)}.get(args.fire, [args.fire])
     if args.frames:
         for f in fires:
             fr = frame(f)
@@ -621,14 +637,20 @@ def main() -> None:
     elif args.inventory:
         inv = inventory(fires)
         pairs = best_pairs(inv)
-        pairs.to_csv(f"{QA_DIR}/inventory_pairs.csv", index=False)
+        pairs.to_csv(inventory_paths(fires)[1], index=False)
         for (fire, year), g in inv.groupby(["fire", "year"], sort=False):
             b = g.sort_values("clear", ascending=False).iloc[0]
             print(f"{fire:18s} {year}: {len(g):2d} dates, best {b['date']} ({b['offset_days']:+d} d) "
                   f"clear {b['clear']:.1%}")
         print(pairs.round(3).to_string(index=False))
-        all_a = bool(pairs["qualifies"].all()) and len(pairs) == len(FIRES)
-        print(f"\nRecipe A qualifies at all 5 fires: {all_a} → use recipe {'A' if all_a else 'B'}")
+        if fires[0] in HELD_OUT_FIRES:
+            # 014: each held-out fire qualifies for A on its own or is out for Clay; B is never substituted
+            for r in pairs.itertuples():
+                print(f"{r.fire:24s} recipe A qualifies: {r.qualifies} → "
+                      f"{'Clay recipe A' if r.qualifies else 'Clay left out for this fire (014)'}")
+        else:
+            all_a = bool(pairs["qualifies"].all()) and len(pairs) == len(FIRES)
+            print(f"\nRecipe A qualifies at all 5 fires: {all_a} → use recipe {'A' if all_a else 'B'}")
     elif args.event_inventory:
         pd.set_option("display.width", 250)
         for f in [f for f in fires if f in CLAY_EVENT_WINDOWS]:
@@ -655,9 +677,14 @@ def main() -> None:
                 meta = {"clear_frac_ring": ring_summary(f, image, "clear")}
                 export(f, CLAY_EVENT_YEAR[f], recipe, [day], meta, args.dry_run)
     elif args.export:
-        pairs_path = f"{QA_DIR}/inventory_pairs.csv"
+        if any(f in HELD_OUT_FIRES for f in fires) and set(args.recipe) != {"A"}:
+            raise SystemExit("Held-out fires (014) use recipe A only: pass --recipe A")
+        pairs_path = inventory_paths(fires)[1]
         pairs = pd.read_csv(pairs_path).set_index("fire") if os.path.exists(pairs_path) else None
         for f in fires:
+            if f in HELD_OUT_FIRES and pairs is not None and f in pairs.index and not pairs.loc[f, "qualifies"]:
+                logger.warning(f"{f}: recipe A does not qualify, so Clay is left out for this fire (014); not exporting")
+                continue
             pre, post = FIRE_YEAR_CONFIG[f]["primary"]
             for year in args.years or [pre, post]:
                 for recipe in args.recipe:
