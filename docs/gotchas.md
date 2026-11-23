@@ -101,8 +101,15 @@ The task list can also lag behind the outputs. In #24, `hermits_peak_fire_2023_B
 ### Expired Earth Engine token: "Please authorize access…" although a credentials file exists
 `~/.config/earthengine/credentials` holds a refresh token that Google eventually rejects (`invalid_grant`); `ee.Initialize` then reports it as missing credentials. Signing in on the Code Editor website does not refresh it. `earthengine authenticate` defaults to the gcloud flow when gcloud is installed, and that flow hangs under Claude Code's `!` prompt. What works from a session: `poetry run earthengine authenticate --force --auth_mode=localhost` run in the background. It opens the browser and catches the redirect on `localhost:8085`, so it needs no typed input (2026-11-15).
 
-### s2a exports run one at a time, ~45 min each, and `--status` counts every session's tasks (#78)
-The 24 `s2a` chunks (decision 015) ran one after another, about 45 min each, so 18 h in all. Each chunk rebuilds the recipe A image with Cloud Score+, and Earth Engine runs this account's batch tasks one at a time. Launch exports the day before they are needed.
+### s2a exports start about an hour apart, and `--status` counts every session's tasks (#78)
+The 24 `s2a` chunks (decision 015) ran one after another, about 45 min apart, so 18 h in all. Earth Engine runs this account's batch tasks one at a time. Launch exports the day before they are needed.
+
+The wait is in the queue, not the run (#85). Earth Engine's timestamps for the 8 held-out s2a tasks, all launched at 23:06 on 22 Nov:
+- Each task ran for 6–55 s from start to COMPLETED.
+- The gaps between starts grew from 63 to 116 min.
+- The last task finished 15 h after launch.
+
+Smaller tasks do not shorten the wait. Fewer tasks (each one is a queue slot) and an earlier launch do.
 
 `export_a480.py --status` counts every `_a480_chunk` task on the account, including other sessions' tasks (e.g. held-out fires). A loop that waits for "no READY" keeps waiting on someone else's queue. Filter the task list by product (`_s2a_` in the description) to see your own.
 
