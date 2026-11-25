@@ -132,6 +132,7 @@ geo-embeddings/
 │       ├── plot_canonical_grid.py   # Decision 001 figure: a480 grid over MTBS
 │       ├── held_out.py              # Held-out fires (decisions 014, 017): train on the five, test once; training-free, trained, beyond NDVI, replication readout → results/held_out/
 │       ├── clay_event_camp.py       # Event-timed Clay pair vs summer pair at Camp: severity r, extent AUC, control contrast, poster panel (decision 016)
+│       ├── results_table.py         # One poster results table (block × fire × product × metric) read from results/, with a self-check (#101) → results/poster_table/
 │       ├── check_a480.py            # a480 AE/NDVI/TESSERA/Clay coverage, n_pixels, Camp maps + go/no-go panel, r vs dNBR
 │       └── plot_extraction_paths.py # How AE / TESSERA / Clay pixels reach the grid
 │
@@ -225,6 +226,7 @@ python src/analysis/clay_event_camp.py                                    # even
 python src/analysis/held_out.py --check                                  # five-fire self-check + Camp rehearsal → results/held_out/check.csv, check_run/ (no held-out data)
 python src/analysis/held_out.py --dry-run                                # held-out inputs: coverage and class counts only, writes nothing
 python src/analysis/held_out.py                                          # THE held-out run (014, 017): once → results/held_out/; a bug-fix rerun needs --rerun-reason
+python src/analysis/results_table.py                                     # every poster number, read from results/ → results/poster_table/results_long.csv + results_wide.md; self-check (--check re-checks only)
 ```
 
 ### Code style
@@ -257,6 +259,7 @@ python src/analysis/held_out.py                                          # THE h
 | `src/analysis/block_cv.py` | Evaluation framework (decision 004): `tile_table()` (labels, coverage, other-fire controls), `change_data()`, block folds, leave-one-fire-out |
 | `src/analysis/beyond_ndvi.py` | Beyond-NDVI test (decision 011): Q1 r of cosine distance and ‖d‖ with NDVI loss (block-bootstrap CIs); Q2 ΔNDVI alone vs embedding alone vs ΔNDVI + embedding PCs on the same tiles and folds, gain with paired block-bootstrap CIs, LOFO + within fire. `--baseline s2a_nbr/s2a_ndvi`, `--also-cover s2a`, `--features mean`: the same-scene S2 control (decision 015) |
 | `src/analysis/held_out.py` | Held-out evaluation (decisions 014, 017): `block_cv.fit_apply` trains 004 / 011 models on the five fires (inner CV leaves one training fire out) and applies them once to each held-out fire; training-free r / AUC via `severity_a480` and `extent_a480`; replication readout (agrees / not shown / disagrees); writes only `results/held_out/` and refuses to overwrite a finished run |
+| `src/analysis/results_table.py` | The poster results table (#101, epic #27): reads the CSVs of 002, 004, 009, 011, 013–017 into `results/poster_table/results_long.csv` (block, fire, product, metric, value, lo, hi, n, source, decision) and `results_wide.md`. Computes only medians over fires (5 and 4 large; held-out fires never enter them). Self-check: every cell re-read from its source, medians match `block_cv` / `q2_summary` and the plan. Writes nothing else |
 | `src/analysis/clay_event_camp.py` | Event-timed Clay pair at Camp (decision 016): `clay_event` vs `clay` on the same tiles, severity r and extent AUC with paired differences, control-referenced contrast, cloud check, poster panel |
 | `src/data/clay_inference.py` | Clay v1.5 on the GPU VM: 64 px chip step, Hann blend, nodata rule, Zarr patch maps + manifest in `clay_embeddings/` (decision 010) |
 | `src/data/ingest_clay.py` | Clay patches → a480 tiles (decisions 001, 005): centre-in mean/std/min/max, QA column (`clear_frac` A / `n_obs_mean` B), `n_nan_patches`, one-tile numpy check |
