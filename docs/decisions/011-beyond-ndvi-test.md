@@ -222,6 +222,8 @@ Both TESSERA changes are penalty flips. Losing 4 tiles from the training fires m
   - Within a fire, embeddings explain most of what ΔNDVI misses (ΔR² +0.03 to +0.05 in California, +0.20 to +0.22 at Hermits Peak; every fold gains).
   - Transferred to a new fire, they do not improve the ranking in California. They do at Hermits Peak with TESSERA (Δr +0.065).
   - A small or null transfer gain in California agrees with Kamran et al. and Stark et al.
+
+    > **Amendment (citation, 2026-11-25, #101):** only Kamran et al. (post-fire change against MTBS severity, our year-pair rule) is a direct comparison. Read the Stark et al. half as "consistent in direction with Stark et al., who test frozen pre-fire embeddings for burned vs unburned, a different task".
 - **Poster message for Q1:**
   - Embedding change shares 48–83% of its variance with NDVI loss at the large fires: largely, but not only, greenness.
   - Q1 cannot separate greenness from severity where ΔNDVI ≈ dNBR, which is why Q2 is the test.
