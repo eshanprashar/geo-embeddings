@@ -107,7 +107,7 @@ Project jargon, grouped by domain. Each entry says what the term means, and wher
 
 **MCD64A1** — NASA MODIS burned-area product: monthly, global, 500 m, burn day per pixel. Free (in Earth Engine). Misses most fires under ~40 ha.
 
-**GABAM (Global Annual Burned Area Map)** — 30 m annual burned area from Landsat (Long et al., 2019). Free; irregular years. In the TESSERA paper's California test it missed ~46% of burned area.
+**GABAM (Global Annual Burned Area Map)** — 30 m annual burned area from Landsat (Long et al., 2019). Free; irregular years. In Knezevic et al.'s statewide California 2021 test (arXiv 2609.25731, Table 4) its omission error was 45.8%: it missed almost half of the reference burned area.
 
 **FireCCI** — ESA burned-area product at 250 m, searches only near MODIS active-fire hotspots.
 
@@ -221,7 +221,7 @@ Project jargon, grouped by domain. Each entry says what the term means, and wher
 
 ### Labels and training
 
-**Refined mask** — The TESSERA paper's burned/unburned label per pixel: MTBS severity classes 2–4 = burned (1); 0, 1 and 5 = unburned (0). Replaces the original benchmark mask, which marked everything inside the perimeter as burned.
+**Refined mask** — Knezevic et al.'s (arXiv 2609.25731, Section 2.2) burned/unburned label per pixel: MTBS severity classes 2–4 = burned (1); 0, 1 and 5 = unburned (0). It rebuilds the HLS Burn Scars benchmark labels from the MTBS severity mosaics, because MTBS perimeters can contain unburned or ambiguous ground. It does not mention class 6; excluding class 6 is our own rule (decision 007).
 
 **Single-fire vs annual-fire labels** — Label only the target fire, or the union of every fire that year in the image chip. Annual embeddings see every fire in the year, so the annual version is fairer.
 
@@ -283,11 +283,11 @@ Project jargon, grouped by domain. Each entry says what the term means, and wher
 
 ### Use cases and how we are positioned
 
-Four questions a user can ask of a fire, what they are worth, and where this project stands. Burned area (*where*) is covered by the TESSERA paper and existing products, so it is not listed.
+Four questions a user can ask of a fire, what they are worth, and where this project stands. Burned area (*where*) is covered by Knezevic et al. (arXiv 2609.25731: burned-area mapping from TESSERA and AlphaEarth annual embeddings), the TESSERA paper's own burned-area test (Feng et al., arXiv 2506.20380) and existing products, so it is not listed.
 
 | Question | What we have | What a paying user needs | Gap / fit |
 |---|---|---|---|
 | **Severity**: how badly did it burn? | Experiment 1: pre/post embedding cosine distance vs MTBS dNBR at 500 m, 5 fires. AlphaEarth r = 0.72–0.88. TESSERA comparison invalid until the grid is fixed | Carbon loss (severity × pre-fire biomass); post-fire debris-flow risk (severity at ~30 m on steep slopes); BAER rehabilitation maps within weeks | Embeddings arrive after the year ends, so emergency response is out. 500 m loses steep-slope detail. No biomass layer. **Role: foundation, not product.** Strongest claim is "a severity proxy where MTBS doesn't exist" (outside the US, small fires), which needs the grid fix, fire-year pairs and cross-ecosystem transfer |
-| **Recovery**: what happens next? | `recovery_trajectory.py`, `recovery_comparison.py`. Camp has 6 post-fire years. NDVI baseline | Restoration monitoring; carbon-project regrowth; detecting type conversion (forest → shrub) | Latency doesn't matter: **best fit for embeddings, and the TESSERA paper doesn't cover it.** Missing: unburned controls (drought confounds recovery) and an independent recovery target (e.g. fractional vegetation cover, land-cover change) so embedding-vs-NDVI disagreements can be judged |
+| **Recovery**: what happens next? | `recovery_trajectory.py`, `recovery_comparison.py`. Camp has 6 post-fire years. NDVI baseline | Restoration monitoring; carbon-project regrowth; detecting type conversion (forest → shrub) | Latency doesn't matter: **best fit for embeddings, and neither Knezevic et al. nor the TESSERA paper studies it.** Missing: unburned controls (drought confounds recovery) and an independent recovery target (e.g. fractional vegetation cover, land-cover change) so embedding-vs-NDVI disagreements can be judged |
 | **Pre-fire prediction**: how bad would it be? | Nothing coded (Experiment 2) | Underwriting and cat models: expected loss = likelihood × damage × value, usually per building | Experiment 2 predicts *severity given a fire happens*, at landscape scale: only the middle term. Burn-day wind drives severity and is invisible to pre-fire embeddings (Camp and Marshall were wind-driven). One training fire is thin. Closest prior work: Berg & Leyk 2026 (`docs/papers/`), Clay embeddings + property data → per-building exposure in Colorado. **Scope honestly or reframe** |
-| **Timing**: when did it burn? | Nothing coded; ignition dates for our fires are known from MTBS | Burn-ban enforcement; EUDR before/after-cutoff proof; seasonal emissions modelling; matching a scar to a claim or reported event | Active-fire products already date large fires daily, and ±13 days (TESSERA paper, well-detected fires only) is coarse; the value is for small fires that hotspot products miss, which we don't study. **Not an aim for us.** Useful as an input: per-pixel burn date (from MCD64A1 or VIIRS) tells us how much post-fire time each pixel's E0 embedding contains, a covariate if we add the fire-year condition |
+| **Timing**: when did it burn? | Nothing coded; ignition dates for our fires are known from MTBS | Burn-ban enforcement; EUDR before/after-cutoff proof; seasonal emissions modelling; matching a scar to a claim or reported event | Active-fire products already date large fires daily, and a mean absolute error of 13 days (Knezevic et al., Section 4.6: TESSERA, fires with burned-area recall > 0.8; 22 days across all fires) is coarse; the value is for small fires that hotspot products miss, which we don't study. **Not an aim for us.** Useful as an input: per-pixel burn date (from MCD64A1 or VIIRS) tells us how much post-fire time each pixel's E0 embedding contains, a covariate if we add the fire-year condition |

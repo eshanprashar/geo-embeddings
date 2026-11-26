@@ -2,7 +2,7 @@
 
 One file per decision that shapes results or is costly to reverse: `NNN-short-title.md`, numbered in order. Proposed decisions are listed in the active plan (`docs/plans/`); a record is written when the decision is made, usually inside the issue that makes it.
 
-Records are not edited after they are accepted. A later decision that overturns one gets a new record with `Supersedes: NNN`, and the old record's status becomes `Superseded by NNN`. A decision that only adds to one gets a new record with `Amends: NNN`. The old record stays in force and gets one-line `Amended by NNN` pointers (in its header and the amended section), and nothing else in it changes.
+Records are not edited after they are accepted. A later decision that overturns one gets a new record with `Supersedes: NNN`, and the old record's status becomes `Superseded by NNN`. A decision that only adds to one gets a new record with `Amends: NNN`. The old record stays in force and gets one-line `Amended by NNN` pointers (in its header and the amended section), and nothing else in it changes. A wrong citation in an accepted record is corrected by a one-line dated `Amendment (citation, YYYY-MM-DD, #N)` note under the sentence, and the sentence itself stays.
 
 ## Index
 
