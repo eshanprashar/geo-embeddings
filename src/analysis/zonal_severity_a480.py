@@ -57,29 +57,38 @@ from grid import check_mtbs_alignment, load_grid, load_perimeter, mtbs_rasters  
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
 
-N = GRID_TILE_SIZE_M // GRID_PIXEL_M  # 16 pixels per tile side
-N_PX = N * N                          # 256 pixels per tile
+N = GRID_TILE_SIZE_M // GRID_PIXEL_M  # 16 pixels per tile side at 480 m (side(level) at another level)
+N_PX = N * N                          # 256 pixels per tile at 480 m
 N_CLASSES = 7                         # dnbr6 classes 0-6
 COVERAGE_MIN = 0.9 * N_PX             # decision 001 coverage filter, for the summary only
 PAD = -1                              # marks padding outside the raster footprint
 
 
-def out_path(fire_key: str):
-    return INTERIM_DIR / "mtbs" / f"{fire_key}_severity_a480.parquet"
+def side(level: int = GRID_TILE_SIZE_M) -> int:
+    """MTBS pixels per tile side: 16 at 480 m, 8 at 240 m."""
+    if level % GRID_PIXEL_M:
+        raise ValueError(f"level {level} is not a multiple of {GRID_PIXEL_M} m")
+    return level // GRID_PIXEL_M
+
+
+def out_path(fire_key: str, level: int = GRID_TILE_SIZE_M):
+    return INTERIM_DIR / "mtbs" / f"{fire_key}_severity_a{level}.parquet"
 
 
 # ---------------------------------------------------------------------------
 # Raster → (n_tiles, 256) pixel blocks
 # ---------------------------------------------------------------------------
-def read_blocks(path, ix: np.ndarray, iy: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def read_blocks(path, ix: np.ndarray, iy: np.ndarray, level: int = GRID_TILE_SIZE_M) -> tuple[np.ndarray, np.ndarray]:
     """
     Pixels of each tile (ix, iy) as an (n_tiles, 256) int32 array, by padding the
-    raster onto the 480 m lattice and reshaping it into 16 x 16 blocks.
+    raster onto the 480 m lattice and reshaping it into 16 x 16 blocks (``level``/30 per side at another level).
 
     Returns (blocks, in_raster). Padding pixels are PAD; in_raster is False
     for tiles whose block is not wholly inside the raster. PAD (-1) is also a valid
     dNBR value, so callers must mask with in_raster, never by comparing to PAD.
     """
+    N = side(level)
+    N_PX = N * N
     with rasterio.open(path) as src:
         a = src.read(1).astype(np.int32)
         t = src.transform
@@ -112,11 +121,12 @@ def read_blocks(path, ix: np.ndarray, iy: np.ndarray) -> tuple[np.ndarray, np.nd
     return blocks, in_raster
 
 
-def footprint_sums(path, grid, in_raster: np.ndarray) -> dict:
+def footprint_sums(path, grid, in_raster: np.ndarray, level: int = GRID_TILE_SIZE_M) -> dict:
     """
     Independent totals for the block-sum check: paint every grid tile's window
     into a mask on the raw raster (plain slicing, no reshape) and sum under it.
     """
+    N = side(level)
     with rasterio.open(path) as src:
         a = src.read(1).astype(np.int64)
         t = src.transform
@@ -132,15 +142,16 @@ def footprint_sums(path, grid, in_raster: np.ndarray) -> dict:
 # ---------------------------------------------------------------------------
 # Labels
 # ---------------------------------------------------------------------------
-def tile_labels(fire_key: str) -> pd.DataFrame:
-    grid = load_grid(fire_key)
-    check_mtbs_alignment(grid, fire_key)  # asserts every tile is an exact 16 x 16 pixel block
+def tile_labels(fire_key: str, level: int = GRID_TILE_SIZE_M) -> pd.DataFrame:
+    N_PX = side(level) ** 2
+    grid = load_grid(fire_key, level)
+    check_mtbs_alignment(grid, fire_key, level)  # asserts every tile is an exact 16 x 16 (8 x 8 at 240 m) block
     ix, iy = grid["ix"].to_numpy(), grid["iy"].to_numpy()
     paths = mtbs_rasters(fire_key)
 
-    dnbr, in_raster = read_blocks(paths["dnbr"], ix, iy)
-    rdnbr, in_r2 = read_blocks(paths["rdnbr"], ix, iy)
-    cls, in_r3 = read_blocks(paths["dnbr6"], ix, iy)
+    dnbr, in_raster = read_blocks(paths["dnbr"], ix, iy, level)
+    rdnbr, in_r2 = read_blocks(paths["rdnbr"], ix, iy, level)
+    cls, in_r3 = read_blocks(paths["dnbr6"], ix, iy, level)
     assert np.array_equal(in_raster, in_r2) and np.array_equal(in_raster, in_r3), \
         "dNBR, RdNBR and dnbr6 footprints differ"
     assert np.all((cls[in_raster] >= 0) & (cls[in_raster] < N_CLASSES)), "dnbr6 value outside 0-6"
@@ -197,25 +208,26 @@ def tile_labels(fire_key: str) -> pd.DataFrame:
     df.loc[~in_raster, label_cols] = np.nan
     df.loc[~in_raster, ["n_valid", "n_valid_rdnbr", "n_fill", "n_class6"]] = 0
 
-    check_block_sums(df, grid, paths, dnbr, rdnbr, cls, dnbr_ok, rdnbr_ok)
+    check_block_sums(df, grid, paths, dnbr, rdnbr, cls, dnbr_ok, rdnbr_ok, level)
     return df
 
 
 # ---------------------------------------------------------------------------
 # Checks
 # ---------------------------------------------------------------------------
-def check_block_sums(df, grid, paths, dnbr, rdnbr, cls, dnbr_ok, rdnbr_ok) -> None:
+def check_block_sums(df, grid, paths, dnbr, rdnbr, cls, dnbr_ok, rdnbr_ok, level: int = GRID_TILE_SIZE_M) -> None:
     """
     Block totals must equal raster totals inside the grid footprint, computed
     independently from the raw raster. Tiles do not overlap, so these are exact.
     """
+    N = side(level)
     assert len(df) == len(grid) and df["tile_id"].is_unique, "not one row per grid tile"
     assert df["tile_id"].tolist() == grid["tile_id"].tolist()
     in_r = df["in_raster"].to_numpy()
 
-    fp_d = footprint_sums(paths["dnbr"], grid, in_r)
-    fp_r = footprint_sums(paths["rdnbr"], grid, in_r)
-    fp_c = footprint_sums(paths["dnbr6"], grid, in_r)
+    fp_d = footprint_sums(paths["dnbr"], grid, in_r, level)
+    fp_r = footprint_sums(paths["rdnbr"], grid, in_r, level)
+    fp_c = footprint_sums(paths["dnbr6"], grid, in_r, level)
     c6_px = fp_c["values"] == DNBR6_NON_PROCESSING
 
     ok_raw_d = (fp_d["values"] != MTBS_FILL) & ~c6_px
@@ -255,12 +267,13 @@ def raster_margin_m(fire_key: str, path) -> float:
     return float(min(pb[0] - rb.left, pb[1] - rb.bottom, rb.right - pb[2], rb.top - pb[3]))
 
 
-def coverage_row(fire_key: str, df: pd.DataFrame) -> dict:
-    g = load_grid(fire_key)[["tile_id", "inside_perimeter", "frac_in_perimeter", "dist_to_perimeter_m"]]
+def coverage_row(fire_key: str, df: pd.DataFrame, level: int = GRID_TILE_SIZE_M) -> dict:
+    N_PX = side(level) ** 2
+    g = load_grid(fire_key, level)[["tile_id", "inside_perimeter", "frac_in_perimeter", "dist_to_perimeter_m"]]
     m = df.merge(g, on="tile_id", validate="one_to_one")
     ins = m["inside_perimeter"]
     lab = m["in_raster"] & (m["n_valid"] > 0)
-    low = m["n_valid"] < COVERAGE_MIN
+    low = m["n_valid"] < 0.9 * N_PX
     control = (m["frac_in_perimeter"] == 0) & (m["dist_to_perimeter_m"] >= GRID_TILE_SIZE_M)
     return {
         "fire": fire_key,
@@ -286,24 +299,28 @@ def main() -> None:
     parser.add_argument("--fire", choices=list(ALL_FIRES), default=None,
                         help="One fire, held-out fires included (default: the five FIRES).")
     parser.add_argument("--force", action="store_true", help="Recompute even if the output exists.")
+    parser.add_argument("--level", type=int, default=GRID_TILE_SIZE_M,
+                        help="Grid level in m (default 480); 240 writes {fire}_severity_a240.parquet (#104).")
     args = parser.parse_args()
+    lv = args.level
 
     rows = []
     for fire_key in [args.fire] if args.fire else list(FIRES):
-        path = out_path(fire_key)
+        path = out_path(fire_key, lv)
         if path.exists() and not args.force:
             logger.info(f"[{fire_key}] exists → {path} (use --force to recompute)")
             df = pd.read_parquet(path)
         else:
             logger.info(f"[{fire_key}] computing labels")
-            df = tile_labels(fire_key)
+            df = tile_labels(fire_key, lv)
             path.parent.mkdir(parents=True, exist_ok=True)
             df.to_parquet(path, index=False)
             logger.info(f"  saved {len(df):,} tiles → {path}")
-        rows.append(coverage_row(fire_key, df))
+        rows.append(coverage_row(fire_key, df, lv))
 
     summary = pd.DataFrame(rows)
-    print("\nCoverage summary (low_cov: n_valid < 0.9 x 256; controls: frac_in_perimeter == 0 and dist >= 480 m)\n")
+    print(f"\nCoverage summary (low_cov: n_valid < 0.9 x {side(lv) ** 2}; "
+          "controls: frac_in_perimeter == 0 and dist >= 480 m)\n")
     cols = list(summary.columns)
     print("| " + " | ".join(cols) + " |")
     print("|" + "---|" * len(cols))

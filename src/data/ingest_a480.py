@@ -35,6 +35,12 @@ Usage (from the project root):
     python src/data/ingest_a480.py --force                 # then replace data/processed
     python src/data/ingest_a480.py --product ndvi --fire camp_fire --years 2018 2019
     python src/data/ingest_a480.py --product s2a --download     # decision 015, recipe A fire-years only
+    python src/data/ingest_a480.py --level 240 --download       # finer level (#104): alphaearth + ndvi, primary years
+
+A finer level (--level 240) reads the batched exports of export_a480.py --level 240
+(data/raw/a240/{fire}_a240_part{c}of{k}.csv, both products and both primary years in
+each file, one row per product, year and tile) and writes data/processed/{product}/{fire}_{year}_a240.parquet with the same
+contract and checks. The default (480) path is unchanged.
 """
 
 import argparse
@@ -52,7 +58,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from constants import A480_STAGING_DIR, ALL_FIRES, DATA_ROOT, FIRES, PROCESSED_DIR
 from grid import load_grid
-from export_a480 import EXTRA_BANDS, PRODUCTS, YEARS, n_chunks, output_names, product_years, task_description
+import re
+from collections import defaultdict
+
+from constants import GRID_TILE_SIZE_M
+from export_a480 import (EXTRA_BANDS, LEVEL_PRODUCTS, PRODUCTS, YEARS, level_tag, n_chunks, output_names,
+                         primary_years, product_years, task_description)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
@@ -65,11 +76,16 @@ def raw_dir(product: str) -> Path:
 STAGING_DIR = A480_STAGING_DIR
 
 
-def output_path(product: str, fire_key: str, year: int, root: Path = PROCESSED_DIR) -> Path:
-    return root / product / f"{fire_key}_{year}_a480.parquet"
+def output_path(product: str, fire_key: str, year: int, root: Path = PROCESSED_DIR,
+                level: int = GRID_TILE_SIZE_M) -> Path:
+    return root / product / f"{fire_key}_{year}_{level_tag(level)}.parquet"
 
 
-def download(products: list[str]) -> None:
+def level_raw_dir(level: int) -> Path:
+    return DATA_ROOT / "raw" / level_tag(level)
+
+
+def download(products: list[str], folders: list[tuple[str, Path]] | None = None) -> None:
     """
     Copy the CSVs in Drive folder {product}_a480/ to data/raw/{product}_a480/.
 
@@ -98,8 +114,8 @@ def download(products: list[str]) -> None:
             if not token:
                 return out
 
-    for product in products:
-        name = f"{product}_a480"
+    targets = folders if folders is not None else [(f"{p}_a480", raw_dir(p)) for p in products]
+    for name, dest in targets:
         folders = list_all(f"name = '{name}' and mimeType = 'application/vnd.google-apps.folder' "
                            "and trashed = false", "id")
         newest: dict[str, dict] = {}
@@ -107,7 +123,6 @@ def download(products: list[str]) -> None:
             for f in list_all(f"'{folder['id']}' in parents and trashed = false", "id, name, size, modifiedTime"):
                 if f["name"].endswith(".csv") and f["modifiedTime"] > newest.get(f["name"], {}).get("modifiedTime", ""):
                     newest[f["name"]] = f
-        dest = raw_dir(product)
         dest.mkdir(parents=True, exist_ok=True)
         fetched = 0
         for fname, f in sorted(newest.items()):
@@ -195,6 +210,66 @@ def to_contract(raw: pd.DataFrame, grid_ids: pd.Series, product: str, fire_key: 
     return pa.table(columns)
 
 
+PART_RE = re.compile(r"_part(\d{3})of(\d{3})\.csv$")
+
+
+def read_level_parts(fire_key: str, level: int, input_dir: Path) -> pd.DataFrame | None:
+    """Every part of one complete plan for the fire (the plan with the most parts, if a relaunch completed too)."""
+    plans: dict[int, dict[int, Path]] = defaultdict(dict)
+    for path in input_dir.glob(f"{fire_key}_{level_tag(level)}_part*of*.csv"):
+        m = PART_RE.search(path.name)
+        plans[int(m[2])][int(m[1])] = path
+    complete = sorted(k for k, got in plans.items() if set(got) == set(range(k)))
+    if not complete:
+        have = {k: len(got) for k, got in plans.items()}
+        logger.info(f"  {level_tag(level)} {fire_key}: waiting for parts (have {have or 'none'})")
+        return None
+    k = complete[-1]
+    return pd.concat([pd.read_csv(plans[k][c]) for c in range(k)], ignore_index=True)
+
+
+def split_level(raw: pd.DataFrame, product: str, year: int, level: int) -> pd.DataFrame:
+    """One product-year of a batched export, shaped like a 480 m chunk (tile_id + '{band}_{stat}' columns)."""
+    sub = raw[(raw["product"] == product) & (raw["year"] == year)].reset_index(drop=True)
+    out = sub.drop(columns=["product", "year", "ix", "iy"])
+    out.insert(0, "tile_id", [f"{level_tag(level)}_{int(a)}_{int(b)}" for a, b in zip(sub["ix"], sub["iy"])])
+    return out
+
+
+def ingest_level(level: int, fires: list[str], force: bool, root: Path = PROCESSED_DIR) -> None:
+    done, skipped, waiting, failed = 0, 0, [], []
+    for fire_key in fires:
+        grid_ids = load_grid(fire_key, level)["tile_id"]
+        todo = [(p, y) for p in LEVEL_PRODUCTS for y in primary_years(fire_key)
+                if force or not output_path(p, fire_key, y, root, level).exists()]
+        skipped += 2 * len(LEVEL_PRODUCTS) - len(todo)
+        if not todo:
+            continue
+        raw = read_level_parts(fire_key, level, level_raw_dir(level))
+        if raw is None:
+            waiting.append(fire_key)
+            continue
+        for product, year in todo:
+            expected = PRODUCTS[product]["expected_pixels"] * (level / GRID_TILE_SIZE_M) ** 2
+            out = output_path(product, fire_key, year, root, level)
+            try:
+                table = to_contract(split_level(raw, product, year, level), grid_ids, product, fire_key, year)
+            except ValueError as e:
+                logger.error(f"  {product} {fire_key} {year}: {e}")
+                failed.append(f"{product} {fire_key} {year}")
+                continue
+            out.parent.mkdir(parents=True, exist_ok=True)
+            pq.write_table(table, out)
+            n = table["n_pixels"].to_numpy()
+            logger.info(f"  {product} {fire_key} {year}: {len(n):,} tiles, {int((n == 0).sum())} empty, "
+                        f"{int((n >= 0.9 * expected).sum()):,} ≥90% of {expected:g}, median n_pixels "
+                        f"{int(np.median(n))} → {out.name}")
+            done += 1
+    logger.info(f"Ingested {done}, kept {skipped} existing, waiting for {len(waiting)} fire(s), failed {len(failed)}.")
+    for f in failed:
+        logger.error(f"  failed: {f}")
+
+
 def ingest(products: list[str], fires: list[str], years: list[int], force: bool, root: Path = PROCESSED_DIR) -> None:
     done, skipped, waiting, failed = 0, 0, [], []
     for fire_key in fires:
@@ -239,10 +314,17 @@ def main() -> None:
     parser.add_argument("--download", action="store_true", help="First copy the CSVs from Drive into data/raw/.")
     parser.add_argument("--staging", action="store_true",
                         help=f"Write to {STAGING_DIR} instead of data/processed (check before replacing).")
+    parser.add_argument("--level", type=int, default=GRID_TILE_SIZE_M,
+                        help="Grid level in m (default 480); a finer level reads export_a480.py --level batches (#104).")
     args = parser.parse_args()
 
     products = list(PRODUCTS) if args.product == "all" else [args.product]
     fires = list(FIRES) if args.fire == "all" else [args.fire]
+    if args.level != GRID_TILE_SIZE_M:
+        if args.download:
+            download([], folders=[(level_tag(args.level), level_raw_dir(args.level))])
+        ingest_level(args.level, fires, args.force, root=STAGING_DIR if args.staging else PROCESSED_DIR)
+        return
     if args.download:
         download(products)
     ingest(products, fires, args.years, args.force, root=STAGING_DIR if args.staging else PROCESSED_DIR)

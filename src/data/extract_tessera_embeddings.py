@@ -71,6 +71,7 @@ from constants import (
     A480_STAGING_DIR,
     ALL_FIRES,
     FIRES,
+    FIRE_YEAR_CONFIG,
     GRID_CRS,
     GRID_ORIGIN_M,
     GRID_TILE_SIZE_M,
@@ -293,6 +294,7 @@ def pool_strip(
     acc: Accumulator,
     counts: PixelCounts,
     zone_filter: tuple[Transformer, int] | None = None,
+    level: int = GRID_TILE_SIZE_M,
 ) -> None:
     """Assign one strip's pixels to grid tiles and add the valid ones.
 
@@ -302,8 +304,8 @@ def pool_strip(
     b, h, w = emb.shape
     X, Y = np.meshgrid(xs, ys)
     gx, gy = to_grid.transform(X.ravel(), Y.ravel())
-    ix = np.floor((gx - GRID_ORIGIN_M) / GRID_TILE_SIZE_M).astype(np.int64)
-    iy = np.floor((gy - GRID_ORIGIN_M) / GRID_TILE_SIZE_M).astype(np.int64)
+    ix = np.floor((gx - GRID_ORIGIN_M) / level).astype(np.int64)
+    iy = np.floor((gy - GRID_ORIGIN_M) / level).astype(np.int64)
     tiles = lookup(ix, iy)
     in_grid = tiles >= 0
     if zone_filter is not None:
@@ -327,7 +329,8 @@ def pool_strip(
 
 
 def extract_fire_year(
-    fire_key: str, year: int, readers: list[ZoneReader], grid, strip_rows: int, prefetch: int
+    fire_key: str, year: int, readers: list[ZoneReader], grid, strip_rows: int, prefetch: int,
+    level: int = GRID_TILE_SIZE_M,
 ) -> tuple[Accumulator, PixelCounts, dict]:
     """Pool one fire-year from one zone, or from each of several zones into the same accumulators."""
     lookup = TileLookup(grid["ix"].to_numpy(), grid["iy"].to_numpy())
@@ -361,7 +364,7 @@ def extract_fire_year(
                     n = strips[i + prefetch]
                     futures.append(pool.submit(reader.read, ti, n.r0, n.r1, n.c0, n.c1))
                 pool_strip(emb, scales, reader.xs[s.c0:s.c1], reader.ys[s.r0:s.r1], to_grid, lookup, acc, counts,
-                           zone_filter)
+                           zone_filter, level)
                 now = time.monotonic()
                 if now - last > 30 or i + 1 == len(strips):
                     last = now
@@ -412,19 +415,25 @@ def to_table(fire_key: str, year: int, tile_ids, stats: dict, metadata: dict) ->
     return table.replace_schema_metadata({k: str(v) for k, v in metadata.items()})
 
 
-def output_path(fire_key: str, year: int, root: Path = PROCESSED_DIR, product: str = PRODUCT) -> Path:
-    return root / product / f"{fire_key}_{year}_a480.parquet"
+def output_path(fire_key: str, year: int, root: Path = PROCESSED_DIR, product: str = PRODUCT,
+                level: int = GRID_TILE_SIZE_M) -> Path:
+    return root / product / f"{fire_key}_{year}_a{level}.parquet"
+
+
+def expected_pixels(level: int = GRID_TILE_SIZE_M) -> float:
+    """10 m pixels in a full tile: 2,304 at 480 m, 576 at 240 m."""
+    return TESSERA_EXPECTED_PIXELS * (level / GRID_TILE_SIZE_M) ** 2
 
 
 # ---------------------------------------------------------------------------
 # One-tile check against numpy (decision 005)
 # ---------------------------------------------------------------------------
-def pick_check_tile(grid, acc: Accumulator) -> int:
+def pick_check_tile(grid, acc: Accumulator, level: int = GRID_TILE_SIZE_M) -> int:
     """A full tile, preferably one merged from several strips and crossing a 0.1° line;
     on a multi-zone grid, first a full tile the zone line cuts."""
-    full = acc.n >= 0.98 * TESSERA_EXPECTED_PIXELS
+    full = acc.n >= 0.98 * expected_pixels(level)
     multi = full & (acc.n_strips >= 2)
-    half = 0.0035  # ~ half a 480 m tile in degrees
+    half = 0.0035 * level / GRID_TILE_SIZE_M  # ~ half a tile in degrees
     lon, lat = grid["centroid_lon"].to_numpy(), grid["centroid_lat"].to_numpy()
     crosses = (np.floor((lon - half) * 10) != np.floor((lon + half) * 10)) | (
         np.floor((lat - half) * 10) != np.floor((lat + half) * 10)
@@ -438,13 +447,13 @@ def pick_check_tile(grid, acc: Accumulator) -> int:
 
 
 def check_tile(fire_key: str, year: int, row: int, grid, table: pa.Table, readers: list[ZoneReader],
-               n_strips: int) -> dict:
+               n_strips: int, level: int = GRID_TILE_SIZE_M) -> dict:
     """Recompute one tile's statistics with numpy from geotessera's own region read
     (per zone, keeping each zone's own pixels, when the grid spans several)."""
     from geotessera.store import GeoTesseraZarr
 
     tile = grid.iloc[row]
-    x0, y0, x1, y1 = tile_bounds(int(tile["ix"]), int(tile["iy"]))
+    x0, y0, x1, y1 = tile_bounds(int(tile["ix"]), int(tile["iy"]), level)
     lon_lo, lon_hi = tile_lon_ranges(grid.iloc[[row]])[0]
     parts, zones_used = [], []
     for reader in readers:
@@ -499,36 +508,39 @@ def check_tile(fire_key: str, year: int, row: int, grid, table: pa.Table, reader
 # Orchestration
 # ---------------------------------------------------------------------------
 def run(fires: list[str], years: list[int] | None, root: Path, force: bool, strip_rows: int, prefetch: int,
-        check: str | None, product: str = PRODUCT) -> None:
+        check: str | None, product: str = PRODUCT, level: int = GRID_TILE_SIZE_M) -> None:
     version, variant = TESSERA_PRODUCTS[product]
-    logger.info(f"TESSERA store: {store_url(product)} ({version} {variant}) → {product}/")
-    log_path = root / product / "_extract_log.jsonl"
+    logger.info(f"TESSERA store: {store_url(product)} ({version} {variant}) → {product}/ at {level} m")
+    log_path = root / product / ("_extract_log.jsonl" if level == GRID_TILE_SIZE_M else f"_extract_log_a{level}.jsonl")
     for fire_key in fires:
-        grid = load_grid(fire_key)
+        grid = load_grid(fire_key, level)
         zones = grid_zones(grid)
         if len(zones) > 1:
             logger.info(f"[{fire_key}] grid spans UTM zones {zones}: each pixel is read from its own zone")
         readers = [ZoneReader(product, z) for z in zones]
         zone_meta = {"tessera_zone_crs": ",".join(r.crs for r in readers)}
-        for year in years or ALL_FIRES[fire_key]["all_years"]:
-            out = output_path(fire_key, year, root, product)
+        default_years = ALL_FIRES[fire_key]["all_years"] if level == GRID_TILE_SIZE_M \
+            else list(FIRE_YEAR_CONFIG[fire_key]["primary"])  # finer levels (#104): primary pair only
+        for year in years or default_years:
+            out = output_path(fire_key, year, root, product, level)
             if out.exists() and not force:
                 logger.info(f"[{fire_key} {year}] exists, skipping (--force to redo): {out}")
                 continue
-            acc, counts, run_info = extract_fire_year(fire_key, year, readers, grid, strip_rows, prefetch)
+            acc, counts, run_info = extract_fire_year(fire_key, year, readers, grid, strip_rows, prefetch, level)
             meta = {**readers[0].metadata, **zone_meta,
                     "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds")}
             table = to_table(fire_key, year, grid["tile_id"], acc.finalize(), meta)
             check_info = None
             if check:
-                row = pick_check_tile(grid, acc) if check == "auto" else int(np.flatnonzero(grid["tile_id"] == check)[0])
-                check_info = check_tile(fire_key, year, row, grid, table, readers, int(acc.n_strips[row]))
+                row = (pick_check_tile(grid, acc, level) if check == "auto"
+                       else int(np.flatnonzero(grid["tile_id"] == check)[0]))
+                check_info = check_tile(fire_key, year, row, grid, table, readers, int(acc.n_strips[row]), level)
             out.parent.mkdir(parents=True, exist_ok=True)
             pq.write_table(table, out)
             n = acc.n
             summary = {
                 "fire_key": fire_key, "year": year, "tiles": len(n), "empty": int((n == 0).sum()),
-                "full_90": int((n >= FULL * TESSERA_EXPECTED_PIXELS).sum()), "median_n_pixels": int(np.median(n)),
+                "full_90": int((n >= FULL * expected_pixels(level)).sum()), "median_n_pixels": int(np.median(n)),
                 "min_n_pixels": int(n.min()), "pixels_in_grid": counts.in_grid,
                 "excluded_nonfinite": counts.nonfinite, "excluded_zero": counts.zero,
                 "zones": zones, "other_zone_pixels": counts.other_zone,
@@ -557,10 +569,14 @@ def main() -> None:
     parser.add_argument("--prefetch", type=int, default=6, help="Strips read ahead on threads.")
     parser.add_argument("--check-tile", default=None, metavar="TILE_ID|auto",
                         help="Run the decision 005 numpy check on one tile per fire-year.")
+    parser.add_argument("--level", type=int, default=GRID_TILE_SIZE_M,
+                        help="Grid level in m (default 480); 240 writes {fire}_{year}_a240.parquet for the primary "
+                             "years unless --years is given (#104).")
     args = parser.parse_args()
     fires = list(FIRES) if args.fire == "all" else [args.fire]
     root = A480_STAGING_DIR if args.staging else PROCESSED_DIR
-    run(fires, args.years, root, args.force, args.strip_rows, args.prefetch, args.check_tile, args.product)
+    run(fires, args.years, root, args.force, args.strip_rows, args.prefetch, args.check_tile, args.product,
+        args.level)
 
 
 if __name__ == "__main__":
