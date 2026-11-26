@@ -54,6 +54,8 @@ import shapely
 from constants import (
     BBOX_BUFFER_KM,
     DATA_ROOT,
+    EXPECTED_N_PIXELS,
+    GRID_COVERAGE_MIN,
     FIRE_EVENT_IDS,
     FIRE_PERIMETERS_DIR,
     ALL_FIRES,
@@ -111,6 +113,44 @@ def parent_index(ix, iy, child_size_m: int, parent_size_m: int):
         raise ValueError(f"{child_size_m} m tiles do not nest in {parent_size_m} m tiles")
     r = parent_size_m // child_size_m
     return np.floor_divide(ix, r), np.floor_divide(iy, r)
+
+
+# ---------------------------------------------------------------------------
+# Rules that depend on the level (decision 018). At GRID_TILE_SIZE_M they are 001/007/009's.
+# ---------------------------------------------------------------------------
+BLOCK_M = 5760  # spatial blocks for CV and the bootstrap (decisions 004, 009): 12 tiles at 480 m, 24 at 240 m
+
+
+def expected_n(product: str, level: int = GRID_TILE_SIZE_M) -> float:
+    """Native units in a full tile of this level: EXPECTED_N_PIXELS scaled by area (576 10 m pixels at 240 m)."""
+    return EXPECTED_N_PIXELS[product] * (level / GRID_TILE_SIZE_M) ** 2
+
+
+def label_min_valid(level: int = GRID_TILE_SIZE_M) -> float:
+    """Decision 007's label filter at this level: 0.9 x the tile's MTBS pixels (230.4 at 480 m, 57.6 at 240 m)."""
+    return GRID_COVERAGE_MIN * (level // GRID_PIXEL_M) ** 2
+
+
+def block_tiles(level: int = GRID_TILE_SIZE_M) -> int:
+    """Block side in tiles for BLOCK_M blocks: the same squares on the ground at every level that divides it."""
+    if BLOCK_M % level:
+        raise ValueError(f"{level} m tiles do not tile {BLOCK_M} m blocks")
+    return BLOCK_M // level
+
+
+def coverage_ok(product: str, n_pixels: np.ndarray, n_nan: np.ndarray | None = None,
+                level: int = GRID_TILE_SIZE_M) -> np.ndarray:
+    """
+    001's coverage filter for one image. At a finer level, Clay's 80 m patches do not nest in
+    the tile (7–10 per 240 m tile), so Clay needs 90% of the tile's own patch count:
+    n_pixels / (n_pixels + n_nan_patches) >= 0.9 (decision 018). Everything else: n_pixels >= 0.9 x expected.
+    """
+    n = np.asarray(n_pixels, dtype=float)
+    if level != GRID_TILE_SIZE_M and product.startswith("clay"):
+        total = n + np.asarray(n_nan, dtype=float)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            return (n >= 1) & (n / total >= GRID_COVERAGE_MIN)
+    return n >= GRID_COVERAGE_MIN * expected_n(product, level)
 
 
 # ---------------------------------------------------------------------------

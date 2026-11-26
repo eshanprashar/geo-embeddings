@@ -300,7 +300,7 @@ def lofo(data: dict, products: list[str]):
     fire_ids = np.concatenate([[i] * len(parts[f][2]) for i, f in enumerate(fires)])
     splits = []
     for i, fire_key in enumerate(fires):
-        on_test_grid = np.isin(tiles, load_grid(fire_key)["tile_id"].to_numpy())
+        on_test_grid = np.isin(tiles, load_grid(fire_key, bcv.LEVEL)["tile_id"].to_numpy())
         splits.append((np.flatnonzero((fire_ids != i) & ~on_test_grid), np.flatnonzero(fire_ids == i)))
     rows, oof = [], {}
     for name in parts[fires[0]][1]:

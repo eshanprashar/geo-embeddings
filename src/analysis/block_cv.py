@@ -90,7 +90,7 @@ from constants import (  # noqa: E402
     MTBS_PERIMETERS,
     PROCESSED_DIR,
 )
-from grid import load_grid  # noqa: E402
+from grid import block_tiles as level_block_tiles, coverage_ok, label_min_valid, load_grid  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
@@ -119,11 +119,23 @@ TASKS = ("severity", "extent")
 FEATURE_SETS = ("mean", "mean+stats")
 
 
+LEVEL = GRID_TILE_SIZE_M  # grid level in m; use_level() switches it (decision 018, #104)
+
+
+def use_level(level: int) -> None:
+    """Point product and label files, the label filter, coverage and the block size at another
+    grid level. use_level(480) restores the defaults exactly."""
+    global LEVEL, LABEL_MIN_VALID, BLOCK_TILES
+    LEVEL = level
+    LABEL_MIN_VALID = 231 if level == GRID_TILE_SIZE_M else label_min_valid(level)
+    BLOCK_TILES = 12 if level == GRID_TILE_SIZE_M else level_block_tiles(level)
+
+
 # ---------------------------------------------------------------------------
 # Inputs
 # ---------------------------------------------------------------------------
 def product_path(product: str, fire_key: str, year: int) -> Path:
-    return PROCESSED_DIR / product / f"{fire_key}_{year}_a480.parquet"
+    return PROCESSED_DIR / product / f"{fire_key}_{year}_a{LEVEL}.parquet"
 
 
 def base_column(columns) -> str:
@@ -160,7 +172,8 @@ def load_product(product: str, fire_key: str, year: int, feature_set: str,
     base = column or base_column(df.columns)
     cols = [base] if feature_set == "mean" else [base, f"{base}_std", f"{base}_min", f"{base}_max"]
     X = np.hstack([_as_matrix(df[c]) for c in cols])
-    return df[["tile_id", "n_pixels"]].reset_index(drop=True), X
+    keep = ["tile_id", "n_pixels"] + (["n_nan_patches"] if LEVEL != GRID_TILE_SIZE_M and "n_nan_patches" in df else [])
+    return df[keep].reset_index(drop=True), X
 
 
 def other_fire_tiles(fire_key: str, pre: int, post: int, grid) -> tuple[np.ndarray, list[str]]:
@@ -191,8 +204,8 @@ def other_fire_tiles(fire_key: str, pre: int, post: int, grid) -> tuple[np.ndarr
 
 def tile_table(fire_key: str, pre: int, post: int) -> pd.DataFrame:
     """Grid + MTBS labels + extent / severity groups for one fire and year pair (no product yet)."""
-    grid = load_grid(fire_key)
-    labels = pd.read_parquet(INTERIM_DIR / "mtbs" / f"{fire_key}_severity_a480.parquet")
+    grid = load_grid(fire_key, LEVEL)
+    labels = pd.read_parquet(INTERIM_DIR / "mtbs" / f"{fire_key}_severity_a{LEVEL}.parquet")
     t = grid.drop(columns="geometry").merge(labels, on="tile_id", how="left", validate="1:1")
     t["fire_key"] = fire_key
     other, names = other_fire_tiles(fire_key, pre, post, grid)
@@ -222,8 +235,13 @@ def change_data(product: str, fire_key: str, pre: int, post: int, feature_set: s
     b, Xb = load_product(product, fire_key, post, feature_set, column)
     if not (a["tile_id"].equals(t["tile_id"]) and b["tile_id"].equals(t["tile_id"])):
         raise ValueError(f"{product} {fire_key}: product rows are not in grid order")
-    need = GRID_COVERAGE_MIN * EXPECTED_N_PIXELS[product]
-    cov = (a["n_pixels"].to_numpy() >= need) & (b["n_pixels"].to_numpy() >= need)
+    if LEVEL == GRID_TILE_SIZE_M:
+        need = GRID_COVERAGE_MIN * EXPECTED_N_PIXELS[product]
+        cov = (a["n_pixels"].to_numpy() >= need) & (b["n_pixels"].to_numpy() >= need)
+    else:  # decision 018 (Clay: 90% of each tile's own patch count)
+        nan = lambda d: d["n_nan_patches"].to_numpy() if "n_nan_patches" in d else None
+        cov = (coverage_ok(product, a["n_pixels"].to_numpy(), nan(a), LEVEL)
+               & coverage_ok(product, b["n_pixels"].to_numpy(), nan(b), LEVEL))
     D = Xb - Xa
     cov &= np.isfinite(D).all(axis=1)
     t["product_ok"] = cov
@@ -627,7 +645,7 @@ def lofo_scores(product: str, fires: list[str], b: int) -> list:
             del parts
             splits = []
             for i, fire_key in enumerate(fires):
-                on_test_grid = np.isin(tiles, load_grid(fire_key)["tile_id"].to_numpy())
+                on_test_grid = np.isin(tiles, load_grid(fire_key, LEVEL)["tile_id"].to_numpy())
                 tr = np.flatnonzero((fire_ids != i) & ~on_test_grid)
                 if (fire_ids != i).sum() != len(tr):
                     logger.info("lofo %s %s, test %s: %d training tiles on the test grid dropped",

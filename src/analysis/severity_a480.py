@@ -72,7 +72,7 @@ from constants import (  # noqa: E402
     INTERIM_DIR,
     PROCESSED_DIR,
 )
-from grid import load_grid  # noqa: E402
+from grid import block_tiles as level_block_tiles, coverage_ok, expected_n, label_min_valid, load_grid  # noqa: E402
 from utils import PAIR_NAMES, fire_year_pairs  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -100,10 +100,27 @@ MIN_CLASS_N = 10                               # smallest class reported in AUC
 
 TILE_DIR = INTERIM_DIR / "severity_a480"
 OUT_DIR = Path("results/severity_a480")
+LEVEL = GRID_TILE_SIZE_M  # grid level in m; use_level() switches it (decision 018, #104)
+
+
+def use_level(level: int) -> None:
+    """
+    Point this module at another grid level: product and label files, coverage and label
+    thresholds, block size and the per-tile cache. use_level(480) restores the defaults exactly.
+    """
+    global LEVEL, EXPECTED, LABEL_MIN_VALID, BLOCK_TILES, TILE_DIR
+    LEVEL = level
+    if level == GRID_TILE_SIZE_M:
+        EXPECTED, LABEL_MIN_VALID, BLOCK_TILES = EXPECTED_N_PIXELS, 0.9 * 256, 12
+        TILE_DIR = INTERIM_DIR / "severity_a480"
+    else:
+        EXPECTED = {p: expected_n(p, level) for p in EXPECTED_N_PIXELS}
+        LABEL_MIN_VALID, BLOCK_TILES = label_min_valid(level), level_block_tiles(level)
+        TILE_DIR = INTERIM_DIR / f"severity_a{level}"
 
 
 def product_path(product: str, fire_key: str, year: int | str) -> Path:
-    return PROCESSED_DIR / product / f"{fire_key}_{year}_a480.parquet"
+    return PROCESSED_DIR / product / f"{fire_key}_{year}_a{LEVEL}.parquet"
 
 
 def pair_keys(product: str, pre: int, post: int) -> tuple[int | str, int | str]:
@@ -146,6 +163,20 @@ def tile_cosine(product: str, fire_key: str, pre: int, post: int, tile_ids: np.n
     return cos, n_min
 
 
+def tile_covered(product: str, fire_key: str, pre: int, post: int) -> np.ndarray:
+    """Decision 018 coverage at a finer level, both images (grid order): grid.coverage_ok per image."""
+    import pyarrow.parquet as pq
+    ok = None
+    for key in pair_keys(product, pre, post):
+        path = product_path(product, fire_key, key)
+        cols = ["n_pixels"] + (["n_nan_patches"] if "n_nan_patches" in pq.read_schema(path).names else [])
+        d = pd.read_parquet(path, columns=cols)
+        nan = d["n_nan_patches"].to_numpy() if "n_nan_patches" in d else None
+        this = coverage_ok(product, d["n_pixels"].to_numpy(), nan, LEVEL)
+        ok = this if ok is None else ok & this
+    return ok
+
+
 def build_tiles(fire_key: str, pair: tuple[int, int] | None = None, products: list[str] | None = None,
                 write: bool = True) -> pd.DataFrame:
     """
@@ -158,14 +189,14 @@ def build_tiles(fire_key: str, pair: tuple[int, int] | None = None, products: li
     if products is None:
         products = available(HEADLINE_PRODUCTS + [COMPARISON_PRODUCT] + list(SENSITIVITY_PRODUCTS), fire_key, pre, post)
     elif missing := sorted(set(products) - set(available(products, fire_key, pre, post))):
-        raise FileNotFoundError(f"{fire_key} {pre}→{post}: no a480 files for {missing}")
-    grid = load_grid(fire_key)
+        raise FileNotFoundError(f"{fire_key} {pre}→{post}: no a{LEVEL} files for {missing}")
+    grid = load_grid(fire_key, LEVEL)
     df = pd.DataFrame(grid.drop(columns="geometry"))
     df["fire_key"], df["pre_year"], df["post_year"] = fire_key, pre, post
     df["touches_perimeter"] = df["frac_in_perimeter"] > 0
     df["ring"] = True
 
-    sev = pd.read_parquet(INTERIM_DIR / "mtbs" / f"{fire_key}_severity_a480.parquet")
+    sev = pd.read_parquet(INTERIM_DIR / "mtbs" / f"{fire_key}_severity_a{LEVEL}.parquet")
     sev = sev.drop(columns="fire_key")
     df = df.merge(sev, on="tile_id", how="left", validate="1:1")
     df["labels_ok"] = df["n_valid"].fillna(0) >= LABEL_MIN_VALID
@@ -176,7 +207,9 @@ def build_tiles(fire_key: str, pair: tuple[int, int] | None = None, products: li
         cos, n_min = tile_cosine(p, fire_key, pre, post, tile_ids)
         df[f"cos_{p}"] = cos
         df[f"n_min_{p}"] = n_min
-        df[f"ok_{p}"] = (n_min >= COVERAGE * EXPECTED[p]) & ~np.isnan(cos)
+        covered = (n_min >= COVERAGE * EXPECTED[p]) if LEVEL == GRID_TILE_SIZE_M \
+            else tile_covered(p, fire_key, pre, post)
+        df[f"ok_{p}"] = covered & ~np.isnan(cos)
         logger.info(f"{fire_key} {p} {pre}→{post}: {int(df[f'ok_{p}'].sum()):,}/{len(df):,} tiles ≥ 90% covered")
 
     if write:
@@ -215,7 +248,8 @@ SEED = 29
 MIN_BLOCKS = 10       # fewer blocks than this: no CI (Marshall inside the perimeter has 4)
 
 
-def block_ids(ix: np.ndarray, iy: np.ndarray, block_tiles: int = BLOCK_TILES) -> np.ndarray:
+def block_ids(ix: np.ndarray, iy: np.ndarray, block_tiles: int | None = None) -> np.ndarray:
+    block_tiles = block_tiles or BLOCK_TILES  # BLOCK_TILES follows use_level()
     _, ids = np.unique(np.stack([ix // block_tiles, iy // block_tiles], 1), axis=0, return_inverse=True)
     return ids.ravel()
 
