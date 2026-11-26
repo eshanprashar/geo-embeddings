@@ -251,6 +251,7 @@ def run(fires: list[str], out_dir: Path, counts_only: bool, ref_dir: Path = Path
     readout.to_csv(out_dir / "readout.csv", index=False)
     pd.DataFrame(own_rows).to_csv(out_dir / "own_set.csv", index=False)
     (out_dir / "headline.md").write_text(headline_md(levels, readout))
+    fig_readout(readout, out_dir / "readout.png")
     chk = check_480(levels, ref_dir)
     chk.to_csv(out_dir / "check_480.csv", index=False)
     bad = chk[(chk["abs_diff"] > 1e-12) | (chk["n"] != chk["n_ref"])]
@@ -306,6 +307,62 @@ def headline_md(levels: pd.DataFrame, readout: pd.DataFrame) -> str:
         lines.append(f"| {FIRE_YEAR_CONFIG[x['fire']]['label']} | {TESTS[x['test']]} | {x['level']} m | {x['product']} "
                      f"| {x['value']:.3f}{ci} | {x['n']:,} | {x['n_blocks']} |")
     return "\n".join(lines) + "\n"
+
+
+def fig_readout(readout: pd.DataFrame, path: Path) -> None:
+    """The read rows: product − AlphaEarth at 480 m (hollow) and 240 m (filled) with 95% CIs, per fire,
+    and the reading of the change C beside each fire. Colour follows the product (severity_a480's slots);
+    the level is carried by fill, and every panel names its product and test."""
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+    from matplotlib.ticker import MaxNLocator
+
+    sg = lambda v: f"{v:+.3f}".replace("-", "−")
+
+    r = readout[(readout["kind"] == "read") & (readout["set"] == "comparison")]
+    fires = [f for f in FIRES if f in set(r["fire"])]
+    tests, prods = ["severity", "burned"], ["tessera", "clay"]
+    fig, axes = plt.subplots(2, 2, figsize=(9.6, 1.1 + 0.62 * len(fires) * 2), facecolor=sev.SURFACE,
+                             gridspec_kw={"hspace": 0.45, "wspace": 0.62})
+    y = np.arange(len(fires))[::-1].astype(float)
+    for i, test in enumerate(tests):
+        for j, p in enumerate(prods):
+            ax, col = axes[i, j], sev.COLOURS[p]
+            sev._style(ax)
+            ax.grid(axis="y", visible=False)
+            ax.axvline(0, color=sev.INK_2, linewidth=0.8, zorder=1)
+            for yi, f in zip(y, fires):
+                x = r[(r["fire"] == f) & (r["test"] == test) & (r["product"] == p)]
+                if not len(x):
+                    continue
+                x = x.iloc[0]
+                for L, dy, face in ((GRID_TILE_SIZE_M, 0.16, sev.SURFACE), (FINE, -0.16, col)):
+                    v, lo, hi = x[f"d{L}"], x[f"d{L}_lo"], x[f"d{L}_hi"]
+                    if not pd.isna(lo):
+                        ax.plot([lo, hi], [yi + dy] * 2, color=col, linewidth=2, solid_capstyle="round", zorder=2)
+                    ax.plot(v, yi + dy, "o", ms=6.5, mfc=face, mec=col, mew=1.6, zorder=3)
+                c_txt = f"C {sg(x['change'])}" + ("" if pd.isna(x["change_lo"])
+                                                  else f" [{sg(x['change_lo'])}, {sg(x['change_hi'])}]")
+                ax.annotate(f"{x['reading']}\n{c_txt}", xy=(1.02, yi), xycoords=("axes fraction", "data"),
+                            va="center", ha="left", fontsize=7, color=sev.INK if x["reading"] != "not shown" else sev.INK_2)
+            ax.set_yticks(y, [sev._fire_label(f) for f in fires] if j == 0 else [""] * len(fires))
+            ax.set_ylim(y.min() - 0.6, y.max() + 0.6)
+            ax.tick_params(axis="y", length=0, labelsize=8.5, labelcolor=sev.INK)
+            metric = "r" if test == "severity" else "AUC"
+            ax.set_xlabel(f"{sev.LABELS[p]} − AlphaEarth ({metric})", fontsize=8, color=sev.INK_2)
+            ax.xaxis.set_major_locator(MaxNLocator(5))
+            ax.set_title(f"{TESTS[test][0].upper() + TESTS[test][1:]} · {sev.LABELS[p]}", fontsize=9.5, color=sev.INK, loc="left")
+    handles = [Line2D([], [], marker="o", ls="none", ms=6.5, mfc=sev.SURFACE, mec=sev.INK_2, mew=1.6, label="480 m"),
+               Line2D([], [], marker="o", ls="none", ms=6.5, mfc=sev.INK_2, mec=sev.INK_2, mew=1.6, label="240 m")]
+    fig.legend(handles=handles, loc="upper left", bbox_to_anchor=(0.01, 1.0), ncol=2, frameon=False, fontsize=8,
+               labelcolor=sev.INK)
+    fig.suptitle("Product − AlphaEarth at 480 m and 240 m, 95% paired block-bootstrap CIs (decision 018)",
+                 x=0.99, ha="right", y=0.995, fontsize=9, color=sev.INK_2)
+    fig.text(0.01, 0.005, "C = (240 m difference) − (480 m difference); expected above 0. "
+             "Reading from C's CI: agrees (above 0) / not shown / disagrees (below 0).",
+             fontsize=7, color=sev.INK_2)
+    fig.savefig(path, dpi=200, facecolor=sev.SURFACE, bbox_inches="tight")
+    plt.close(fig)
 
 
 def main() -> None:
