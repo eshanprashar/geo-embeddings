@@ -1,6 +1,6 @@
 # 018: 240 m scale comparison: level, coverage, paired tile sets and blocks, reading rule
 
-**Status:** Proposed
+**Status:** Accepted (2026-11-26)
 **Date:** 2026-11-26 · **Issue:** #104 · **Builds on:** 001 (grid, nesting), 004 (LOFO), 005 (statistics), 007 (labels), 009 (severity r, shared set, block bootstrap), 011 (Δr), 013 (extent AUC), 017 (reading rule)
 
 These rules are fixed before any 240 m metric exists. So far the only 240 m data read are tile, pixel, patch and label counts, plus the one-tile numpy and path checks. No feature has been compared with a label at 240 m. Nothing below changes after a 240 m number is seen. A bug-fix rerun is allowed only if it is recorded on #104.
