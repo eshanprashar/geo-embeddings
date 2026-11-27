@@ -43,6 +43,11 @@ Usage (from the project root):
     python src/data/ingest_clay.py --fire camp_fire --download --check-tile
     python src/data/ingest_clay.py --download --prune      # every run; delete each local map after it passes
     python src/data/ingest_clay.py --report                # coverage table from the written files
+    python src/data/ingest_clay.py --level 240 --recipe A --check-tile   # finer level (#104): {fire}_{year}_a240.parquet
+
+At a finer level (--level 240) patches are assigned with the same centre-in rule at that
+tile size; outputs go to {product}/{fire}_{year}_a{level}.parquet and _ingest_log_a{level}.jsonl.
+--mean-only drops embedding_std/_min/_max (decision 018 when adopted); the 480 m default writes all four.
 """
 
 import argparse
@@ -105,9 +110,15 @@ def zarr_path(name: str) -> Path:
     return CLAY_EMBED_LOCAL_DIR / f"{name}.zarr"
 
 
-def output_path(fire_key: str, year: int, recipe: str, root: Path = PROCESSED_DIR) -> Path:
+def output_path(fire_key: str, year: int, recipe: str, root: Path = PROCESSED_DIR,
+                level: int = GRID_TILE_SIZE_M) -> Path:
     key = CLAY_EVENT_ROLE.get(recipe, year)  # event pair: both images are 2018, so the file is named by role
-    return root / RECIPE_PRODUCT[recipe] / f"{fire_key}_{key}_a480.parquet"
+    return root / RECIPE_PRODUCT[recipe] / f"{fire_key}_{key}_a{level}.parquet"
+
+
+def expected_patches(level: int = GRID_TILE_SIZE_M) -> float:
+    """~80 m patches in a full tile: 36 at 480 m, 9 at 240 m (7–10 by geometry at 240 m; #104)."""
+    return CLAY_EXPECTED_PATCHES * (level / GRID_TILE_SIZE_M) ** 2
 
 
 def load_manifest() -> pd.DataFrame:
@@ -143,17 +154,17 @@ def patch_centres(transform: list[float], rows: np.ndarray, cols: np.ndarray) ->
     return x0 + (cols + 0.5) * a, y0 + (rows + 0.5) * e
 
 
-def grid_index(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def grid_index(x: np.ndarray, y: np.ndarray, level: int = GRID_TILE_SIZE_M) -> tuple[np.ndarray, np.ndarray]:
     """Decision 001's assignment rule in GRID_CRS metres."""
-    ix = np.floor((x - GRID_ORIGIN_M) / GRID_TILE_SIZE_M).astype(np.int64)
-    iy = np.floor((y - GRID_ORIGIN_M) / GRID_TILE_SIZE_M).astype(np.int64)
+    ix = np.floor((x - GRID_ORIGIN_M) / level).astype(np.int64)
+    iy = np.floor((y - GRID_ORIGIN_M) / level).astype(np.int64)
     return ix, iy
 
 
 # ---------------------------------------------------------------------------
 # One run
 # ---------------------------------------------------------------------------
-def pool_run(rec: pd.Series, grid) -> tuple[Accumulator, dict]:
+def pool_run(rec: pd.Series, grid, level: int = GRID_TILE_SIZE_M) -> tuple[Accumulator, dict]:
     """Pool one Zarr map into grid tiles. Returns the accumulator and per-tile QA arrays + counts."""
     name = run_name(rec["fire"], int(rec["year"]), rec["recipe"])
     root = zarr.open_group(str(zarr_path(name)), mode="r")
@@ -184,7 +195,7 @@ def pool_run(rec: pd.Series, grid) -> tuple[Accumulator, dict]:
         rows, cols = np.divmod(np.arange(r0 * pw, r1 * pw), pw)
         ux, uy = patch_centres(attrs["transform"], rows, cols)
         gx, gy = to_grid.transform(ux, uy)
-        tile = lookup(*grid_index(gx, gy))
+        tile = lookup(*grid_index(gx, gy, level))
         in_grid = tile >= 0
         valid = ~nan_any
         counts["valid"] += int(valid.sum())
@@ -211,15 +222,15 @@ def pool_run(rec: pd.Series, grid) -> tuple[Accumulator, dict]:
     return acc, {"qa_mean": qa_mean, "n_nan": n_nan, "views_min": views_min, "counts": counts, "attrs": attrs}
 
 
-def check_tile(rec: pd.Series, grid, table: pa.Table, acc: Accumulator) -> dict:
+def check_tile(rec: pd.Series, grid, table: pa.Table, acc: Accumulator, level: int = GRID_TILE_SIZE_M) -> dict:
     """Recompute one full tile with numpy from its own window of the map (decision 005 check)."""
     name = run_name(rec["fire"], int(rec["year"]), rec["recipe"])
-    full = (acc.n >= CLAY_EXPECTED_PATCHES) & (acc.n_strips >= 2)  # prefer a tile merged across strips
+    full = (acc.n >= expected_patches(level)) & (acc.n_strips >= 2)  # prefer a tile merged across strips
     if not full.any():
-        full = acc.n >= CLAY_EXPECTED_PATCHES
+        full = acc.n >= expected_patches(level)
     row = int(np.flatnonzero(full)[len(np.flatnonzero(full)) // 2])
     tile = grid.iloc[row]
-    x0, y0, x1, y1 = tile_bounds(int(tile["ix"]), int(tile["iy"]))
+    x0, y0, x1, y1 = tile_bounds(int(tile["ix"]), int(tile["iy"]), level)
 
     root = zarr.open_group(str(zarr_path(name)), mode="r")
     tf = root.attrs["transform"]
@@ -246,6 +257,8 @@ def check_tile(rec: pd.Series, grid, table: pa.Table, acc: Accumulator) -> dict:
            "n_numpy": int(len(px)), "strips_merged": int(acc.n_strips[row])}
     ok = out["n_ingest"] == out["n_numpy"]
     for col, r in ref.items():
+        if col not in table.column_names:  # --mean-only
+            continue
         got = np.asarray(table[col][row].as_py(), dtype=np.float64)
         r32 = r.astype(np.float32).astype(np.float64)
         rel = float(np.max(np.abs(got - r32) / np.maximum(np.abs(r32), 1e-6)))
@@ -258,18 +271,19 @@ def check_tile(rec: pd.Series, grid, table: pa.Table, acc: Accumulator) -> dict:
     return out
 
 
-def ingest_run(rec: pd.Series, root: Path, force: bool, do_check: bool) -> dict | None:
+def ingest_run(rec: pd.Series, root: Path, force: bool, do_check: bool, level: int = GRID_TILE_SIZE_M,
+               mean_only: bool = False) -> dict | None:
     fire_key, year, recipe = rec["fire"], int(rec["year"]), rec["recipe"]
     name = run_name(fire_key, year, recipe)
-    out_path = output_path(fire_key, year, recipe, root)
+    out_path = output_path(fire_key, year, recipe, root, level)
     if out_path.exists() and not force:
         logger.info(f"{name}: {out_path} exists, skipping (--force to redo)")
         return None
     if not zarr_path(name).exists():
         raise FileNotFoundError(f"{zarr_path(name)} missing; run with --download")
-    grid = load_grid(fire_key)
+    grid = load_grid(fire_key, level)
     t0 = datetime.now(timezone.utc)
-    acc, extra = pool_run(rec, grid)
+    acc, extra = pool_run(rec, grid, level)
     stats = acc.finalize()
     attrs = extra["attrs"]
     metadata = {
@@ -278,7 +292,9 @@ def ingest_run(rec: pd.Series, root: Path, force: bool, do_check: bool) -> dict 
         "qa_column": CLAY_QA_COLUMN[recipe], "qa_source": attrs.get("qa", ""),
         "clay_commit": attrs.get("clay_commit", ""), "checkpoint_sha256": attrs.get("checkpoint_sha256", ""),
         "method": "decision 001 centre-in unweighted mean + decision 005 std/min/max over 80 m Clay patches "
-                  "(decision 010); NaN patches excluded",
+                  "(decision 010); NaN patches excluded"
+                  + (f"; {level} m tiles" if level != GRID_TILE_SIZE_M else "")
+                  + ("; mean only (std/min/max dropped)" if mean_only else ""),
         "created": t0.isoformat(timespec="seconds"),
     }
     table = to_table(fire_key, year, grid["tile_id"].to_numpy(), stats, metadata)
@@ -288,7 +304,9 @@ def ingest_run(rec: pd.Series, root: Path, force: bool, do_check: bool) -> dict 
     table = table.append_column("n_nan_patches", pa.array(extra["n_nan"].astype(np.int64)))
     table = table.replace_schema_metadata({k: str(v) for k, v in metadata.items()})
 
-    check = check_tile(rec, grid, table, acc) if do_check else None
+    if mean_only:
+        table = table.drop_columns(["embedding_std", "embedding_min", "embedding_max"])
+    check = check_tile(rec, grid, table, acc, level) if do_check else None
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = out_path.with_suffix(".parquet.tmp")
     pq.write_table(table, tmp)
@@ -297,12 +315,13 @@ def ingest_run(rec: pd.Series, root: Path, force: bool, do_check: bool) -> dict 
     n = stats["n"]
     c = extra["counts"]
     clear_qa = CLAY_QA_COLUMN[recipe] == "clear_frac"
-    full = n >= MIN_FULL
+    min_full = GRID_COVERAGE_MIN * expected_patches(level)
+    full = n >= min_full
     short = (n > 0) & ~full
     summary = {
         "run": name, "product": RECIPE_PRODUCT[recipe], "tiles": len(n),
         "tiles_full": int(full.sum()), "tiles_short": int(short.sum()), "tiles_empty": int((n == 0).sum()),
-        "tiles_short_with_nan_patches": int(((n < MIN_FULL) & (extra["n_nan"] > 0)).sum()),
+        "tiles_short_with_nan_patches": int(((n < min_full) & (extra["n_nan"] > 0)).sum()),
         "n_pixels_median": float(np.median(n)), "n_pixels_min": int(n.min()), "n_pixels_max": int(n.max()),
         "patches_valid_in_grid": c["valid_in_grid"], "patches_nan_in_grid": c["nan_in_grid"],
         "patches_valid": c["valid"], "patches_nan": c["nan"],
@@ -315,7 +334,8 @@ def ingest_run(rec: pd.Series, root: Path, force: bool, do_check: bool) -> dict 
     if c["valid_in_grid"] != int(n.sum()):
         raise AssertionError(f"{name}: patches in grid {c['valid_in_grid']} != Σ n_pixels {int(n.sum())}")
     logger.info(f"{name}: {json.dumps({k: v for k, v in summary.items() if k != 'check'})}")
-    with open(out_path.parent / "_ingest_log.jsonl", "a") as f:
+    log = "_ingest_log.jsonl" if level == GRID_TILE_SIZE_M else f"_ingest_log_a{level}.jsonl"
+    with open(out_path.parent / log, "a") as f:
         f.write(json.dumps(summary) + "\n")
     return summary
 
@@ -361,6 +381,8 @@ def main() -> None:
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--root", type=Path, default=PROCESSED_DIR, help="output root (default data/processed)")
     parser.add_argument("--report", action="store_true", help="only print the coverage table")
+    parser.add_argument("--level", type=int, default=GRID_TILE_SIZE_M, help="Grid level in m (default 480; #104).")
+    parser.add_argument("--mean-only", action="store_true", help="Drop embedding_std/_min/_max from the output.")
     args = parser.parse_args()
 
     if not args.report:
@@ -373,12 +395,13 @@ def main() -> None:
             name = run_name(rec["fire"], int(rec["year"]), rec["recipe"])
             if args.download:
                 download(name)
-            ingest_run(rec, args.root, args.force, args.check_tile)
-            if args.prune and output_path(rec["fire"], int(rec["year"]), rec["recipe"], args.root).exists():
+            ingest_run(rec, args.root, args.force, args.check_tile, args.level, args.mean_only)
+            if args.prune and output_path(rec["fire"], int(rec["year"]), rec["recipe"], args.root, args.level).exists():
                 logger.info(f"{name}: pruning local map {zarr_path(name)}")
                 shutil.rmtree(zarr_path(name))
     pd.set_option("display.width", 200)
-    print(report(args.root).to_string(index=False))
+    if args.level == GRID_TILE_SIZE_M:
+        print(report(args.root).to_string(index=False))
 
 
 if __name__ == "__main__":

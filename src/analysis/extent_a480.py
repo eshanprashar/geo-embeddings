@@ -103,12 +103,11 @@ def ndvi_loss(fire_key: str, pre: int, post: int, tile_ids: np.ndarray) -> tuple
     """NDVI(pre) − NDVI(post) per tile (grid order), and whether both years pass the coverage filter."""
     vals, ok = [], np.ones(len(tile_ids), bool)
     for year in (pre, post):
-        d = pd.read_parquet(PROCESSED_DIR / REFERENCE / f"{fire_key}_{year}_a480.parquet",
-                            columns=["tile_id", "n_pixels", "ndvi"])
+        d = pd.read_parquet(sev.product_path(REFERENCE, fire_key, year), columns=["tile_id", "n_pixels", "ndvi"])
         if not np.array_equal(d["tile_id"].to_numpy(), tile_ids):
             raise ValueError(f"ndvi {fire_key} {year}: tiles differ from the grid file")
         vals.append(d["ndvi"].to_numpy(float))
-        ok &= (d["n_pixels"].to_numpy() >= GRID_COVERAGE_MIN * EXPECTED_N_PIXELS[REFERENCE]) & d["ndvi"].notna().to_numpy()
+        ok &= (d["n_pixels"].to_numpy() >= GRID_COVERAGE_MIN * sev.EXPECTED[REFERENCE]) & d["ndvi"].notna().to_numpy()
     return vals[0] - vals[1], ok
 
 

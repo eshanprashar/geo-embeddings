@@ -22,14 +22,16 @@ perimeter (distance 0 for tiles that touch or lie inside it) is kept, burned or
 not, so unburned controls next to the fire come for free. ``dist_to_perimeter_m``
 lets analyses pick clean controls (e.g. frac_in_perimeter == 0 and distance
 >= 480 m). The ring is computed per level, so a 240 m ring is not exactly the
-children of the 480 m ring; for a multi-scale panel, subdivide the 480 m grid.
+children of the 480 m ring; for a multi-scale panel, subdivide the 480 m grid
+(``subdivide_grid``, ``--subdivide-from 480``).
 
 Output: data/processed/grid/{fire}_a{size}.parquet (GeoParquet, EPSG:5070)
 
 Usage (from the project root):
     python src/grid.py                    # all fires, 480 m, write + check
     python src/grid.py --fire camp_fire   # one fire
-    python src/grid.py --size 240         # another lattice level
+    python src/grid.py --size 240         # another lattice level (its own ring)
+    python src/grid.py --size 240 --subdivide-from 480   # 2 x 2 children of the 480 m grid (#104)
     python src/grid.py --check-only       # re-run the MTBS alignment check
 
 In an extractor:
@@ -52,6 +54,8 @@ import shapely
 from constants import (
     BBOX_BUFFER_KM,
     DATA_ROOT,
+    EXPECTED_N_PIXELS,
+    GRID_COVERAGE_MIN,
     FIRE_EVENT_IDS,
     FIRE_PERIMETERS_DIR,
     ALL_FIRES,
@@ -109,6 +113,44 @@ def parent_index(ix, iy, child_size_m: int, parent_size_m: int):
         raise ValueError(f"{child_size_m} m tiles do not nest in {parent_size_m} m tiles")
     r = parent_size_m // child_size_m
     return np.floor_divide(ix, r), np.floor_divide(iy, r)
+
+
+# ---------------------------------------------------------------------------
+# Rules that depend on the level (decision 018). At GRID_TILE_SIZE_M they are 001/007/009's.
+# ---------------------------------------------------------------------------
+BLOCK_M = 5760  # spatial blocks for CV and the bootstrap (decisions 004, 009): 12 tiles at 480 m, 24 at 240 m
+
+
+def expected_n(product: str, level: int = GRID_TILE_SIZE_M) -> float:
+    """Native units in a full tile of this level: EXPECTED_N_PIXELS scaled by area (576 10 m pixels at 240 m)."""
+    return EXPECTED_N_PIXELS[product] * (level / GRID_TILE_SIZE_M) ** 2
+
+
+def label_min_valid(level: int = GRID_TILE_SIZE_M) -> float:
+    """Decision 007's label filter at this level: 0.9 x the tile's MTBS pixels (230.4 at 480 m, 57.6 at 240 m)."""
+    return GRID_COVERAGE_MIN * (level // GRID_PIXEL_M) ** 2
+
+
+def block_tiles(level: int = GRID_TILE_SIZE_M) -> int:
+    """Block side in tiles for BLOCK_M blocks: the same squares on the ground at every level that divides it."""
+    if BLOCK_M % level:
+        raise ValueError(f"{level} m tiles do not tile {BLOCK_M} m blocks")
+    return BLOCK_M // level
+
+
+def coverage_ok(product: str, n_pixels: np.ndarray, n_nan: np.ndarray | None = None,
+                level: int = GRID_TILE_SIZE_M) -> np.ndarray:
+    """
+    001's coverage filter for one image. At a finer level, Clay's 80 m patches do not nest in
+    the tile (7–10 per 240 m tile), so Clay needs 90% of the tile's own patch count:
+    n_pixels / (n_pixels + n_nan_patches) >= 0.9 (decision 018). Everything else: n_pixels >= 0.9 x expected.
+    """
+    n = np.asarray(n_pixels, dtype=float)
+    if level != GRID_TILE_SIZE_M and product.startswith("clay"):
+        total = n + np.asarray(n_nan, dtype=float)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            return (n >= 1) & (n / total >= GRID_COVERAGE_MIN)
+    return n >= GRID_COVERAGE_MIN * expected_n(product, level)
 
 
 # ---------------------------------------------------------------------------
@@ -179,6 +221,71 @@ def make_grid(
         crs=GRID_CRS,
     )
     return grid[GRID_COLUMNS]
+
+
+def subdivide_grid(
+    fire_key: str,
+    size_m: int,
+    parent_size_m: int = GRID_TILE_SIZE_M,
+) -> gpd.GeoDataFrame:
+    """
+    A finer level made by splitting every tile of the ``parent_size_m`` grid into
+    its (parent/size)^2 children (decision 001: "subdivide the 480 m grid rather
+    than building separate rings"), so the two levels cover the same ground and
+    every parent has all its children. Columns as make_grid; each child's
+    frac_in_perimeter, inside_perimeter and dist_to_perimeter_m are its own.
+    """
+    _check_size(size_m)
+    if parent_size_m % size_m or parent_size_m == size_m:
+        raise ValueError(f"{size_m} m tiles do not subdivide {parent_size_m} m tiles")
+    r = parent_size_m // size_m
+    parent = load_grid(fire_key, parent_size_m)
+    shape = load_perimeter(fire_key).geometry.union_all()
+
+    dx, dy = np.meshgrid(np.arange(r), np.arange(r), indexing="xy")
+    ix = (parent["ix"].to_numpy()[:, None] * r + dx.ravel()[None, :]).ravel()
+    iy = (parent["iy"].to_numpy()[:, None] * r + dy.ravel()[None, :]).ravel()
+    x0 = GRID_ORIGIN_M + size_m * ix
+    y0 = GRID_ORIGIN_M + size_m * iy
+    geoms = shapely.box(x0, y0, x0 + size_m, y0 + size_m)
+
+    shapely.prepare(shape)
+    dist = shapely.distance(geoms, shape)
+    frac = np.clip(shapely.area(shapely.intersection(geoms, shape)) / float(size_m * size_m), 0.0, 1.0)
+    centroids = gpd.GeoSeries(shapely.points(x0 + size_m / 2, y0 + size_m / 2), crs=GRID_CRS).to_crs(4326)
+
+    grid = gpd.GeoDataFrame(
+        {
+            "tile_id": [tile_id(a, b, size_m) for a, b in zip(ix, iy)],
+            "ix": ix.astype("int32"),
+            "iy": iy.astype("int32"),
+            "frac_in_perimeter": frac,
+            "inside_perimeter": frac >= 0.5,
+            "dist_to_perimeter_m": dist,
+            "centroid_lon": centroids.x.to_numpy(),
+            "centroid_lat": centroids.y.to_numpy(),
+        },
+        geometry=geoms,
+        crs=GRID_CRS,
+    )
+    grid = grid.sort_values(["iy", "ix"], kind="stable").reset_index(drop=True)[GRID_COLUMNS]
+    check_nesting(grid, parent, size_m, parent_size_m)
+    return grid
+
+
+def check_nesting(child: gpd.GeoDataFrame, parent: gpd.GeoDataFrame, size_m: int, parent_size_m: int) -> None:
+    """Every parent has exactly (parent/size)^2 children, every child has a parent, and they tile it exactly."""
+    r = parent_size_m // size_m
+    px, py = parent_index(child["ix"].to_numpy(), child["iy"].to_numpy(), size_m, parent_size_m)
+    pid = pd.Series([tile_id(a, b, parent_size_m) for a, b in zip(px, py)])
+    assert child["tile_id"].is_unique, "duplicate child tiles"
+    counts = pid.value_counts()
+    assert set(counts.index) == set(parent["tile_id"]), "children and parents do not cover the same tiles"
+    assert (counts == r * r).all(), f"a parent has other than {r * r} children"
+    # Area: the children's union is each parent exactly (sum of child areas = parent area, all inside it).
+    pgeom = parent.set_index("tile_id").geometry.loc[pid].to_numpy()
+    assert np.allclose(shapely.area(shapely.intersection(child.geometry.to_numpy(), pgeom)), size_m * size_m), \
+        "a child is not wholly inside its parent"
 
 
 def grid_to_crs(grid: gpd.GeoDataFrame, crs, max_segment_m: float | None = None) -> gpd.GeoDataFrame:
@@ -260,6 +367,9 @@ def main() -> None:
     parser.add_argument("--fire", choices=list(ALL_FIRES), default=None,
                         help="One fire, held-out fires included (default: the five FIRES).")
     parser.add_argument("--size", type=int, default=GRID_TILE_SIZE_M, help="Tile side in metres (multiple of 30).")
+    parser.add_argument("--subdivide-from", type=int, default=None, metavar="SIZE",
+                        help="Build --size by splitting the SIZE m grid (e.g. 480) instead of its own ring "
+                             "(decision 001, multi-scale levels; #104).")
     parser.add_argument("--check-only", action="store_true", help="Load existing grid files and re-run the check.")
     parser.add_argument("--force", action="store_true", help="Overwrite existing grid files.")
     args = parser.parse_args()
@@ -274,7 +384,8 @@ def main() -> None:
             grid = load_grid(fire_key, args.size)
             logger.info(f"[{fire_key}] loaded {path}")
         else:
-            grid = make_grid(fire_key, args.size)
+            grid = (subdivide_grid(fire_key, args.size, args.subdivide_from) if args.subdivide_from
+                    else make_grid(fire_key, args.size))
             grid.to_parquet(path, index=False)
             logger.info(f"[{fire_key}] wrote {path}")
 
@@ -290,7 +401,7 @@ def main() -> None:
             "inside": n_in,
             "outside": len(grid) - n_in,
             "clean burned": int((frac >= 1 - 1e-9).sum()),
-            "clean control": int(((frac == 0) & (dist >= args.size)).sum()),
+            "clean control": int(((frac == 0) & (dist >= GRID_TILE_SIZE_M)).sum()),  # 001: >= 480 m at any level
             "in MTBS raster": stats["covered"],
         })
         logger.info(f"[{fire_key}] alignment check passed for dnbr, rdnbr, dnbr6")

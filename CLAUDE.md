@@ -99,7 +99,7 @@ geo-embeddings/
 ├── src/                             # Scripts (run directly, not a package)
 │   ├── constants.py                 # FIRES dict, paths, grid and model constants
 │   ├── utils.py                     # get_utm_epsg(), pre_years(), post_years(), fire_year_pairs()
-│   ├── grid.py                      # Canonical a480 grid (decision 001): make/load/check
+│   ├── grid.py                      # Canonical a480 grid (decision 001): make/load/check; 240 m children (subdivide_grid) and level rules (decision 018)
 │   ├── run_rq1.py                   # Orchestrator: RQ1 Steps 1–4 (legacy 500 m)
 │   │
 │   ├── data/                        # Acquisition and ingest
@@ -132,6 +132,7 @@ geo-embeddings/
 │       ├── plot_canonical_grid.py   # Decision 001 figure: a480 grid over MTBS
 │       ├── held_out.py              # Held-out fires (decisions 014, 017): train on the five, test once; training-free, trained, beyond NDVI, replication readout → results/held_out/
 │       ├── clay_event_camp.py       # Event-timed Clay pair vs summer pair at Camp: severity r, extent AUC, control contrast, poster panel (decision 016)
+│       ├── scale_240.py             # 240 m vs 480 m product ranking (decision 018): coverage counts, training-free r / AUC at both levels, paired change in product − AlphaEarth → results/scale_240/
 │       ├── results_table.py         # One poster results table (block × fire × product × metric) read from results/, with a self-check (#101) → results/poster_table/
 │       ├── check_a480.py            # a480 AE/NDVI/TESSERA/Clay coverage, n_pixels, Camp maps + go/no-go panel, r vs dNBR
 │       └── plot_extraction_paths.py # How AE / TESSERA / Clay pixels reach the grid
@@ -141,7 +142,7 @@ geo-embeddings/
 └── data/                            # Gitignored; shared by all worktrees (as is results/, via symlink)
     ├── raw/        (fire_perimeters/, mtbs_fire_severity/, ndvi/, {product}_a480/, clay_embeddings/ (local Zarr copies))
     ├── interim/    (per-step cache: {model}/{fire}_cosine.parquet, mtbs/{fire}_severity.parquet, mtbs/{fire}_severity_a480.parquet, severity_a480/{fire}_primary.parquet and {fire}_{pre}_{post}.parquet for fire-year pairs)
-    └── processed/  (grid/{fire}_a480.parquet; alphaearth/, tessera/, tessera_v1/, ndvi/, s2a/ (same-scene S2 indices, primary pairs), clay/ (recipe A), clay_b/ (Camp recipe B): one parquet per fire × year; clay_event/ (Camp event-timed pair: pre/post, not years); clay_inputs/ and clay_embeddings/ manifests)
+    └── processed/  (grid/{fire}_a480.parquet and {fire}_a240.parquet (2 × 2 children, decision 018); {alphaearth,ndvi,tessera,clay}/{fire}_{year}_a240.parquet for the primary years; alphaearth/, tessera/, tessera_v1/, ndvi/, s2a/ (same-scene S2 indices, primary pairs), clay/ (recipe A), clay_b/ (Camp recipe B): one parquet per fire × year; clay_event/ (Camp event-timed pair: pre/post, not years); clay_inputs/ and clay_embeddings/ manifests)
 ```
 
 Results (`src/analysis/results/`, `results/`) are gitignored; poster figures that must be versioned go in `assets/`.
@@ -227,6 +228,18 @@ python src/analysis/held_out.py --check                                  # five-
 python src/analysis/held_out.py --dry-run                                # held-out inputs: coverage and class counts only, writes nothing
 python src/analysis/held_out.py                                          # THE held-out run (014, 017): once → results/held_out/; a bug-fix rerun needs --rerun-reason
 python src/analysis/results_table.py                                     # every poster number, read from results/ → results/poster_table/results_long.csv + results_wide.md; self-check (--check re-checks only)
+# 240 m level (#104, decision 018): every script defaults to 480 m and is unchanged there; --level 240 writes *_a240 files beside the a480 ones
+python src/grid.py --size 240 --subdivide-from 480                       # → grid/{fire}_a240.parquet (2 × 2 children, nesting checked)
+python src/analysis/zonal_severity_a480.py --level 240                   # → interim/mtbs/{fire}_severity_a240.parquet
+python src/data/export_a480.py --level 240 --check-level --fire camp_fire   # 40 tiles vs the 480 m code path, then:
+python src/data/export_a480.py --level 240                               # AE + NDVI, primary years: 10 tasks (one per fire part) → Drive a240/; --status
+python src/data/ingest_a480.py --level 240 --download                    # waits on fires whose parts are incomplete
+python src/data/extract_tessera_embeddings.py --level 240 --check-tile auto
+python src/data/ingest_clay.py --level 240 --download --prune --check-tile
+python src/analysis/scale_240.py --counts-only                           # coverage and tile counts at both levels (no metrics)
+python src/analysis/scale_240.py                                         # Tier 1 readout → results/scale_240/; refuses until 018 is Accepted
+python src/analysis/scale_240.py --tier2                                 # Tier 2 LOFO (k = all, mean) → results/scale_240/tier2_*; skips saved parts (~50 min without Clay)
+python src/analysis/scale_240.py --tier2 --models clay ndvi+clay         # Clay's two models (~50 min; memory-heavy, do not run beside other Clay jobs); --tier2-assemble rebuilds tables from parts
 ```
 
 ### Code style
@@ -261,6 +274,7 @@ python src/analysis/results_table.py                                     # every
 | `src/analysis/held_out.py` | Held-out evaluation (decisions 014, 017): `block_cv.fit_apply` trains 004 / 011 models on the five fires (inner CV leaves one training fire out) and applies them once to each held-out fire; training-free r / AUC via `severity_a480` and `extent_a480`; replication readout (agrees / not shown / disagrees); writes only `results/held_out/` and refuses to overwrite a finished run |
 | `src/analysis/results_table.py` | The poster results table (#101, epic #27): reads the CSVs of 002, 004, 009, 011, 013–017 into `results/poster_table/results_long.csv` (block, fire, product, metric, value, lo, hi, n, source, decision) and `results_wide.md`. Computes only medians over fires (5 and 4 large; held-out fires never enter them). Self-check: every cell re-read from its source, medians match `block_cv` / `q2_summary` and the plan. Writes nothing else |
 | `src/analysis/clay_event_camp.py` | Event-timed Clay pair at Camp (decision 016): `clay_event` vs `clay` on the same tiles, severity r and extent AUC with paired differences, control-referenced contrast, cloud check, poster panel |
+| `src/analysis/scale_240.py` | 240 m scale comparison (decision 018): the 480 m shared set and its 240 m children, one paired 5.76 km block bootstrap for both levels, change in TESSERA − AlphaEarth and Clay − AlphaEarth from 480 to 240 m read as agrees / not shown / disagrees. Switches `severity_a480` and `block_cv` with their `use_level()` and restores 480 m; refuses metrics until 018 is Accepted |
 | `src/data/clay_inference.py` | Clay v1.5 on the GPU VM: 64 px chip step, Hann blend, nodata rule, Zarr patch maps + manifest in `clay_embeddings/` (decision 010) |
 | `src/data/ingest_clay.py` | Clay patches → a480 tiles (decisions 001, 005): centre-in mean/std/min/max, QA column (`clear_frac` A / `n_obs_mean` B), `n_nan_patches`, one-tile numpy check |
 | `scripts/clay-vm` | The only way to make the Clay VM: bakes in `--max-run-duration=6h` → STOP and the size limits |

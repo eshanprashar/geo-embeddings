@@ -44,6 +44,10 @@ Usage (from the project root):
     python src/data/export_a480.py --smoke-report --fire dixie_fire --years 2020
     python src/data/export_a480.py --product s2a --verify --fire camp_fire --years 2019
     python src/data/export_a480.py --product s2a      # the 10 recipe A fire-years (decision 015)
+    python src/data/export_a480.py --level 240 --verify        # finer level (#104): one tile per fire and product
+    python src/data/export_a480.py --level 240 --check-level   # batched path vs the 480 m path, 40 tiles per fire
+    python src/data/export_a480.py --level 240 --dry-run       # task plan; then without --dry-run to launch
+    python src/data/export_a480.py --level 240 --status
 """
 
 import argparse
@@ -325,13 +329,13 @@ def split_outputs(props: dict, bands: list[str]) -> dict[str, np.ndarray]:
 # ---------------------------------------------------------------------------
 # Launch
 # ---------------------------------------------------------------------------
-def active_tasks() -> dict[str, dict]:
-    """description → task for a480 tasks that are queued, running or completed."""
+def active_tasks(pattern: str = "_a480_chunk") -> dict[str, dict]:
+    """description → task for a480 tasks (or another level's, by ``pattern``) that are queued, running or completed."""
     keep = {"READY", "RUNNING", "COMPLETED"}
     tasks = {}
     for t in ee.data.getTaskList():  # newest first
         d = t.get("description", "")
-        if "_a480_chunk" in d and t.get("state") in keep and d not in tasks:
+        if pattern in d and t.get("state") in keep and d not in tasks:
             tasks[d] = t
     return tasks
 
@@ -399,18 +403,207 @@ def launch(products: list[str], fires: list[str], years: list[int], dry_run: boo
     logger.info(f"Launched {len(launched)} task(s), skipped {skipped} already active. Log: {TASK_LOG}")
 
 
-def status() -> None:
-    """Counts of a480 tasks by state (latest attempt per description), plus failures."""
+def status(pattern: str = "_a480_chunk", label: str = "a480") -> None:
+    """Counts of a480 tasks (or another level's) by state (latest attempt per description), plus failures."""
     latest = {}
     for t in ee.data.getTaskList():  # newest first
         d = t.get("description", "")
-        if "_a480_chunk" in d and d not in latest:
+        if pattern in d and d not in latest:
             latest[d] = t
     by_state = Counter(t["state"] for t in latest.values())
-    print(f"{len(latest)} a480 task(s): {dict(by_state)}")
+    print(f"{len(latest)} {label} task(s): {dict(by_state)}")
     for d, t in sorted(latest.items()):
         if t["state"] in ("FAILED", "CANCELLED"):
             print(f"  {t['state']:<9} {d} ({t['id']}): {t.get('error_message', '')}")
+
+
+# ---------------------------------------------------------------------------
+# Finer levels (#104): few, large tasks
+# ---------------------------------------------------------------------------
+# Earth Engine starts this account's batch tasks about 30–60 min apart, whatever
+# their size (docs/gotchas.md), and 5,000-tile chunks would mean 168 tasks for the
+# 240 m primary pairs. At a finer level each task therefore holds one part of a
+# fire with BOTH products and BOTH primary years:
+#   * tiles are built on the server from their (ix, iy), so the request carries
+#     two integers per tile instead of a polygon (the 10 MB payload limit no
+#     longer sets the task size);
+#   * inside the task, every reduceRegions call is no bigger than a 480 m export
+#     chunk: at most GEE_CHUNK_SIZE tiles, one product, one year. A first version
+#     reduced 25,000 tiles x both years in one call and failed with "Computed value
+#     is too large" (#104, 25 Nov);
+#   * the calls' results are flattened into one table with `product` and `year` columns.
+# Per tile the reducer, pixels, projection and tileScale are exactly those of the 480 m export.
+LEVEL_PRODUCTS = ["alphaearth", "ndvi"]   # s2a is out of #104's scope
+LEVEL_PART_TILES = 25_000                 # tiles per task (each task runs several calls of LEVEL_CALL_TILES)
+LEVEL_CALL_TILES = GEE_CHUNK_SIZE         # tiles per reduceRegions call: the 480 m chunk size
+# The 480 m export's tileScale. Another value moves pixels whose centres sit on a
+# tile edge (docs/gotchas.md, "Edge ties"): at 4, 1 of 40 Camp tiles gained a pixel.
+LEVEL_TILE_SCALE = TILE_SCALE
+
+
+def level_tag(level: int) -> str:
+    return f"a{level}"
+
+
+def level_task_log(level: int):
+    return DATA_ROOT / "raw" / "gee_tasks" / f"{level_tag(level)}_tasks.jsonl"
+
+
+def part_description(fire_key: str, level: int, part: int, k: int) -> str:
+    """Part c of k (k is in the name, so a relaunch with smaller parts never mixes with the first plan)."""
+    return f"{fire_key}_{level_tag(level)}_part{part:03d}of{k:03d}"
+
+
+def n_parts(n_tiles: int, part_tiles: int = LEVEL_PART_TILES) -> int:
+    return math.ceil(n_tiles / part_tiles)
+
+
+def primary_years(fire_key: str) -> list[int]:
+    from constants import FIRE_YEAR_CONFIG
+    return list(FIRE_YEAR_CONFIG[fire_key]["primary"])
+
+
+def server_tiles(ix: np.ndarray, iy: np.ndarray, size_m: int) -> ee.FeatureCollection:
+    """Tile rectangles (EPSG:5070, planar) built on the server from flat [ix0, iy0, ix1, iy1, …]."""
+    flat = ee.List(np.column_stack([ix, iy]).ravel().astype(int).tolist())
+
+    def make(i):
+        i = ee.Number(i).multiply(2)
+        tx, ty = ee.Number(flat.get(i)), ee.Number(flat.get(i.add(1)))
+        x0, y0 = tx.multiply(size_m).add(GRID_ORIGIN_M), ty.multiply(size_m).add(GRID_ORIGIN_M)
+        geom = ee.Geometry.Rectangle([x0, y0, x0.add(size_m), y0.add(size_m)], GRID_CRS, False)
+        return ee.Feature(geom, {"ix": tx, "iy": ty})
+
+    return ee.FeatureCollection(ee.List.sequence(0, len(ix) - 1).map(make))
+
+
+def level_columns(products: list[str]) -> list[str]:
+    """Every column of a level export, in order (passed as selectors, so a product's absent columns are empty)."""
+    cols = ["product", "year", "ix", "iy"]
+    for product in products:
+        bands = PRODUCTS[product]["bands"] + list(EXTRA_BANDS.get(product, {}))
+        cols += [f"{b}_{s}" for b in bands for s in STATS]
+    return cols
+
+
+def level_collection(fire_key: str, level: int, products: list[str], years: list[int],
+                     ix: np.ndarray, iy: np.ndarray, region: ee.Geometry,
+                     tile_scale: int = LEVEL_TILE_SCALE) -> tuple[ee.FeatureCollection, dict]:
+    """One table for these tiles: a reduceRegions call per (product, year, ≤ LEVEL_CALL_TILES tiles), flattened."""
+    pieces, projs = [], {}
+    for product in products:
+        for year in years:
+            image, proj = source(product, fire_key, year, region)
+            projs[f"{product} {year}"] = proj
+            for c0 in range(0, len(ix), LEVEL_CALL_TILES):
+                tiles = server_tiles(ix[c0:c0 + LEVEL_CALL_TILES], iy[c0:c0 + LEVEL_CALL_TILES], level)
+                fc = image.reduceRegions(collection=tiles, reducer=tile_reducer(), crs=proj["crs"],
+                                         crsTransform=proj["crsTransform"], tileScale=tile_scale)
+                pieces.append(fc.map(lambda f, p=product, y=year:
+                                     ee.Feature(None, f.toDictionary()).set({"product": p, "year": y})))
+    return ee.FeatureCollection(pieces).flatten(), projs
+
+
+def launch_level(level: int, fires: list[str], dry_run: bool, force: bool, parts: list[int] | None = None,
+                 part_tiles: int = LEVEL_PART_TILES) -> None:
+    """One task per (fire, part of ``part_tiles`` tiles): both products, both primary years."""
+    pattern = f"_{level_tag(level)}_part"
+    existing = {} if (force or dry_run) else {d: t for d, t in active_tasks(pattern).items()}
+    log = level_task_log(level)
+    log.parent.mkdir(parents=True, exist_ok=True)
+    launched, skipped, plan = [], 0, []
+    for fire_key in fires:
+        grid = load_grid(fire_key, level)
+        years = primary_years(fire_key)
+        region = grid_region(grid)
+        k = n_parts(len(grid), part_tiles)
+        for c in range(k):
+            sl = slice(c * part_tiles, (c + 1) * part_tiles)
+            desc = part_description(fire_key, level, c, k)
+            plan.append((desc, len(grid["ix"].iloc[sl])))
+            if parts is not None and c not in parts:
+                continue
+            if desc in existing:
+                logger.info(f"    skip {desc}: already {existing[desc]['state']} ({existing[desc]['id']})")
+                skipped += 1
+                continue
+            fc, projs = level_collection(fire_key, level, LEVEL_PRODUCTS, years,
+                                         grid["ix"].to_numpy()[sl], grid["iy"].to_numpy()[sl], region)
+            for p, proj in projs.items():
+                logger.info(f"  {desc} {p}: {proj['crs']} {proj['crsTransform']}")
+            if dry_run:
+                continue
+            task = ee.batch.Export.table.toDrive(
+                collection=fc, description=desc, folder=level_tag(level), fileNamePrefix=desc,
+                fileFormat="CSV", selectors=level_columns(LEVEL_PRODUCTS),
+            )
+            task.start()
+            record = {
+                "launched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "task_id": task.id, "description": desc, "level": level, "fire_key": fire_key,
+                "years": years, "products": LEVEL_PRODUCTS, "part": c, "n_parts": k,
+                "n_tiles": int(len(grid["ix"].iloc[sl])), "call_tiles": LEVEL_CALL_TILES,
+                "projections": {p: {"crs": pr["crs"], "crsTransform": pr["crsTransform"],
+                                    "source_lattices": pr["counts"]} for p, pr in projs.items()},
+            }
+            with open(log, "a") as f:
+                f.write(json.dumps(record) + "\n")
+            launched.append(record)
+            logger.info(f"    started {desc}: {task.id}")
+    logger.info(f"Plan: {len(plan)} task(s): " + ", ".join(f"{d} ({n:,})" for d, n in plan))
+    if dry_run:
+        logger.info("Dry run: nothing launched.")
+    logger.info(f"Launched {len(launched)} task(s), skipped {skipped} already active. Log: {log}")
+
+
+def check_level(level: int, fire_key: str, n: int = 40) -> bool:
+    """
+    The batched path against the 480 m code path on the same tiles: n tiles of the
+    level grid reduced (a) as one batched part (server-built tiles, calls of
+    LEVEL_CALL_TILES, flattened) and (b) per product and year with client-built rectangles and
+    reduce_tiles, exactly as the 480 m export does. Every statistic must agree
+    (relative 1e-6; tileScale differs, so float sums may be ordered differently).
+    """
+    grid = load_grid(fire_key, level)
+    years = primary_years(fire_key)
+    region = grid_region(grid)
+    rng = np.random.default_rng(104)
+    inside = grid.index[grid["inside_perimeter"]].to_numpy()
+    outside = grid.index[~grid["inside_perimeter"]].to_numpy()
+    pick = np.concatenate([rng.choice(inside, n // 2, replace=False), rng.choice(outside, n - n // 2, replace=False)])
+    sub = grid.loc[np.sort(pick)]
+
+    global LEVEL_CALL_TILES
+    saved, LEVEL_CALL_TILES = LEVEL_CALL_TILES, n // 3  # several calls even on a small sample
+    try:
+        fc, _ = level_collection(fire_key, level, LEVEL_PRODUCTS, years,
+                                 sub["ix"].to_numpy(), sub["iy"].to_numpy(), region)
+    finally:
+        LEVEL_CALL_TILES = saved
+    batched = pd.DataFrame([f["properties"] for f in fc.getInfo()["features"]])
+    batched["tile_id"] = [f"{level_tag(level)}_{int(a)}_{int(b)}" for a, b in zip(batched["ix"], batched["iy"])]
+
+    ok = True
+    for product in LEVEL_PRODUCTS:
+        bands = PRODUCTS[product]["bands"] + list(EXTRA_BANDS.get(product, {}))
+        for y in years:
+            got = batched[(batched["product"] == product) & (batched["year"] == y)].set_index("tile_id")
+            image, proj = source(product, fire_key, y, region)
+            ref = pd.DataFrame([f["properties"] for f in reduce_tiles(image, tile_features(sub), proj).getInfo()["features"]])
+            ref = ref.set_index("tile_id").loc[sub["tile_id"]]
+            cols = [f"{b}_{s}" for b in bands for s in STATS]
+            a = got.loc[sub["tile_id"], cols].to_numpy(dtype=float)
+            r = ref[cols].to_numpy(dtype=float)
+            same_nan = np.array_equal(np.isnan(a), np.isnan(r))
+            close = same_nan and np.allclose(a, r, rtol=1e-6, atol=1e-9, equal_nan=True)
+            diff = np.nanmax(np.abs(a - r)) if same_nan else float("nan")
+            counts_equal = np.array_equal(got.loc[sub["tile_id"], f"{bands[0]}_count"].to_numpy(dtype=float),
+                                          ref[f"{bands[0]}_count"].to_numpy(dtype=float))
+            logger.info(f"  {product} {y}: {len(sub)} tiles, counts equal {counts_equal}, "
+                        f"max |diff| {diff:.2e}  {'ok' if close and counts_equal else 'MISMATCH'}")
+            ok &= bool(close and counts_equal)
+    print(f"\n  check-level {level} {fire_key}: {'PASS' if ok else 'FAIL'}\n")
+    return ok
 
 
 # ---------------------------------------------------------------------------
@@ -436,7 +629,8 @@ def _pixel_centres_in_grid(nx0: float, ny1: float, w: int, h: int, scale: int, c
     return Transformer.from_crs(crs, GRID_CRS, always_xy=True).transform(px, py)
 
 
-def verify_tile(product: str, fire_key: str, year: int, tile_id: str | None = None) -> bool:
+def verify_tile(product: str, fire_key: str, year: int, tile_id: str | None = None,
+                level: int = GRID_TILE_SIZE_M) -> bool:
     """
     Decision 005 check on one fully burned tile: reduce it on Earth Engine exactly
     as the export does, download the native pixels around it, and compare mean,
@@ -450,7 +644,7 @@ def verify_tile(product: str, fire_key: str, year: int, tile_id: str | None = No
     """
     spec = PRODUCTS[product]
     scale, bands = spec["scale"], spec["bands"]
-    grid = load_grid(fire_key)
+    grid = load_grid(fire_key, level)
     if tile_id is None:
         inside = grid[grid["frac_in_perimeter"] >= 1 - 1e-9]
         tile_id = inside["tile_id"].iloc[len(inside) // 2]
@@ -496,8 +690,8 @@ def verify_tile(product: str, fire_key: str, year: int, tile_id: str | None = No
     py = np.round(ny1 - (rows + 0.5) * scale, 3)
     gx, gy = _pixel_centres_in_grid(nx0, ny1, w, h, scale, proj["crs"])
     valid = arr["valid_mask"] > 0
-    centre_in = (np.floor((gx - GRID_ORIGIN_M) / GRID_TILE_SIZE_M) == row["ix"]) & (
-        np.floor((gy - GRID_ORIGIN_M) / GRID_TILE_SIZE_M) == row["iy"]) & valid
+    centre_in = (np.floor((gx - GRID_ORIGIN_M) / level) == row["ix"]) & (
+        np.floor((gy - GRID_ORIGIN_M) / level) == row["iy"]) & valid
     used = np.array([(x, y) in ee_set for x, y in zip(px.ravel(), py.ravel())]).reshape(px.shape) & valid
 
     vals = np.stack([arr[b][used].astype("float64") for b in bands])  # bands x pixels
@@ -622,12 +816,33 @@ def main() -> None:
     parser.add_argument("--verify", action="store_true", help="Check one tile against a local calculation.")
     parser.add_argument("--tile", default=None, help="Tile for --verify (default: a fully burned tile).")
     parser.add_argument("--smoke-report", action="store_true", help="NDVI with vs without the aerosol mask.")
+    parser.add_argument("--level", type=int, default=GRID_TILE_SIZE_M,
+                        help="Grid level in m (default 480). A finer level (e.g. 240, #104) exports alphaearth + ndvi "
+                             "for the primary years in a few large tasks (see 'Finer levels').")
+    parser.add_argument("--parts", type=int, nargs="+", default=None, help="Finer level: launch only these parts.")
+    parser.add_argument("--part-tiles", type=int, default=LEVEL_PART_TILES,
+                        help="Finer level: tiles per task (smaller only to relaunch a part that ran out of memory).")
+    parser.add_argument("--check-level", action="store_true",
+                        help="Finer level: batched path vs the 480 m code path on 40 tiles per fire (interactive).")
     args = parser.parse_args()
 
     ee.Initialize(project=GEE_PROJECT)
+    fine = args.level != GRID_TILE_SIZE_M
 
     if args.status:
-        status()
+        status(f"_{level_tag(args.level)}_part", level_tag(args.level)) if fine else status()
+        return
+
+    if fine:
+        fires = list(FIRES) if args.fire == "all" else [args.fire]
+        if args.verify:  # one tile per fire and product, first primary year unless --years is given
+            years = lambda f: args.years if args.years != YEARS else primary_years(f)[:1]
+            results = [verify_tile(p, f, years(f)[0], args.tile, level=args.level) for f in fires for p in LEVEL_PRODUCTS]
+            sys.exit(0 if all(results) else 1)
+        if args.check_level:
+            sys.exit(0 if all([check_level(args.level, f) for f in fires]) else 1)
+        launch_level(args.level, fires, dry_run=args.dry_run, force=args.force, parts=args.parts,
+                     part_tiles=args.part_tiles)
         return
 
     products = list(PRODUCTS) if args.product == "all" else [args.product]
