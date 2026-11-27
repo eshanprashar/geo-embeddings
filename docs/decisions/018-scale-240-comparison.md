@@ -153,4 +153,23 @@ No row agrees. Where C's CI excludes 0, it is below 0: TESSERA's and Clay's lead
 
 **Suggested poster line:** "At 240 m tiles the product ranking is unchanged: TESSERA and Clay keep their severity lead over AlphaEarth at the large fires where they have one at 480 m, and AlphaEarth keeps its extent lead where it has one. Where the gaps move, they move slightly toward AlphaEarth."
 
-**Tier 2:** not run yet. Its status (done / partial / not run on 29 Nov) will be stated here.
+**Tier 2: done** (26–27 Nov; `python src/analysis/scale_240.py --tier2`, then `--tier2 --models clay ndvi+clay`). All seven models (AlphaEarth, TESSERA, ΔNDVI, Clay, and ΔNDVI + each embedding) ran at both levels for all five fires, with no penalty-grid edge warnings. Outputs: `results/scale_240/tier2_headline.md`, `tier2_levels.csv`, `tier2_diffs.csv`, and out-of-fold predictions in `tier2/parts/`. Descriptive only: there is no reading.
+
+*Check.* Run on `block_cv`'s own AlphaEarth tile set, the Tier 2 code reproduces `block_cv`'s LOFO k = all r, R² and AUC at all five fires.
+
+*Change from 480 m to 240 m* (LOFO, k = all, mean features; 95% paired block-bootstrap CI; Marshall has no CI):
+
+| Fire | Severity r, TESSERA − AE | Severity r, Clay − AE | Burned AUC, TESSERA − AE | Burned AUC, Clay − AE | Δr over ΔNDVI, AE | Δr, TESSERA | Δr, Clay |
+|---|---|---|---|---|---|---|---|
+| Camp | +0.007 [+0.002, +0.014] | +0.001 [−0.002, +0.004] | +0.006 [+0.000, +0.013] | −0.002 [−0.005, +0.000] | −0.001 [−0.004, +0.002] | +0.005 [−0.002, +0.014] | −0.000 [−0.002, +0.001] |
+| Creek | −0.002 [−0.004, −0.001] | −0.000 [−0.002, +0.000] | +0.004 [+0.002, +0.006] | +0.001 [+0.000, +0.002] | +0.029 [+0.020, +0.039] | +0.004 [−0.001, +0.010] | +0.001 [−0.000, +0.002] |
+| Dixie | −0.010 [−0.014, −0.007] | −0.003 [−0.005, −0.001] | +0.000 [−0.000, +0.001] | +0.001 [+0.000, +0.001] | +0.001 [−0.001, +0.002] | +0.001 [+0.000, +0.003] | +0.002 [+0.001, +0.003] |
+| Hermits Peak | +0.003 [−0.004, +0.009] | +0.012 [+0.008, +0.015] | −0.006 [−0.010, −0.002] | −0.004 [−0.008, −0.001] | +0.017 [+0.010, +0.026] | −0.014 [−0.032, +0.007] | +0.004 [−0.003, +0.011] |
+| Marshall | −0.028 | −0.085 | +0.008 | +0.008 | −0.063 | −0.078 | −0.129 |
+
+- **Size.** At the large fires, every TESSERA − AE and Clay − AE difference moves by at most 0.012 (r or AUC). Every Δr moves by at most 0.029. Trained r is 0.87–0.99 at the large fires at both levels.
+- **Direction.** It is mixed, with no consistent sign by product or fire. This differs from Tier 1, where every change whose CI excludes 0 points toward AlphaEarth.
+- **Ranking.** No product − AlphaEarth difference changes sign where both levels' CIs exclude 0. Clay's severity lead over AlphaEarth holds at Camp, Creek and Dixie (+0.012 to +0.035). At Hermits Peak that lead spans 0 at both levels. TESSERA's severity lead at Dixie, +0.013 [+0.006, +0.020] at 480 m, is +0.002 [−0.003, +0.008] at 240 m.
+- **Beyond NDVI.** At 480 m, AlphaEarth's Δr at Creek is −0.025 [−0.035, −0.016]; at 240 m it is +0.004 [+0.002, +0.007]. This is the largest move, and the one Tier 2 difference whose sign changes with both CIs excluding 0. Clay's Δr is above 0 at both levels at every large fire (+0.009 to +0.036).
+- **R².** LOFO R² moves much more than r between levels. For example, ΔNDVI alone at Camp goes from R² 0.893 to 0.728 while its r goes from 0.976 to 0.972. LOFO R² also scores how well the cross-fire scale and offset transfer, and this changes with tile size. R² differences are in `tier2_diffs.csv` and are not summarised here.
+- **Marshall.** With 104 tiles at 480 m, 422 at 240 m, and 4 blocks, Clay's lead (+0.243 → +0.158) and every Δr fall most there.
