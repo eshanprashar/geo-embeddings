@@ -118,4 +118,39 @@ The expected direction is "AlphaEarth loses ground at 240 m" (see Context): abov
 
 ## Results
 
-*To be filled after the run.*
+**Tier 1 run on 26 Nov 2026** (`python src/analysis/scale_240.py`, branch `feat/104-240-m-scale-comparison-against`; outputs in `results/scale_240/`: `headline.md`, `readout.csv`, `levels.csv`, `own_set.csv`, `counts.csv`, `check_480.csv`, `readout.png`).
+
+**Checks.**
+- The 480 m side reproduces the poster's 009 / 013 numbers: 55 of 55 rows have the same n and the same value (|difference| ≤ 1.1e-16, summation order).
+- Comparison sets, 480 m → 240 m: Camp 4,326 → 17,168; Creek 9,926 → 39,326; Dixie 24,203 → 96,270; Marshall 465 → 1,845; Hermits Peak 9,305 → 37,175. That is 97.4–99.9% of the 4 × 480 m possible.
+- AlphaEarth and NDVI 240 m children pooled back to their parent match the 480 m files. Means agree to ≤ 4e-3 (NDVI at Dixie, where Landsat spans two UTM zones) and ≤ 3.3e-4 (AlphaEarth). The few pixel-count differences are centre-in ties at tile edges (`docs/gotchas.md`).
+
+**Readout** (C = D_240 − D_480; expected above 0; 95% paired block-bootstrap CI):
+
+| Fire | Severity r, TESSERA | Severity r, Clay | Burned AUC, TESSERA | Burned AUC, Clay |
+|---|---|---|---|---|
+| Camp | not shown: +0.000 [−0.008, +0.007] | not shown: +0.000 [−0.006, +0.005] | **disagrees**: −0.004 [−0.007, −0.001] | not shown: −0.003 [−0.006, +0.001] |
+| Creek | **disagrees**: −0.024 [−0.034, −0.015] | **disagrees**: −0.024 [−0.034, −0.015] | **disagrees**: −0.005 [−0.008, −0.002] | **disagrees**: −0.006 [−0.010, −0.003] |
+| Dixie | **disagrees**: −0.007 [−0.010, −0.004] | **disagrees**: −0.005 [−0.011, −0.001] | **disagrees**: −0.004 [−0.006, −0.002] | **disagrees**: −0.003 [−0.006, −0.001] |
+| Hermits Peak | not shown: −0.004 [−0.007, +0.001] | **disagrees**: −0.028 [−0.037, −0.018] | not shown: −0.004 [−0.008, +0.001] | not shown: −0.004 [−0.012, +0.004] |
+| Marshall (no CI) | − (−0.025) | + (+0.040) | − (−0.010) | + (+0.014) |
+
+No row agrees. Where C's CI excludes 0, it is below 0: TESSERA's and Clay's lead over AlphaEarth shrinks, or their deficit grows, at 240 m. Every C is small (|C| ≤ 0.028) next to the 480 m differences it changes (up to +0.210 in r). **The 480 m ranking holds at 240 m at every large fire.** No difference changes sign where its 480 m CI excludes 0.
+
+**Per level (reported, not read).**
+- Absolute r and AUC fall from 480 m to 240 m for almost every product at every fire (the expected cost of fewer pixels and noisier labels).
+- AlphaEarth's severity r falls least, or rises: Creek 0.687 → 0.701, Dixie 0.840 → 0.841, Camp 0.869 → 0.863, Hermits Peak 0.816 → 0.815.
+- TESSERA's falls by 0.005–0.010 and Clay's by 0.004–0.029 (the largest drop at Hermits Peak).
+
+**Secondary rows.**
+- (c) ΔNDVI severity r: not shown at Camp and Hermits Peak, disagrees at Creek (−0.019) and Dixie (−0.004).
+- (d) Test A AUC: TESSERA disagrees at all four large fires (−0.009 to −0.012). Clay disagrees at Creek and is not shown at the other three.
+- ΔNDVI's burned and test A AUC rows agree at Camp and Dixie: NDVI loss gains on AlphaEarth at 240 m.
+
+**Own-set check.** At 480 m the own shared set is the comparison set. At 240 m, every 240 m tile that passes gives D_240 within 0.0004 of the comparison set's at the large fires, with the same direction of change in every row (`own_set.csv`).
+
+**On the expected direction** (a note, not a change to the reading). The expectation came from one argument: each AlphaEarth pixel carries about 1 km of context, while TESSERA embeds each pixel on its own (Context). It fits TESSERA, but Clay was included in it although Clay's 80 m patches also see a 2.56 km chip. Both 240 m and 480 m are well inside a 1 km context, so the argument may only bite at finer scales. Explanations for the opposite direction have not been tested and are not offered. One is that per-pixel products get noisier faster as the tile shrinks (Clay has only 8–10 patches per 240 m tile).
+
+**Suggested poster line:** "At 240 m tiles the product ranking is unchanged: TESSERA and Clay keep their severity lead over AlphaEarth at the large fires where they have one at 480 m, and AlphaEarth keeps its extent lead where it has one. Where the gaps move, they move slightly toward AlphaEarth."
+
+**Tier 2:** not run yet. Its status (done / partial / not run on 29 Nov) will be stated here.
