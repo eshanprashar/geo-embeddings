@@ -29,6 +29,9 @@ Metrics are refused until decision 018 is Accepted; --counts-only (coverage, no 
 Usage (from the project root):
   python src/analysis/scale_240.py --counts-only     # coverage at both levels; allowed before `accept 018`
   python src/analysis/scale_240.py                   # Tier 1 readout (after `accept 018`)
+  python src/analysis/scale_240.py --tier2 --models alphaearth tessera ndvi ndvi+alphaearth ndvi+tessera
+  python src/analysis/scale_240.py --tier2 --models clay ndvi+clay     # Tier 2 parts; then CIs:
+  python src/analysis/scale_240.py --tier2-assemble                    # → tier2_levels.csv, tier2_diffs.csv, tier2_headline.md
 """
 
 import argparse
@@ -47,7 +50,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from constants import FIRE_YEAR_CONFIG, FIRES, GRID_TILE_SIZE_M  # noqa: E402
-from grid import block_tiles as level_block_tiles, parent_index  # noqa: E402
+from grid import block_tiles as level_block_tiles, load_grid, parent_index  # noqa: E402
 import block_cv as bcv  # noqa: E402
 import extent_a480 as ext  # noqa: E402
 import severity_a480 as sev  # noqa: E402
@@ -365,6 +368,222 @@ def fig_readout(readout: pd.DataFrame, path: Path) -> None:
     plt.close(fig)
 
 
+# ---------------------------------------------------------------------------
+# Tier 2 (decision 018, descriptive): leave-one-fire-out, k = all, mean features
+# ---------------------------------------------------------------------------
+# Models: each product's difference vector alone (004), ΔNDVI alone (011 model A) and
+# ΔNDVI + embedding with ΔNDVI bypassing the PCA (011 model B; severity only). Tiles: the
+# Tier 1 comparison set ∩ NDVI covered at each level. Training drops every tile on the test
+# fire's grid (004). Each model's out-of-fold predictions are saved as one part, so the run
+# can stop at any model (29 Nov) and `--tier2-assemble` summarises what exists.
+T2_EMBED = ["alphaearth", "tessera", "clay"]
+T2_TASKS = ("severity", "extent")
+T2_MODELS = [*["alphaearth", "tessera", REFERENCE], *[f"{REFERENCE}+{p}" for p in ["alphaearth", "tessera"]],
+             "clay", f"{REFERENCE}+clay"]   # 018's order: AlphaEarth, TESSERA, ΔNDVI, then Clay
+
+
+def t2_dir(out_dir: Path) -> Path:
+    return out_dir / "tier2"
+
+
+def t2_sets(fires: list[str], out_dir: Path) -> pd.DataFrame:
+    """(fire, level, tile_id) of the Tier 1 comparison set ∩ NDVI covered; cached in tier2/sets.parquet."""
+    path = t2_dir(out_dir) / "sets.parquet"
+    if path.exists():
+        s = pd.read_parquet(path)
+        if set(fires) <= set(s["fire"]):
+            return s
+    rows = []
+    for fire_key in fires:
+        frames = {L: level_tiles(fire_key, L) for L in LEVELS}
+        sets = dict(zip(LEVELS, comparison_sets(frames[GRID_TILE_SIZE_M], frames[FINE])))
+        for L in LEVELS:
+            m = sets[L] & frames[L][f"ok_{REFERENCE}"].to_numpy(bool)
+            rows.append(pd.DataFrame({"fire": fire_key, "level": L, "tile_id": frames[L]["tile_id"].to_numpy()[m]}))
+    s = pd.concat(rows, ignore_index=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    s.to_parquet(path, index=False)
+    return s
+
+
+def t2_load(product: str, fire_key: str, year: int, tile_ids: np.ndarray) -> np.ndarray:
+    """Mean feature matrix of one product file, grid order (only the mean column is read: Clay at 240 m is large)."""
+    col = "embedding" if product != REFERENCE else REFERENCE
+    df = pd.read_parquet(bcv.product_path(product, fire_key, year), columns=["tile_id", col])
+    if not np.array_equal(df["tile_id"].to_numpy(), tile_ids):
+        raise ValueError(f"{product} {fire_key} {year}: rows are not in grid order")
+    return bcv._as_matrix(df[col])
+
+
+def t2_fire(fire_key: str, level: int, ids: np.ndarray, products: list[str]) -> dict:
+    """{task: {y, tile_id, ix, iy, X: {product: difference matrix}}} on the Tier 2 tiles of one fire and level."""
+    use(level)
+    try:
+        pre, post = bcv.primary_pair(fire_key)
+        t = bcv.tile_table(fire_key, pre, post)
+        tiles = t["tile_id"].to_numpy()
+        sel = np.isin(tiles, ids)
+        out = {}
+        masks = {"severity": sel & t["severity_ok"].to_numpy(bool),
+                 "extent": sel & np.isfinite(t["extent_y"].to_numpy(float))}
+        ys = {"severity": t["dnbr_mean"].to_numpy(float), "extent": t["extent_y"].to_numpy(float)}
+        D = {}
+        for p in products:
+            D[p] = t2_load(p, fire_key, post, tiles) - t2_load(p, fire_key, pre, tiles)
+            bad = sel & ~np.isfinite(D[p]).all(axis=1)
+            if bad.any():  # the comparison set requires coverage of every product in both years
+                raise ValueError(f"{p} {fire_key} {level} m: {int(bad.sum())} Tier 2 tiles without a finite change")
+        for task, m in masks.items():
+            out[task] = {"y": ys[task][m], "tile_id": tiles[m], "ix": t["ix"].to_numpy()[m],
+                         "iy": t["iy"].to_numpy()[m], "X": {p: D[p][m] for p in products}}
+        return out
+    finally:
+        use(GRID_TILE_SIZE_M)
+
+
+def t2_part(out_dir: Path, level: int, task: str, model: str) -> Path:
+    return t2_dir(out_dir) / "parts" / f"{level}_{task}_{model.replace('+', '_plus_')}.parquet"
+
+
+def t2_run(fires: list[str], models: list[str], out_dir: Path) -> None:
+    """LOFO out-of-fold predictions per level × task × model (skips parts already saved)."""
+    sets = t2_sets(fires, out_dir)
+    for L in LEVELS:
+        for task in T2_TASKS:
+            todo = [m for m in models if (task == "severity" or "+" not in m) and not t2_part(out_dir, L, task, m).exists()]
+            if not todo:
+                continue
+            need = sorted({q for m in todo for q in m.split("+")})
+            data = {}
+            for f in fires:
+                ids = sets.loc[(sets["fire"] == f) & (sets["level"] == L), "tile_id"].to_numpy()
+                data[f] = t2_fire(f, L, ids, need)[task]
+            y = np.concatenate([data[f]["y"] for f in fires])
+            tiles = np.concatenate([data[f]["tile_id"] for f in fires])
+            fire_ids = np.concatenate([[i] * len(data[f]["y"]) for i, f in enumerate(fires)])
+            splits = []
+            for i, f in enumerate(fires):
+                on_test_grid = np.isin(tiles, load_grid(f, L)["tile_id"].to_numpy())
+                splits.append((np.flatnonzero((fire_ids != i) & ~on_test_grid), np.flatnonzero(fire_ids == i)))
+            meta = pd.DataFrame({"fire": np.array(fires)[fire_ids], "tile_id": tiles, "y": y,
+                                 "ix": np.concatenate([data[f]["ix"] for f in fires]),
+                                 "iy": np.concatenate([data[f]["iy"] for f in fires])})
+            for model in todo:
+                parts = model.split("+")
+                X = np.vstack([np.hstack([data[f]["X"][q] for q in parts]) for f in fires])
+                keep = 1 if len(parts) == 2 else 0
+                use(L)  # cv_predict reads no level state, but keep block_cv's level consistent
+                try:
+                    res, _ = bcv.cv_predict(task, X, y, fire_ids, "lofo", 0, splits=splits, ks=[bcv.HEADLINE_K], keep=keep)
+                finally:
+                    use(GRID_TILE_SIZE_M)
+                pred, chosen, gains = res[bcv.HEADLINE_K]
+                edge, binding = bcv.warn_edge(task, chosen, gains, f"tier2 {L} m {task} {model}")
+                part = meta.assign(pred=pred, model=model, level=L, task=task, n_dims=X.shape[1],
+                                   penalty=np.array(chosen)[fire_ids], penalty_at_edge=edge, penalty_binding=binding)
+                path = t2_part(out_dir, L, task, model)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                part.to_parquet(path.with_suffix(".tmp"), index=False)
+                path.with_suffix(".tmp").rename(path)
+                logger.info("tier2 %d m %s %s: LOFO done (%d tiles, %d dims)", L, task, model, len(y), X.shape[1])
+                del X
+
+
+def t2_assemble(out_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Per level and model: LOFO r / R² (severity) or AUC (extent) per test fire with CIs on one shared
+    block resample per fire and task (both levels); differences vs AlphaEarth, Δr over ΔNDVI, and their change."""
+    from beyond_ndvi import boot_r2
+
+    parts = sorted((t2_dir(out_dir) / "parts").glob("*.parquet"))
+    if not parts:
+        raise SystemExit("No Tier 2 parts yet (run --tier2 first)")
+    P = pd.concat([pd.read_parquet(p) for p in parts], ignore_index=True)
+    level_rows, diff_rows = [], []
+    for (fire_key, task), g in P.groupby(["fire", "task"], sort=False):
+        data = {}
+        for L in LEVELS:
+            gl = g[g["level"] == L]
+            if gl.empty:
+                continue
+            wide = gl.pivot(index="tile_id", columns="model", values="pred")
+            base = gl.drop_duplicates("tile_id").set_index("tile_id").loc[wide.index]
+            d = pd.DataFrame({"ix": base["ix"].to_numpy(), "iy": base["iy"].to_numpy()})
+            data[L] = (base["y"].to_numpy(float), wide, block_keys(d, L))
+        if len(data) < 2:
+            continue
+        keys = np.unique(np.concatenate([data[L][2] for L in LEVELS]))
+        n_blocks = {L: len(np.unique(data[L][2])) for L in LEVELS}
+        with_ci = min(n_blocks.values()) >= sev.MIN_BLOCKS
+        W = sev.boot_weights(len(keys)) if with_ci else None
+        metric_names = ["r", "r2"] if task == "severity" else ["auc"]
+        draws = {}
+        for L in LEVELS:
+            y, wide, k = data[L]
+            preds = {m: wide[m].to_numpy(float) for m in wide.columns if wide[m].notna().all()}
+            blocks = np.searchsorted(keys, k)
+            if task == "severity":
+                est = {("r", m): float(stats.pearsonr(v, y)[0]) for m, v in preds.items()}
+                est |= {("r2", m): float(1 - ((y - v) ** 2).sum() / ((y - y.mean()) ** 2).sum()) for m, v in preds.items()}
+                boots = ({("r", m): b for m, b in sev.boot_r(preds, y, blocks, W, spearman=False).items()}
+                         | {("r2", m): b for m, b in boot_r2(preds, y, blocks, W).items()}) if with_ci else {}
+            else:
+                est = {("auc", m): float(roc_auc_score(y, v)) for m, v in preds.items()}
+                boots = {("auc", m): b for m, b in ext.boot_auc(preds, y.astype(int), blocks, W).items()} if with_ci else {}
+            for (met, m), v in est.items():
+                lo, hi = sev.ci(boots[(met, m)]) if boots else (np.nan, np.nan)
+                level_rows.append({"fire": fire_key, "task": task, "level": L, "model": m, "metric": met, "value": v,
+                                   "lo": lo, "hi": hi, "n": len(y), "n_blocks": n_blocks[L]})
+                draws[(L, met, m)] = (v, boots.get((met, m)))
+
+        def diff(met: str, a: str, b: str, kind: str) -> None:
+            if not all((L, met, q) in draws for L in LEVELS for q in (a, b)):
+                return
+            e = {L: draws[(L, met, a)][0] - draws[(L, met, b)][0] for L in LEVELS}
+            has = with_ci and all(draws[(L, met, q)][1] is not None for L in LEVELS for q in (a, b))
+            bd = {L: draws[(L, met, a)][1] - draws[(L, met, b)][1] for L in LEVELS} if has else None
+            ci_ = lambda s: sev.ci(s) if has else (np.nan, np.nan)
+            row = {"fire": fire_key, "task": task, "metric": met, "kind": kind, "model": a, "versus": b}
+            for L in LEVELS:
+                row[f"d{L}"] = e[L]
+                row[f"d{L}_lo"], row[f"d{L}_hi"] = ci_(bd[L] if has else None)
+            row["change"] = e[FINE] - e[GRID_TILE_SIZE_M]
+            row["change_lo"], row["change_hi"] = ci_(bd[FINE] - bd[GRID_TILE_SIZE_M] if has else None)
+            diff_rows.append(row)
+
+        for met in metric_names:
+            for p in ["tessera", "clay", REFERENCE]:
+                diff(met, p, BASE, "product − AlphaEarth")
+            if task == "severity":
+                for p in T2_EMBED:
+                    diff(met, f"{REFERENCE}+{p}", REFERENCE, "gain over ΔNDVI")
+    lv, df = pd.DataFrame(level_rows), pd.DataFrame(diff_rows)
+    lv.to_csv(out_dir / "tier2_levels.csv", index=False)
+    df.to_csv(out_dir / "tier2_diffs.csv", index=False)
+    (out_dir / "tier2_headline.md").write_text(t2_md(lv, df, [m for m in T2_MODELS if m in set(P["model"])]))
+    logger.info("Wrote %s/tier2_levels.csv, tier2_diffs.csv, tier2_headline.md (%d parts)", out_dir, len(parts))
+    return lv, df
+
+
+def t2_md(lv: pd.DataFrame, df: pd.DataFrame, done: list[str]) -> str:
+    f3 = lambda v: "" if pd.isna(v) else f"{v:+.3f}".replace("-", "−")
+    ci = lambda a, b: "" if pd.isna(a) else f" [{f3(a)}, {f3(b)}]"
+    lines = ["# Tier 2 (decision 018): LOFO, k = all, mean features. Descriptive, no reading", "",
+             f"Models run: {', '.join(done)}. Models missing from a table were not run.", "",
+             "## Differences and their change (240 m − 480 m), paired 95% block-bootstrap CIs", "",
+             "| Fire | Task | Metric | Model | vs | 480 m | 240 m | Change |", "|---|---|---|---|---|---|---|---|"]
+    for _, x in df.iterrows():
+        lines.append(f"| {FIRE_YEAR_CONFIG[x['fire']]['label']} | {x['task']} | {x['metric']} | {x['model']} | {x['versus']} "
+                     f"| {f3(x['d480'])}{ci(x['d480_lo'], x['d480_hi'])} | {f3(x['d240'])}{ci(x['d240_lo'], x['d240_hi'])} "
+                     f"| {f3(x['change'])}{ci(x['change_lo'], x['change_hi'])} |")
+    lines += ["", "## Per level", "", "| Fire | Task | Metric | Level | Model | Value [95% CI] | n | Blocks |",
+              "|---|---|---|---|---|---|---|---|"]
+    for _, x in lv.iterrows():
+        c = "" if pd.isna(x["lo"]) else f" [{x['lo']:.3f}, {x['hi']:.3f}]"
+        lines.append(f"| {FIRE_YEAR_CONFIG[x['fire']]['label']} | {x['task']} | {x['metric']} | {x['level']} m | {x['model']} "
+                     f"| {x['value']:.3f}{c} | {x['n']:,} | {x['n_blocks']} |")
+    return "\n".join(lines) + "\n"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="240 m vs 480 m product ranking (decision 018, #104).")
     parser.add_argument("--fire", nargs="+", choices=list(FIRES), default=list(FIRES))
@@ -373,9 +592,20 @@ def main() -> None:
                         help="Where the 480 m severity_a480/ and extent_a480/ outputs are, for the 480 m check.")
     parser.add_argument("--counts-only", action="store_true",
                         help="Coverage and tile counts at both levels (no feature compared with a label).")
+    parser.add_argument("--tier2", action="store_true",
+                        help="Tier 2: LOFO out-of-fold predictions per level, task and model (parts under tier2/).")
+    parser.add_argument("--models", nargs="+", choices=T2_MODELS, default=T2_MODELS,
+                        help="Tier 2 models to run, in 018's order by default.")
+    parser.add_argument("--tier2-assemble", action="store_true",
+                        help="Tier 2: CIs and differences from the saved parts → tier2_*.csv, tier2_headline.md.")
     args = parser.parse_args()
     if not args.counts_only and not decision_accepted():
         raise SystemExit(f"{DECISION.name} is not Accepted: metrics wait for `accept 018` (use --counts-only).")
+    if args.tier2 or args.tier2_assemble:
+        if args.tier2:
+            t2_run(args.fire, args.models, args.out_dir)
+        t2_assemble(args.out_dir)
+        return
     run(args.fire, args.out_dir, args.counts_only, args.ref_dir)
 
 
