@@ -237,7 +237,7 @@ python src/data/ingest_clay.py --level 240 --download --prune --check-tile
 python src/analysis/scale_240.py --counts-only                           # coverage and tile counts at both levels (no metrics)
 python src/analysis/scale_240.py                                         # Tier 1 readout → results/scale_240/; refuses until 018 is Accepted
 python src/analysis/scale_240.py --tier2                                 # Tier 2 LOFO (k = all, mean) → results/scale_240/tier2_*; skips saved parts (~50 min without Clay)
-python src/analysis/scale_240.py --tier2 --models clay ndvi+clay         # Clay's two models (~50 min, ~10 GB RAM: not beside other Clay jobs); --tier2-assemble rebuilds tables from parts
+python src/analysis/scale_240.py --tier2 --models clay ndvi+clay         # Clay's two models (~50 min; memory-heavy, do not run beside other Clay jobs); --tier2-assemble rebuilds tables from parts
 ```
 
 ### Code style
