@@ -67,6 +67,7 @@ One row per grid tile, joined to the grid on `tile_id`: `fire_key, tile_id, in_r
 - **Trust only declared nodata** (what `zonal_severity.py` does, plus treating 0 as nodata when nothing is declared). Lost: it keeps −32768 as a value at every fire's dNBR and at Camp/Creek RdNBR. The 500 m pipeline survived only because it used the median.
 - **Keep dNBR at class-6 pixels; exclude class 6 only from class-based labels.** Lost: MTBS flags these values as invalid, and they are biased (table above). It also gives the continuous and class labels different pixel sets within one tile.
 - **`burned_frac` over all 256 pixels (class 6 counts as unburned).** Lost: a cloud-covered tile reads as unburned. Dixie's 18 fully clouded tiles get `burned_frac = 0` and look like unburned islands inside the perimeter. #28 plans to use `burned_frac` to drop exactly those islands from the burned group. Excluding class 6 follows the TESSERA paper's refined mask, which excludes it.
+  > **Amendment (citation, 2026-11-25, #101):** the refined mask is Knezevic et al.'s (arXiv 2609.25731, Section 2.2), not the TESSERA paper's (Feng et al., arXiv 2506.20380). It treats classes 2–4 as burned and 0, 1 and 5 as unburned, and does not mention class 6, so excluding class 6 is this record's own rule, on the reasons above.
 - **Drop the tiles affected by class 6 or fill entirely.** Lost: that throws away mostly valid tiles. `n_valid` plus the coverage filter does the same job with a threshold the analysis can change.
 
 ## Consequences
