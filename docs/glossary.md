@@ -2,6 +2,8 @@
 
 Project jargon, grouped by domain. Each entry says what the term means, and where it matters, how this project uses it. Add terms as they come up; keep entries short and link related terms in **bold**.
 
+For "why did we do X?" questions (grid, ring, controls, metrics, the 018 expectation), see [`concepts.md`](concepts.md).
+
 - [1. Fire hazard science](#1-fire-hazard-science)
 - [2. Remote sensing and data products](#2-remote-sensing-and-data-products)
 - [3. Engineering: our pipeline](#3-engineering-our-pipeline)
