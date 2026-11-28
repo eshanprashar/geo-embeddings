@@ -177,6 +177,14 @@ Barlow Twins rewards embeddings that do not depend on *which* 40 dates were samp
 **What is extent AUC?**
 *Extent* asks where it burned (burned vs unburned); *severity* asks how badly (compared with dNBR). Extent AUC is the chance that a randomly picked burned tile scores higher than a randomly picked clean control. The score is the tile's pre-to-post cosine distance (training-free) or a model's prediction (trained). It is a win rate over burned–control pairs: with burned tiles at 0.4 and 0.2 and controls at 0.1, 0.3 and 0.5, the burned tile wins 3 of 6 pairs, so AUC = 0.50. 1.0 means every burned tile changed more than every control; 0.5 is a coin flip. Decision [013](decisions/013-extent-metric-rules.md).
 
+**What are "change", "severity r" and the labels in the result tables?**
+
+- **Change** (embedding products): the cosine distance between a tile's pre and post embedding, where each tile's embedding is the mean of its pixel (or patch) embeddings (decision [005](decisions/005-tile-pooling-stats.md)). 0 means no change in direction; larger means more change. Median at Camp: burned tiles 0.15–0.25, controls 0.02–0.03, depending on the product (009, 016).
+- **Severity r**: Pearson correlation, across burned tiles (`inside_perimeter`), between that change and the tile's mean MTBS dNBR (decision [009](decisions/009-severity-metric-rules.md)). It asks: do tiles that burned more severely change more?
+- **dNBR**: a continuous index, the drop in the Normalized Burn Ratio between MTBS's pre and post scene (NBR = (NIR − SWIR) / (NIR + SWIR)), usually scaled × 1000. Higher means more severe. Per tile we use the mean of its valid 30 m pixels (`dnbr_mean`).
+- **MTBS classes** (`dnbr6`): dNBR binned into 1 unburned to low, 2 low, 3 moderate, 4 high, 5 increased greenness, 6 non-processing (cloud, shadow, missing data); 0 is outside the perimeter. The classes give `burned_frac` (share of pixels in 2–4) for extent; severity r uses continuous dNBR (decision [007](decisions/007-mtbs-label-rules.md)).
+- **NDVI** is not in these tables. It is a separate baseline: ΔNDVI, the drop in summer Landsat NDVI ((NIR − red) / (NIR + red), −1 to 1, green vegetation roughly 0.3–0.9), scored the same way, and the comparison in the beyond-NDVI test (decision [011](decisions/011-beyond-ndvi-test.md)).
+
 **Why AUC and not accuracy or F1?**
 AUC needs no threshold for "burned", and it does not depend on the burned share, which is 23–70% across fires in the ring. Accuracy or F1 would partly measure how much ground surrounds the fire (001).
 
@@ -211,7 +219,7 @@ Camp as the example (primary pair 2018 → 2019; ignition 8 Nov 2018):
 | Source | Unit of time | Pre | Post | Who chose the dates |
 |---|---|---|---|---|
 | MTBS dNBR (label) | Two Landsat scenes | 19 Jul 2018 | 22 Jul 2019 | MTBS analyst |
-| Clay, recipe A (headline) | One Sentinel-2 scene | 24 Jul 2018 | 24 Jul 2019 | Us: within ±30 days of the MTBS scene day, ≥ 95% of the ring clear (decision [003](decisions/003-clay-input.md)) |
+| Clay, recipe A (headline; "the summer pair") | One Sentinel-2 scene | 24 Jul 2018 | 24 Jul 2019 | Us: within ±30 days of the MTBS scene day, ≥ 95% of the ring clear (decision [003](decisions/003-clay-input.md)) |
 | Same-scene S2 NBR/NDVI (`s2a`) | Clay's recipe A scenes | 24 Jul 2018 | 24 Jul 2019 | Us (decision [015](decisions/015-same-scene-s2-index-control.md)) |
 | Landsat NDVI | Median of 1 Jun – 30 Sep | Summer 2018 | Summer 2019 | Us (decision [006](decisions/006-seasonal-window.md)) |
 | AlphaEarth | Calendar-year embedding | All of 2018 | All of 2019 | Google: 1 Jan – 31 Dec |
@@ -243,7 +251,7 @@ AlphaEarth and TESSERA summarise a calendar year, so the year of the fire mixes 
 | Marshall | 30 Dec 2021 | 0.5% | 2020 → 2022 |
 | Hermits Peak | 6 Apr 2022 | 74% | 2021 → 2023 |
 
-The primary pairs use the year before and the year after. Camp is the exception: its fire year is 85% pre-fire, so 2018 serves as "pre". Fire-year pairs are a sensitivity result (002): including E0 *lowers* TESSERA's severity r at every large fire (by 0.03–0.31), so the primary pairs are, if anything, TESSERA's best case. This does not contradict Knezevic et al., who score a single E0 embedding on burned vs unburned, a different readout.
+The primary pairs use the year before and the year after. Camp is the exception: its fire year is 85% pre-fire, so 2018 serves as "pre". Fire-year pairs are a sensitivity result (002). Knezevic et al. found TESSERA's E0 embedding separates burned from unburned best, so skipping E0 might have understated TESSERA. We tested two pairs that include it, E−1 → E0 and E0 → E+1, against the primary E−1 → E+1. Both *lower* TESSERA's severity r at Creek, Dixie and Hermits Peak, by 0.03–0.31 (all CIs below 0); at Dixie E−1 → E0 drops it from 0.878 to 0.567. Either way, one side of the pair is a blended year, so the pre and post look more alike, the same dilution as Camp's 2018 "pre". The primary pairs are, if anything, TESSERA's best case. This does not contradict Knezevic et al., who score a single E0 embedding on burned vs unburned, a different readout.
 
 **Why keep the same season before and after?**
 For the same reason the controls are next door: so that only the fire differs. A change score picks up *every* change between the two dates. If the dates are in different seasons, leaf-off, low sun, snow and shadows look like change too. Every primary pair compares the same season a year or two apart; the calendar-year embeddings are symmetric by construction (a whole year against a whole year).
@@ -258,7 +266,12 @@ The event-timed Clay pair (6 Nov → 31 Dec 2018) against the summer pair (24 Ju
 | Median change, controls | 0.016 | 0.056 |
 | Median change, burned tiles | 0.246 | 0.232 |
 
-The burned tiles changed about as much; the controls changed 3.5× more, because November to late December is a change of season (sun angle, shadows, leaf-off). The event pair also measures a different thing from the label: the fire within weeks, not the landscape a year later with delayed mortality. It answers a rapid-assessment question that MTBS's extended assessment does not score.
+Two different things went wrong:
+
+- **Extent (AUC 0.949 → 0.773): the controls.** Burned tiles changed about as much in both pairs; the unburned controls changed 3.5× more, because 6 Nov to 31 Dec is a change of season (lower sun and longer shadows, leaf-off, wet ground, possibly snow on high ground). The gap between burned and controls, measured in units of how much the controls vary among themselves (robust spread, 1.4826 × MAD), shrank from 14.2 to 3.6, so more controls outscore burned tiles. A wider ring would not help: every tile goes through the same change of season.
+- **Severity (r 0.926 → −0.145): the burned tiles' change stopped tracking dNBR.** Severity r is computed on burned tiles only, so the controls play no part. Likely causes (not tested separately): seasonal change that varies with slope and aspect adds noise unrelated to severity, and within weeks of a fire low and high severity may look more alike than a year later, when delayed mortality has separated them. The label (an extended assessment) measures the year-later landscape.
+
+The event pair answers a rapid-assessment question that MTBS's extended assessment does not score. Only Clay can be dated this way (AlphaEarth and TESSERA exist only as calendar years), and it was run for Camp only.
 
 **Do pre and post have the same amount of data?**
 Not always. Landsat 9 data start in 2022, so Landsat NDVI composites from 2022 on rest on about twice the observations (006): the post-fire composites at Dixie, Marshall and Hermits Peak are better sampled than their pre-fire ones. 2020 was an extreme smoke year in California and Colorado, the pre-fire year for Dixie and Marshall; NDVI drops high-aerosol pixels and Clay's scene choice uses a cloud and smoke mask (006, 003).
