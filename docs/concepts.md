@@ -11,8 +11,9 @@ Plain-language answers to the "why did we do X?" and "what does Y measure?" ques
 5. [The three models](#5-the-three-models)
 6. [Metrics](#6-metrics)
 7. [Decision 018: the expectation and its weaknesses](#7-decision-018-the-expectation-and-its-weaknesses)
-8. [Open questions](#8-open-questions)
-9. [Still to come](#9-still-to-come)
+8. [Timing: what "pre" and "post" mean](#8-timing-what-pre-and-post-mean)
+9. [Open questions](#9-open-questions)
+10. [Still to come](#10-still-to-come)
 
 ---
 
@@ -28,7 +29,7 @@ Each one reads the surface differently along four dimensions, and is scored agai
 | What | Which sensors? | Optical + radar + Landsat (AlphaEarth) vs Sentinel-2 + Sentinel-1 (TESSERA) vs one Sentinel-2 scene (Clay) |
 | How | Which model and training objective? | Reconstruction vs Barlow Twins vs masked autoencoding (section 5) |
 
-MTBS dNBR is a 30 m Landsat-based index from one chosen pre-fire and one post-fire scene. Sections 2–4 cover *where*; section 9 lists *when* as the next topic.
+MTBS dNBR is a 30 m Landsat-based index from one chosen pre-fire and one post-fire scene. Sections 2–4 cover *where*, section 8 *when*.
 
 ---
 
@@ -121,7 +122,7 @@ The band just outside the perimeter can carry spot fires, scorch, suppression li
 | 1 km ring | 351 | 713 | 1,651 | 72 | 662 |
 | 2 km ring (current) | 969 | 1,969 | 4,513 | 225 | 1,836 |
 
-Fewer controls mean wider confidence intervals, and the remaining ones would sit where fire effects are most likely. A much wider ring brings back the box's problem: controls from a different landscape. Sensitivity to ring width is untested (section 8).
+Fewer controls mean wider confidence intervals, and the remaining ones would sit where fire effects are most likely. A much wider ring brings back the box's problem: controls from a different landscape. Sensitivity to ring width is untested (section 9).
 
 ---
 
@@ -202,16 +203,78 @@ The ranking holds at 240 m. No row agrees with the expected direction; the chang
 
 ---
 
-## 8. Open questions
+## 8. Timing: what "pre" and "post" mean
+
+**Which dates does each source see?**
+Camp as the example (primary pair 2018 → 2019; ignition 8 Nov 2018):
+
+| Source | Unit of time | Pre | Post | Who chose the dates |
+|---|---|---|---|---|
+| MTBS dNBR (label) | Two Landsat scenes | 19 Jul 2018 | 22 Jul 2019 | MTBS analyst |
+| Clay, recipe A (headline) | One Sentinel-2 scene | 24 Jul 2018 | 24 Jul 2019 | Us: within ±30 days of the MTBS scene day, ≥ 95% of the ring clear (decision [003](decisions/003-clay-input.md)) |
+| Same-scene S2 NBR/NDVI (`s2a`) | Clay's recipe A scenes | 24 Jul 2018 | 24 Jul 2019 | Us (decision [015](decisions/015-same-scene-s2-index-control.md)) |
+| Landsat NDVI | Median of 1 Jun – 30 Sep | Summer 2018 | Summer 2019 | Us (decision [006](decisions/006-seasonal-window.md)) |
+| AlphaEarth | Calendar-year embedding | All of 2018 | All of 2019 | Google: 1 Jan – 31 Dec |
+| TESSERA | Calendar-year embedding | All of 2018 | All of 2019 | TESSERA team: the year's clear Sentinel-1/2 observations |
+| Clay, recipe B (Camp only) | Median of 1 Jun – 30 Sep | Summer 2018 | Summer 2019 | Us (003) |
+| Clay, event pair (Camp only) | One scene each side of the fire | 6 Nov 2018 | 31 Dec 2018 | Us (decision [016](decisions/016-event-timed-clay-pair.md)) |
+
+```
+              2018                                          2019
+   Jan ...... Jun  Jul  Aug  Sep  Oct  Nov 8  Dec  |  Jan ...... Jun  Jul  Aug  Sep ...... Dec
+AE, TESSERA [============= mostly pre-fire ===|burn]  [========== burned, recovering ==========]
+MTBS                  ^19 Jul                     |                   ^22 Jul
+Clay A, s2a            ^24 Jul                    |                    ^24 Jul
+NDVI, Clay B     [Jun ----- Sep]                  |              [Jun ----- Sep]
+Clay event                              ^6 Nov ^31 Dec
+```
+
+**Why is MTBS's post scene a year after the fire?**
+At Camp, Creek, Dixie and Hermits Peak MTBS made an *extended assessment*: same-season scenes about a year apart, so the label includes trees that died in the months after the fire (delayed mortality). Same season before and after also means seasonal change cancels out. Marshall is the exception: an *initial assessment* from dormant-season March scenes (2019-03-10 → 2022-03-14). All our products see summer or the whole year there, a known mismatch and a poster caveat (006).
+
+**What is the fire year (E0), and why do the primary pairs skip it?**
+AlphaEarth and TESSERA summarise a calendar year, so the year of the fire mixes before and after. The share of the fire year after ignition (decision [002](decisions/002-fire-year-condition.md)):
+
+| Fire | Ignition | Share of E0 after ignition | Primary pair |
+|---|---|---|---|
+| Camp | 8 Nov 2018 | 15% | 2018 → 2019 (uses E0 as pre) |
+| Creek | 5 Sep 2020 | 32% | 2019 → 2021 |
+| Dixie | 14 Jul 2021 | 47% | 2020 → 2022 |
+| Marshall | 30 Dec 2021 | 0.5% | 2020 → 2022 |
+| Hermits Peak | 6 Apr 2022 | 74% | 2021 → 2023 |
+
+The primary pairs use the year before and the year after. Camp is the exception: its fire year is 85% pre-fire, so 2018 serves as "pre". Fire-year pairs are a sensitivity result (002): including E0 *lowers* TESSERA's severity r at every large fire (by 0.03–0.31), so the primary pairs are, if anything, TESSERA's best case. This does not contradict Knezevic et al., who score a single E0 embedding on burned vs unburned, a different readout.
+
+**Why keep the same season before and after?**
+For the same reason the controls are next door: so that only the fire differs. A change score picks up *every* change between the two dates. If the dates are in different seasons, leaf-off, low sun, snow and shadows look like change too. Every primary pair compares the same season a year or two apart; the calendar-year embeddings are symmetric by construction (a whole year against a whole year).
+
+**What happened when the dates matched the fire instead of the label? (016, Camp)**
+The event-timed Clay pair (6 Nov → 31 Dec 2018) against the summer pair (24 Jul 2018 → 24 Jul 2019), same tiles:
+
+| Metric | Summer pair | Event pair |
+|---|---|---|
+| Severity r vs dNBR | 0.926 | −0.145 |
+| Extent AUC | 0.949 | 0.773 |
+| Median change, controls | 0.016 | 0.056 |
+| Median change, burned tiles | 0.246 | 0.232 |
+
+The burned tiles changed about as much; the controls changed 3.5× more, because November to late December is a change of season (sun angle, shadows, leaf-off). The event pair also measures a different thing from the label: the fire within weeks, not the landscape a year later with delayed mortality. It answers a rapid-assessment question that MTBS's extended assessment does not score.
+
+**Do pre and post have the same amount of data?**
+Not always. Landsat 9 data start in 2022, so Landsat NDVI composites from 2022 on rest on about twice the observations (006): the post-fire composites at Dixie, Marshall and Hermits Peak are better sampled than their pre-fire ones. 2020 was an extreme smoke year in California and Colorado, the pre-fire year for Dixie and Marshall; NDVI drops high-aerosol pixels and Clay's scene choice uses a cloud and smoke mask (006, 003).
+
+---
+
+## 9. Open questions
 
 Asked during the walkthrough, not tested. Not for the poster as claims.
 
 - **Ring width.** Results at 1 km or 5 km rings are unknown; 2 km was inherited, not chosen (section 3).
+- **Marshall's pre year.** Marshall's fire year (2021) is 99.5% pre-fire, more than Camp's 2018 (85%), yet Marshall's primary pair skips it (2020 → 2022) while Camp's uses it. The reason is not recorded in 002; Marshall cannot decide any verdict (107 tiles), so this changes no result.
 - **Marshall's controls.** Marshall was a grass fire that burned into suburbs, so its ring is mostly housing, roads and grassland, which may change more from year to year than wildland. Marshall is also the outlier fire (107 tiles; leave-one-fire-out R² below zero). Whether its controls play a part is untested.
 
 ---
 
-## 9. Still to come
+## 10. Still to come
 
-- **Timing:** which dates each product sees as "pre" and "post" (calendar-year embeddings, Clay's chosen scenes, MTBS's scene pair), and what that does to late-season fires (Camp, Marshall).
 - **Experiments**, one section each: extent (013), trained leave-one-fire-out (004), beyond NDVI (011, 015), fire year (002), event-timed Clay pair (016), held-out fires (017), 240 m (018, results above).
