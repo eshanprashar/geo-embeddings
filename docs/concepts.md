@@ -12,8 +12,9 @@ Plain-language answers to the "why did we do X?" and "what does Y measure?" ques
 6. [Metrics](#6-metrics)
 7. [Decision 018: the expectation and its weaknesses](#7-decision-018-the-expectation-and-its-weaknesses)
 8. [Timing: what "pre" and "post" mean](#8-timing-what-pre-and-post-mean)
-9. [Open questions](#9-open-questions)
-10. [Still to come](#10-still-to-come)
+9. [Experiments at a glance](#9-experiments-at-a-glance)
+10. [Open questions](#10-open-questions)
+11. [Still to come](#11-still-to-come)
 
 ---
 
@@ -122,7 +123,7 @@ The band just outside the perimeter can carry spot fires, scorch, suppression li
 | 1 km ring | 351 | 713 | 1,651 | 72 | 662 |
 | 2 km ring (current) | 969 | 1,969 | 4,513 | 225 | 1,836 |
 
-Fewer controls mean wider confidence intervals, and the remaining ones would sit where fire effects are most likely. A much wider ring brings back the box's problem: controls from a different landscape. Sensitivity to ring width is untested (section 9).
+Fewer controls mean wider confidence intervals, and the remaining ones would sit where fire effects are most likely. A much wider ring brings back the box's problem: controls from a different landscape. Sensitivity to ring width is untested (section 10).
 
 ---
 
@@ -278,7 +279,33 @@ Not always. Landsat 9 data start in 2022, so Landsat NDVI composites from 2022 o
 
 ---
 
-## 9. Open questions
+## 9. Experiments at a glance
+
+All numbers are medians over the four large fires (Camp, Creek, Dixie, Hermits Peak) unless stated, from `results/poster_table/results_wide.md`. "Pre-registered" means the expectation and reading rule were written before the numbers existed.
+
+| # | Experiment (decision) | Question or expectation | Result |
+|---|---|---|---|
+| 1 | **Severity, training-free** ([009](decisions/009-severity-metric-rules.md)) | Does embedding change (cosine distance) track dNBR across burned tiles, and which product best? | Yes. r: TESSERA 0.887, Clay 0.852, AlphaEarth 0.828. TESSERA leads AlphaEarth at Camp, Creek, Dixie. Landsat ΔNDVI alone: 0.972 (but it is a near-copy of the Landsat label). Marshall ≈ 0 for all |
+| 2 | **Extent, training-free** ([013](decisions/013-extent-metric-rules.md)) | Does change separate burned tiles from clean controls? | Yes. AUC: AlphaEarth 0.973, TESSERA 0.959, Clay 0.943; ΔNDVI 0.989. AlphaEarth leads both others; the gap widens on low-severity burned tiles |
+| 3 | **Trained, leave-one-fire-out** ([004](decisions/004-change-readouts.md)) | Train on four fires, test on the fifth: does it work on a fire it never saw (the "universal features" claim)? | Ranking transfers: severity r AlphaEarth 0.955, TESSERA 0.966, Clay 0.988 vs ΔNDVI 0.972. Extent AUC ≥ 0.995 for all. R² is lower (numbers shift between fires); Marshall fails (R² < 0) |
+| 4 | **Beyond NDVI** ([011](decisions/011-beyond-ndvi-test.md)) | Does embedding change add information that ΔNDVI misses? | Within a fire: yes, all three (Δr +0.019 to +0.027). On a new fire: AlphaEarth and TESSERA no (Δr ≈ 0 in California; TESSERA +0.065 at Hermits Peak); Clay yes (+0.009 to +0.032 at every large fire) |
+| 5 | **Same-scene Sentinel-2 control** ([015](decisions/015-same-scene-s2-index-control.md)), pre-registered | Is Clay's transfer gain from the model, or from its input (a date-matched Sentinel-2 scene with SWIR)? Test: Clay vs ΔNBR from the same scenes | From the input. Clay's Δr over S2 ΔNBR is −0.003 to −0.036; above 0 at 0 of 4 fires. S2 ΔNBR alone has r 0.993–0.996 in California, close to the ceiling |
+| 6 | **Fire-year pairs** ([002](decisions/002-fire-year-condition.md)), pre-registered | Expected: including the fire year (E0) helps TESSERA (from Knezevic et al.) | Not supported. Severity r falls at Creek, Dixie, Hermits Peak in both pairs (by 0.03–0.31). The primary pairs are TESSERA's best case for severity; on extent E0 can add 0.01–0.03 AUC |
+| 7 | **Event-timed Clay pair, Camp** ([016](decisions/016-event-timed-clay-pair.md)) | Does a pair just before and after the fire (rapid assessment) work against a year-later label? | No. Severity r 0.926 → −0.145; extent AUC 0.949 → 0.773. Controls change 3.5× more across the change of season |
+| 8 | **Held-out fires** ([014](decisions/014-held-out-fires.md), [017](decisions/017-held-out-run-and-reading.md)), pre-registered | Expected: the five-fire patterns replicate on Cameron Peak, Moose, Schneider Springs (trained on the five, tested once) | Beyond-NDVI pattern replicates: 17 of 18 rows agree (AlphaEarth gains at Moose). Product ranking does not: TESSERA's severity lead shown at none (Moose: AlphaEarth 0.935 vs TESSERA 0.847); Clay's at Cameron Peak only; AlphaEarth's extent lead at 1 of 3 per product |
+| 9 | **240 m tiles** ([018](decisions/018-scale-240-comparison.md)), pre-registered | Expected: AlphaEarth (~1 km context) falls behind at smaller tiles | Not seen. Ranking holds; changes lean slightly toward AlphaEarth (\|C\| ≤ 0.028). AlphaEarth's Creek beyond-NDVI Δr flips sign, so that claim needs "at 480 m" |
+| — | **Camp recovery** (#102) | Teaser for Experiment 3: does embedding distance to the pre-fire baseline recover like NDVI? | In progress |
+
+**The picture in four lines**
+
+1. **All three embeddings see fire** without training: change tracks severity (r ≈ 0.83–0.89) and separates burned ground (AUC ≈ 0.94–0.97).
+2. **They split the two tasks:** TESSERA ranks severity best, AlphaEarth separates extent best. Clay sits between, and leads when trained.
+3. **A simple index is as good or better:** ΔNDVI or same-scene ΔNBR match or beat every embedding, and on a new fire embeddings add little beyond them. Clay's apparent gain came from its input scene, not the model.
+4. **Robust to tile size, sensitive to time:** the ranking survives 240 m, but the fire year and event-timed dates hurt, and the product ranking does not fully replicate on held-out fires; the beyond-NDVI null does.
+
+---
+
+## 10. Open questions
 
 Asked during the walkthrough, not tested. Not for the poster as claims.
 
@@ -288,6 +315,6 @@ Asked during the walkthrough, not tested. Not for the poster as claims.
 
 ---
 
-## 10. Still to come
+## 11. Still to come
 
-- **Experiments**, one section each: extent (013), trained leave-one-fire-out (004), beyond NDVI (011, 015), fire year (002), event-timed Clay pair (016), held-out fires (017), 240 m (018, results above).
+- **Experiments**, one detailed section each (overview in section 9): extent (013), trained leave-one-fire-out (004), beyond NDVI (011, 015), fire year (002), event-timed Clay pair (016), held-out fires (017), 240 m (018, results above).
