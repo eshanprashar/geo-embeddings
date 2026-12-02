@@ -303,6 +303,36 @@ All numbers are medians over the four large fires (Camp, Creek, Dixie, Hermits P
 3. **A simple index is as good or better:** ΔNDVI or same-scene ΔNBR match or beat every embedding, and on a new fire embeddings add little beyond them. Clay's apparent gain came from its input scene, not the model.
 4. **Robust to tile size, sensitive to time:** the ranking survives 240 m, but the fire year and event-timed dates hurt, and the product ranking does not fully replicate on held-out fires; the beyond-NDVI null does.
 
+### Experiments 1–5 in detail
+
+**What is "ΔNDVI alone", and why does it correlate with dNBR better than any embedding (0.972 vs 0.83–0.89)?**
+ΔNDVI is each tile's drop in summer Landsat NDVI from the pre to the post year, one number per tile, scored exactly like the embeddings' cosine distance. It wins because it is almost the label. dNBR is also a Landsat pre/post difference of a normalised band ratio, (NIR − SWIR) / (NIR + SWIR), and NDVI shares the NIR band; both fall when vegetation burns, from summer scenes on nearly the same dates. Cosine distance instead measures *any* change across 64–1,024 dimensions, in direction only, and much of that change (moisture, phenology, cloud residue) has nothing to do with severity. Hence 011's caveat: the California comparison is against a near-copy of the target.
+
+**Is TESSERA's severity lead true for the fire-year pairs too?**
+Only in the primary pair. With E−1 → E0, AlphaEarth is ahead at Creek (0.732 vs 0.699) and Dixie (0.845 vs 0.567); TESSERA stays ahead at Camp and Hermits Peak. With E0 → E+1, TESSERA leads at Creek and Dixie and ties at Hermits Peak (0.646 vs 0.647). Derived from 002's table (primary + Δr).
+
+**Does this agree with Knezevic et al. (arXiv 2609.25731)?**
+It does not conflict, because they measure something else. The paper is by Cambridge authors who overlap with the TESSERA paper's (Feng, Keshav, Coomes, Knezevic, Atzberger), but it is not the TESSERA paper. They map *burned vs unburned* pixels (labels: MTBS classes 2–4 = burned) on the HLS Burn Scars benchmark (793 chips, CONUS 2018–21), California 2021 and 88 European fires, with TESSERA v1 (not v1.1) and AlphaEarth, using k-means, logistic regression, random forests and U-Nets. Metrics are F1, IoU, recall and k-means agreement; there is **no correlation with dNBR or any continuous severity**. Their findings relevant to ours: the fire year (E0) carries the signal for TESSERA (random-forest F1 0.840 on E0 vs 0.676 on [E−1, E+1]); TESSERA beats AlphaEarth at burned-area mapping, and misses fewer low-severity pixels; recall drops for fires late in the calendar year. Our test is change between two years, scored on continuous severity, at 480 m. Our extent result even goes the other way (AlphaEarth leads, training-free), a different setup again: tile averages and cosine distance instead of per-pixel classifiers.
+
+**Why does ΔNDVI lead on extent too?**
+Burned vs unburned is mostly "did the green go away?", which is exactly what ΔNDVI measures, with the noise reduced by a summer median. The exceptions show where embeddings earn their place: at Marshall (grass and suburbs, a winter fire) ΔNDVI's AUC is 0.584, a near coin flip, while the embeddings reach 0.77–0.87; at Hermits Peak AlphaEarth (0.964) edges ΔNDVI (0.954).
+
+**Experiment 3: what is predicted from what?**
+Predictors: the difference vector d = post − pre embedding (64, 128 or 1,024 numbers per tile) → standardise → PCA → Ridge regression for severity (target: `dnbr_mean` per tile) and logistic regression for extent (target: burned vs clean control). The penalty is chosen by inner cross-validation that also leaves a fire out (004). The metrics are the training-free ones, so the two experiments compare directly: for the continuous target, R² (are the predicted numbers right?) and r (is the order right?); for the yes/no target, AUC.
+
+**Why is Marshall's R² below zero?**
+R² = 1 − (prediction error ÷ the test fire's own spread). Marshall's dNBR barely varies (SD 47; grass and suburbs, March MTBS scenes), while the model learned its scale from four forest fires. Any offset in level or slope then exceeds Marshall's small spread, so R² goes negative even though r (0.46–0.71) shows the order is partly right. ΔNDVI is worst there (R² −6.4) because its summer NDVI and Marshall's March label see different landscapes.
+
+**Experiment 4: how was it done, and what are "within a fire" and "on a new fire"?**
+Two models on the same tiles and folds: A, dNBR ~ ΔNDVI; B, dNBR ~ ΔNDVI + every embedding PC. The gain is Δr = r(B) − r(A), with a paired block-bootstrap CI (011). *Within a fire*: spatial block CV, training on 5.76 km blocks of one fire and predicting its other blocks ("labels for part of a fire, map the rest"). *On a new fire*: leave-one-fire-out ("no labels for this fire at all"). Within a fire all three embeddings add a little (Δr ≈ +0.02–0.03); much of that is local detail that does not carry to another fire, where only Clay adds.
+
+**Why does Clay add on a new fire when the other two don't?**
+Its input, as experiment 5 shows. Clay sees one Sentinel-2 scene per year, timed to MTBS's scene dates, with the SWIR bands that NBR (and so dNBR) is built from. AlphaEarth and TESSERA summarise a whole calendar year, and the ΔNDVI baseline has no SWIR.
+
+**Experiment 5: what exactly was "Clay's gain", and what does "S2 ΔNBR reaches r 0.993–0.996" mean?**
+Clay's gain is its Δr over Landsat ΔNDVI from experiment 4: +0.009 to +0.032 at the four large fires. Experiment 5 swaps the baseline for ΔNBR computed from *the same two Sentinel-2 scenes Clay sees* (`s2a`): if Clay still adds, the model contributes; if not, the input did. Clay's Δr becomes −0.003 to −0.036, above 0 at none of the four fires (015). "S2 ΔNBR reaches r 0.993–0.996" means a leave-one-fire-out model using only that one number per tile ranks the tiles' dNBR almost perfectly at Camp, Creek and Dixie, because it is the label's own formula measured by another satellite on nearly the same dates. With r capped at 1, nothing could add more than 0.004–0.007 there. At Hermits Peak, where S2 ΔNBR's r is 0.936 and there is room, Clay still loses (−0.036). Against S2 ΔNDVI (same scenes, no SWIR) Clay gains at 3 of 4 fires, so SWIR is what carried the gain.
+
+
 ---
 
 ## 10. Open questions
