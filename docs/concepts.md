@@ -413,11 +413,11 @@ Experiment 4 is the same with Landsat ΔNDVI in place of ΔNBR(S2). Gain > 0 the
 |---|---|---|---|---|
 | Question | Does embedding *change* track MTBS extent and severity, and add anything beyond an index? | Does AlphaEarth *displacement* track mapped impacts, beyond a Sentinel-2 index? | Do *pre-fire* embeddings tell later-burned from unburned ground, and does that transfer across regions and years? | Is fire encoded in *single-year* embeddings; can they map burn scars, transfer, and date fires? |
 | Fires | 5 + 3 held out (US West) | 10 MTBS fires (US) | 4 fires in Greece and Spain (2023) + a Greek pair (2023/2024) | 793 US chips (1,162 fires), California 2021, 88 European fires |
-| Input | Pre → post change, primary years skip E0 | Pre → post displacement (our year rule, per our survey) | Pre-fire year only | E0 (fire year) alone, mostly |
-| Label | MTBS dNBR (severity); burned vs clean control (extent) | MTBS severity | CEMS burned polygons vs controls ≥ 500 m away | MTBS classes 2–4 burned vs unburned |
-| Unit | 480 m tiles | H3 cells (res 8, per our survey) | 10 m pixels | 10–30 m pixels |
-| Method | Cosine distance (training-free); PCA + ridge/logistic (trained) | Displacement ranked, no task training | Logistic regression | k-means (label-free); RF, logistic, U-Nets |
-| Reference | Landsat ΔNDVI; same-scene S2 ΔNBR / ΔNDVI | S2 dNBR / dNDVI | S2 NDVI, NDMI, NBR summaries; WorldCover | Paired pre/post HLS imagery in a U-Net; MCD64A1 and GABAM burned-area products |
+| Input | Pre → post change, primary years skip E0 | Pre → post displacement: squared Euclidean distance over AlphaEarth's 64 dimensions, years ignition − 1 → ignition + 1 (annual) | Pre-fire year only | E0 (fire year) alone, mostly |
+| Label | MTBS continuous dNBR, tile mean (severity); burned vs clean control (extent) | Share of a cell's MTBS class pixels that are moderate or high (classes 3–4 of 1–5), from the thematic class map; inside-perimeter cells only | CEMS burned polygons vs controls ≥ 500 m away | MTBS classes 2–4 burned vs unburned |
+| Unit | 480 m tiles | H3 cells, resolution 8 (~0.74 km², about 3× our tile) | 10 m pixels | 10–30 m pixels |
+| Method | Cosine distance (training-free); PCA + ridge/logistic (trained) | Spearman ρ of displacement with the class share, no training | Logistic regression | k-means with k = 2 on single-year embeddings (label-free); RF, logistic, U-Nets |
+| Reference | Landsat ΔNDVI; same-scene S2 ΔNBR / ΔNDVI | Sentinel-2 dNBR and dNDVI from **annual** (full-year) median composites; the stronger of the two per fire | S2 NDVI, NDMI, NBR summaries; WorldCover | Paired pre/post HLS imagery in a U-Net; MCD64A1 and GABAM burned-area products |
 | Within vs new fire | Within: +0.02–0.03 r beyond ΔNDVI. New fire: ≈ 0 | Within fire only | Within: +0.05–0.13 AUC over indices. New fire: embeddings lose 0.15 (AlphaEarth) and 0.18 (TESSERA) on average, indices 0.06; all ≈ 0.70 held out | US → Europe F1 0.88, with no index reference |
 | Headline | Embeddings see fire; an index matches or beats them | Median ρ 0.712; no consistent advantage over the index (mean contrast −0.116, CI includes 0) | Within-fire gain vanishes on a new fire; authors blame the fitted linear rule, not the representation | TESSERA E0 matches paired HLS imagery; TESSERA beats AlphaEarth |
 
@@ -426,7 +426,45 @@ How they relate to ours:
 - **Stark et al.** has our experiment 4's pattern: a gain within a fire that disappears on a new fire. It uses *pre-fire* embeddings, though, which is our post-conference experiment 2 (prediction), not detection.
 - **Knezevic et al.** asks our extent question with a different input: the fire-year embedding on its own, which shows the scar, rather than change between two years that skip it. Its methods are pixel classifiers and k-means rather than tile cosine distance. Their transfer works (US → Europe) with a U-Net trained on about a thousand fires. Stark et al.'s and our linear models train on three or four fires. That difference in training data and model is a plausible reason transfer looks better there (our reading, not tested). Their only reference is raw imagery, never an index, so they do not test "beyond an index".
 
-Caveats: the Kamran details marked "per our survey" were not re-confirmed from the paper body on 1 Dec. Some Knezevic results come from a model summary of the paper's tail (F1 0.88 Europe, k-means agreement). Check both before quoting them on the poster.
+Sources: Kamran et al.'s design is from their frozen protocol (`studies/mtbs_heldout_20260817/protocol.json` in their repo), checked 2 Dec; the paper PDF itself was not machine-readable. Knezevic et al.'s k-means and Table S4/S5 numbers were read verbatim on 2 Dec; the US → Europe F1 (0.88) comes from a summary of the paper's tail. Check that one before quoting it.
+
+
+**What is "MTBS severity" in each paper? Is it our dNBR?**
+Not quite. MTBS publishes two things per fire: the continuous **dNBR** raster, and a **thematic class map** (1 unburned–low … 4 high), cut from dNBR at thresholds the analyst picks for each fire.
+- **Us:** the continuous dNBR, averaged per 480 m tile.
+- **Kamran et al.:** the class map. Per H3 cell, the share of pixels in classes 3–4 (moderate or high) out of classes 1–5.
+- **Knezevic et al.:** the class map, collapsed to burned (classes 2–4) vs unburned (class 0, outside the perimeter). Severity appears only as false-negative rates per class: low 10.8% (TESSERA) vs 29.0% (AlphaEarth), moderate 1.3% vs 6.3%, high 0.1% vs 0.8% (Table S5, U-Net).
+- **Stark et al.:** no MTBS; Copernicus EMS burned polygons.
+
+**What exactly does Knezevic et al.'s k-means do?**
+For each fire, sample up to 1,000 burned pixels (MTBS classes 2–4) and an equal number of unburned pixels outside every same-year perimeter. Run k-means with two clusters on one year's embedding of those pixels, without labels. Match the clusters to burned/unburned in whichever way agrees best, and report the share of pixels that agree (0.5 = chance). TESSERA: 0.65 (E−1), **0.90 (E0)**, 0.72 (E+1). AlphaEarth: 0.65, 0.68, 0.68. It is label-free like our training-free scores, but on a **single year** (the scar itself), not on change between two years. On year differences (Table S4, random forest, F1): TESSERA E0 0.840 vs E0 − E−1 0.835; AlphaEarth E0 0.583 vs E0 − E−1 0.676. Differencing helps AlphaEarth, not TESSERA.
+
+**Our experiments mapped to each paper**
+
+| Our experiment | Kamran et al. | Stark et al. | Knezevic et al. |
+|---|---|---|---|
+| 1 Severity, training-free | **Direct analogue**: displacement vs MTBS class share, Spearman, within fire. AlphaEarth median ρ 0.712 (ours r 0.828; different target, distance and unit) | — | — (only miss rates by class) |
+| 2 Extent, training-free | — | — | **Closest: k-means** on single-year embeddings. TESSERA E0 0.90 vs AlphaEarth 0.68; ours (change, cosine distance) AlphaEarth 0.973 vs TESSERA 0.959 |
+| 3 Trained, new fire (LOFO) | — | **Analogue for extent**: leave one fire out, logistic; held-out AUC ≈ 0.70 for all inputs | **Zero-shot transfer**: U-Net on E0, US → California F1 0.91, US → Europe 0.88 (no index reference) |
+| 4 Beyond NDVI | **Analogue, training-free**: displacement minus the better S2 index, mean −0.116 (CI includes 0) | **Analogue, trained**: within fire embeddings beat indices by 0.05–0.13 AUC; on a new fire they lose that and more | Nearest: TESSERA E0 U-Net matches a U-Net on paired pre/post imagery that includes dNBR (F1 0.916 vs 0.905), within one benchmark |
+| 5 Same-scene S2 control | Their baseline is S2 dNBR/dNDVI, so they compare on this footing throughout | — | — |
+| 6 Fire-year pairs | Year rule ignition ± 1 (ours differs for late fires such as Camp) | Pre-fire year only | **The motivation**: E0 is TESSERA's best single year |
+| 7 Event-timed Clay pair | — | — | — |
+| 8 Held-out fires | Fires frozen before extraction ("outcome-blind"), like 014 | Its LOFO is held-out by design | California and Europe as unseen regions |
+| 9 240 m tiles | — | — | — (pixel-level throughout) |
+| Post-conference: prediction (Exp 2) | — | **Direct analogue**: pre-fire embeddings | — |
+| Talk: stress-test fires (019) | Woolsey and Shovel Creek are in its cohort | — | — |
+
+**Why does Knezevic et al.'s transfer look better than Stark et al.'s and ours?**
+It doesn't measure the same thing, and it is set up for transfer:
+- **What "transfer" means.** Theirs is absolute accuracy on new regions, with no index to beat. Ours is good in absolute terms too: leave-one-fire-out extent AUC ≥ 0.995, severity r 0.955–0.988. What vanishes on a new fire is only the gain *over an index*.
+- **Training data.** About 1,160 fires across the US, against our four and Stark et al.'s three. A rule learned from many fires is more likely to hold on the next one.
+- **Model.** A U-Net sees each pixel's neighbourhood; our and Stark et al.'s linear models see one tile or pixel at a time.
+- **Input and task.** A single fire-year embedding shows the scar itself. Stark et al. predict from *pre-fire* embeddings where a fire *will* burn, which depends on how that particular fire spread, so the rule cannot carry far.
+
+These are our readings, not tested.
+
+**Highlight for the poster and talk.** Embeddings transfer: a model trained on four fires predicts the fifth almost as well as on its own (severity r 0.955–0.988, extent AUC ≥ 0.995). But on that new fire they add nothing beyond a simple index. Kamran et al. (training-free) and Stark et al. (within-fire gain lost on new fires) point the same way.
 
 
 ---
