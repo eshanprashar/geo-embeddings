@@ -40,6 +40,12 @@ The held-out fires' bundles (downloaded 2026-11-21 from the USGS burn severity p
 - **RdNBR is −32768 beyond ~3 km from the perimeter** (17–35% of each raster; nearest fill pixel 3.0 km out). The 2 km ring is clear of it (dNBR and RdNBR valid counts are equal at all three fires), but a wider ring would lose RdNBR there while dNBR continues.
 - Moose's MTBS assessment uses Sentinel-2 scenes (`*_s2b_refl.tif`, `*_s2a_refl.tif`); its dNBR is still delivered at 30 m on the Albers lattice and passes the alignment check.
 
+### MTBS's portal also serves annual CONUS mosaics: class-only, not usable as 007 labels
+`mtbs_CONUS_{year}.zip` (one `mtbs_CONUS_{year}.tif` + `.xml`, ~89 MB) is MTBS's **thematic burn severity mosaic**: one uint8 band of classes 0–6 for every fire in CONUS that year, EPSG:5070 on the MTBS lattice. It has no continuous dNBR or RdNBR, so decision 007 can't run on it: no `dnbr_mean`/`rdnbr_mean`, no `n_valid` coverage filter, no −32768 fill (ocean is class 0, like unburned land), and `grid.py`'s alignment check looks for `*_dnbr.tif`. It came down instead of the per-fire bundles in #112 (2026-12-02). Download the **per-fire bundle** (dNBR, RdNBR, dnbr6, burn boundary) for the event ID, as in #82.
+
+### Proving "defaults unchanged": diff against main's code, not against `results/`
+`results/` holds whatever each script last wrote, sometimes days before later changes on `main`. In #112, `severity_a480/sensitivity_r.csv` and `extent_a480/trained.csv` differed from `results/`, and `sensitivity_auc.csv` was missing there, all because the shared files predate the current code. To isolate a change, export `main`'s code (`git archive origin/main src | tar -x -C <scratch>`), run it and the branch on the same data into two scratch dirs (`--no-figures --out-dir`), and `cmp` the CSVs.
+
 ### Dixie's "clean controls" include other fires
 367 of Dixie's 4,513 clean control tiles overlap other MTBS fires from 2020–2021 (Sugar, Sheep, North Complex, Hog), and 420 have `dnbr_mean >= 200`. Embeddings see real change there. Before scoring extent, drop controls that overlap other MTBS perimeters in the pre-to-post window (`MTBS_PERIMETERS`). Camp, Creek, Marshall and Hermits Peak have ≤ 18 such tiles each (decision 007).
 
