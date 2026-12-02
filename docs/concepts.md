@@ -312,7 +312,10 @@ All numbers are medians over the four large fires (Camp, Creek, Dixie, Hermits P
 Only in the primary pair. With E−1 → E0, AlphaEarth is ahead at Creek (0.732 vs 0.699) and Dixie (0.845 vs 0.567); TESSERA stays ahead at Camp and Hermits Peak. With E0 → E+1, TESSERA leads at Creek and Dixie and ties at Hermits Peak (0.646 vs 0.647). Derived from 002's table (primary + Δr).
 
 **Does this agree with Knezevic et al. (arXiv 2609.25731)?**
-It does not conflict, because they measure something else. The paper is by Cambridge authors who overlap with the TESSERA paper's (Feng, Keshav, Coomes, Knezevic, Atzberger), but it is not the TESSERA paper. They map *burned vs unburned* pixels (labels: MTBS classes 2–4 = burned) on the HLS Burn Scars benchmark (793 chips, CONUS 2018–21), California 2021 and 88 European fires, with TESSERA v1 (not v1.1) and AlphaEarth, using k-means, logistic regression, random forests and U-Nets. Metrics are F1, IoU, recall and k-means agreement; there is **no correlation with dNBR or any continuous severity**. Their findings relevant to ours: the fire year (E0) carries the signal for TESSERA (random-forest F1 0.840 on E0 vs 0.676 on [E−1, E+1]); TESSERA beats AlphaEarth at burned-area mapping, and misses fewer low-severity pixels; recall drops for fires late in the calendar year. Our test is change between two years, scored on continuous severity, at 480 m. Our extent result even goes the other way (AlphaEarth leads, training-free), a different setup again: tile averages and cosine distance instead of per-pixel classifiers.
+On severity there is nothing to compare: they report no correlation with dNBR or any continuous severity. On extent they ask our question (burned vs unburned, with nearly our label: MTBS classes 2–4 burned, outside the perimeter unburned) but with a different input and method, so the rankings can differ without contradicting each other. See "Three related papers, side by side" below.
+
+**What does "training-free" mean?**
+No model is fitted to labels. The score comes straight from the embeddings (the cosine distance between a tile's pre and post embedding), and the labels are used only at the end, to grade it (r against dNBR, AUC against burned vs control). "Trained" means a model learns weights from labelled tiles first (experiment 3).
 
 **Why does ΔNDVI lead on extent too?**
 Burned vs unburned is mostly "did the green go away?", which is exactly what ΔNDVI measures, with the noise reduced by a summer median. The exceptions show where embeddings earn their place: at Marshall (grass and suburbs, a winter fire) ΔNDVI's AUC is 0.584, a near coin flip, while the embeddings reach 0.77–0.87; at Hermits Peak AlphaEarth (0.964) edges ΔNDVI (0.954).
@@ -331,6 +334,97 @@ Its input, as experiment 5 shows. Clay sees one Sentinel-2 scene per year, timed
 
 **Experiment 5: what exactly was "Clay's gain", and what does "S2 ΔNBR reaches r 0.993–0.996" mean?**
 Clay's gain is its Δr over Landsat ΔNDVI from experiment 4: +0.009 to +0.032 at the four large fires. Experiment 5 swaps the baseline for ΔNBR computed from *the same two Sentinel-2 scenes Clay sees* (`s2a`): if Clay still adds, the model contributes; if not, the input did. Clay's Δr becomes −0.003 to −0.036, above 0 at none of the four fires (015). "S2 ΔNBR reaches r 0.993–0.996" means a leave-one-fire-out model using only that one number per tile ranks the tiles' dNBR almost perfectly at Camp, Creek and Dixie, because it is the label's own formula measured by another satellite on nearly the same dates. With r capped at 1, nothing could add more than 0.004–0.007 there. At Hermits Peak, where S2 ΔNBR's r is 0.936 and there is room, Clay still loses (−0.036). Against S2 ΔNDVI (same scenes, no SWIR) Clay gains at 3 of 4 fires, so SWIR is what carried the gain.
+
+### Experiments 1–5: second pass
+
+**What is a "summer median" NDVI, and how does it differ from the dNBR label's inputs?**
+For each 30 m pixel, take NDVI in every clear Landsat 8/9 scene from 1 June to 30 September (clouds, shadow, snow and heavy smoke masked) and keep the middle value. Then average the pixels in each 480 m tile. Camp has 22–24 scenes per summer before 2022 and about twice that from 2022, when Landsat 9 data start (006). The median discards one-off bad scenes. dNBR instead uses **one** pre scene and **one** post scene that the MTBS analyst picked. The two share the satellite, the NIR band and (except at Marshall) the season, but not the exact images.
+
+**When did each fire burn, and which dates does each input see?**
+
+| Fire | Ignition | Contained (approx., public reports) | MTBS pre / post scene | ΔNDVI (Jun–Sep medians) | AlphaEarth / TESSERA (calendar years) | Clay A scenes |
+|---|---|---|---|---|---|---|
+| Camp | 8 Nov 2018 | 25 Nov 2018 | 19 Jul 2018 / 22 Jul 2019 | 2018 → 2019 | 2018 → 2019 | 24 Jul 2018 / 24 Jul 2019 |
+| Creek | 5 Sep 2020 | late Dec 2020 | 27 Aug 2020 / 30 Aug 2021 | 2019 → 2021 | 2019 → 2021 | 24 Sep 2019 / 13 Sep 2021 |
+| Dixie | 14 Jul 2021 | 25 Oct 2021 | 8 Jul 2020 / 14 Jul 2022 | 2020 → 2022 | 2020 → 2022 | 18 Jul 2020 / 13 Jul 2022 |
+| Marshall | 30 Dec 2021 | spread within a day | **10 Mar 2019 / 14 Mar 2022** | 2020 → 2022 | 2020 → 2022 | 2 Jul 2020 / 2 Jul 2022 |
+| Hermits Peak | 6 Apr 2022 | Aug 2022 | 13 Sep 2020 / 6 Sep 2023 | 2021 → 2023 | 2021 → 2023 | 20 Sep 2021 / 20 Sep 2023 |
+
+At four fires every input looks at summer, before and a year after, as MTBS's extended assessment does. Marshall's label compares two March scenes (an initial assessment, 2.5 months after the fire, grass dormant). All of our inputs compare summers, and the post summer is six months after the fire.
+
+**Why does ΔNDVI fail at Marshall, and why is that a point for embeddings?**
+Median summer NDVI of tiles mostly inside the perimeter vs clean controls, pre → post year:
+
+| Fire | Burned | Controls |
+|---|---|---|
+| Camp | 0.65 → 0.41 | 0.66 → 0.68 |
+| Creek | 0.58 → 0.31 | 0.53 → 0.50 |
+| Dixie | 0.62 → 0.35 | 0.55 → 0.56 |
+| Hermits Peak | 0.63 → 0.48 | 0.58 → 0.57 |
+| **Marshall** | **0.37 → 0.37** | 0.37 → 0.40 |
+
+By the summer after the fire, Marshall's burned grassland had greened up again, and the burned houses were never green. Summer greenness saw no fire, so ΔNDVI's extent AUC is 0.584. The embeddings use the **same summers** and still reach 0.77–0.87. So the failure is not only about dates: the embeddings register a change that greenness does not. That change is likely structure loss (about a thousand homes), which radar (Sentinel-1, inside AlphaEarth and TESSERA) and 10 m texture (Clay) can see. That cause is **untested**, and it is one fire with 78 burned tiles.
+
+**How much does dNBR vary at each fire?** On inside-perimeter tiles (the severity set):
+
+| Fire | Tiles | Mean dNBR | SD | 10th–90th percentile | Share of pixels in the high class |
+|---|---|---|---|---|---|
+| Camp | 2,664 | 229 | 181 | 5–481 | 10% |
+| Creek | 6,676 | 338 | 184 | 119–612 | 16% |
+| Dixie | 16,941 | 369 | 206 | 105–648 | 25% |
+| Hermits Peak | 6,166 | 194 | 155 | 14–408 | 16% |
+| **Marshall** | **107** | **72** | **47** | **16–129** | **0%** |
+
+Marshall's whole range is narrower than one standard deviation at the forest fires. Suppose a model trained on forest fires predicts Marshall 50 units too high everywhere. Its squared error (2,500) then already exceeds Marshall's variance (47² ≈ 2,200), so R² < 0, even if the order of the tiles were perfect.
+
+**Experiment 3: exactly what are the predictors?**
+For each tile, d = post − pre of the tile-mean embedding: 64 numbers (AlphaEarth), 128 (TESSERA) or 1,024 (Clay).
+- *Standardised* means each of those numbers is rescaled to mean 0 and SD 1 over the training tiles. Without that, the dimensions with the largest raw spread would dominate PCA and the penalty.
+- The headline keeps **every** PCA component (k = all), so PCA only rotates the axes. The predictors are all 64 / 128 / 1,024 rotated, standardised differences, weighted by ridge or logistic regression.
+- k = 3, 5, 10, 20 are reported as a sensitivity check (004).
+- In experiment 4, ΔNDVI is added as one more predictor that bypasses the PCA.
+
+**What are "burned" and "clean control"? Is every tile one or the other?**
+No. Every ring tile falls in one of three bins:
+- **Burned:** at least half the tile's MTBS pixels are in classes 2–4.
+- **Clean control:** outside the perimeter, at least 480 m from it, and not on another fire.
+- **Left out:** everything else (partly burned tiles, mostly unburned tiles inside the perimeter, the first 480 m outside the perimeter).
+
+Before the coverage filter, Camp has 2,017 burned, 969 control and 1,412 left out; Marshall has 78, 225 and 168. Extent uses only the first two bins. Severity uses every inside-perimeter tile, burned or not.
+
+**Why does training not change ΔNDVI's r (0.972 both ways)?**
+With one input, a linear model can only stretch and shift it: predicted dNBR = a + b × ΔNDVI. Stretching and shifting keeps the order of the tiles, and Pearson r ignores both, so r cannot move. Training can only fix ΔNDVI's *scale*, which is R². An embedding is different. Training-free, its 64–1,024 numbers are collapsed into one cosine distance, in which every dimension counts equally. A trained model weights the dimensions that track severity and ignores the rest. That is why Clay rises from 0.852 to 0.988.
+
+**Experiment 4: what is r?**
+r is the Pearson correlation between the model's predicted dNBR and MTBS's dNBR on the tiles the model did not train on: the held-out blocks within a fire, or the whole held-out fire under leave-one-fire-out. Δr = r(model B) − r(model A).
+
+**Experiment 5 as equations.** Per tile, with z₁ … z₁₀₂₄ the standardised Clay difference components:
+- Model A: predicted dNBR = a + b · ΔNBR(S2, Clay's two scenes)
+- Model B: predicted dNBR = a + b · ΔNBR(S2, Clay's two scenes) + c₁z₁ + … + c₁₀₂₄z₁₀₂₄
+- Gain = r(B) − r(A), leave-one-fire-out.
+
+Experiment 4 is the same with Landsat ΔNDVI in place of ΔNBR(S2). Gain > 0 there and ≈ 0 here means the gain was the SWIR information in the scenes, which ΔNBR already captures, not something only the model extracts.
+
+### Three related papers, side by side
+
+| | **Us** | **Kamran et al.** (NeurIPS 2026 REO-2 workshop) | **Stark et al.** (arXiv 2609.34602) | **Knezevic et al.** (arXiv 2609.25731) |
+|---|---|---|---|---|
+| Question | Does embedding *change* track MTBS extent and severity, and add anything beyond an index? | Does AlphaEarth *displacement* track mapped impacts, beyond a Sentinel-2 index? | Do *pre-fire* embeddings tell later-burned from unburned ground, and does that transfer across regions and years? | Is fire encoded in *single-year* embeddings; can they map burn scars, transfer, and date fires? |
+| Fires | 5 + 3 held out (US West) | 10 MTBS fires (US) | 4 fires in Greece and Spain (2023) + a Greek pair (2023/2024) | 793 US chips (1,162 fires), California 2021, 88 European fires |
+| Input | Pre → post change, primary years skip E0 | Pre → post displacement (our year rule, per our survey) | Pre-fire year only | E0 (fire year) alone, mostly |
+| Label | MTBS dNBR (severity); burned vs clean control (extent) | MTBS severity | CEMS burned polygons vs controls ≥ 500 m away | MTBS classes 2–4 burned vs unburned |
+| Unit | 480 m tiles | H3 cells (res 8, per our survey) | 10 m pixels | 10–30 m pixels |
+| Method | Cosine distance (training-free); PCA + ridge/logistic (trained) | Displacement ranked, no task training | Logistic regression | k-means (label-free); RF, logistic, U-Nets |
+| Reference | Landsat ΔNDVI; same-scene S2 ΔNBR / ΔNDVI | S2 dNBR / dNDVI | S2 NDVI, NDMI, NBR summaries; WorldCover | Paired pre/post HLS imagery in a U-Net; MCD64A1 and GABAM burned-area products |
+| Within vs new fire | Within: +0.02–0.03 r beyond ΔNDVI. New fire: ≈ 0 | Within fire only | Within: +0.05–0.13 AUC over indices. New fire: embeddings lose 0.15 (AlphaEarth) and 0.18 (TESSERA) on average, indices 0.06; all ≈ 0.70 held out | US → Europe F1 0.88, with no index reference |
+| Headline | Embeddings see fire; an index matches or beats them | Median ρ 0.712; no consistent advantage over the index (mean contrast −0.116, CI includes 0) | Within-fire gain vanishes on a new fire; authors blame the fitted linear rule, not the representation | TESSERA E0 matches paired HLS imagery; TESSERA beats AlphaEarth |
+
+How they relate to ours:
+- **Kamran et al.** is our experiment 1 plus our beyond-index question, at different fires. Same answer: no consistent advantage over an index.
+- **Stark et al.** has our experiment 4's pattern: a gain within a fire that disappears on a new fire. It uses *pre-fire* embeddings, though, which is our post-conference experiment 2 (prediction), not detection.
+- **Knezevic et al.** asks our extent question with a different input: the fire-year embedding on its own, which shows the scar, rather than change between two years that skip it. Its methods are pixel classifiers and k-means rather than tile cosine distance. Their transfer works (US → Europe) with a U-Net trained on about a thousand fires. Stark et al.'s and our linear models train on three or four fires. That difference in training data and model is a plausible reason transfer looks better there (our reading, not tested). Their only reference is raw imagery, never an index, so they do not test "beyond an index".
+
+Caveats: the Kamran details marked "per our survey" were not re-confirmed from the paper body on 1 Dec. Some Knezevic results come from a model summary of the paper's tail (F1 0.88 Europe, k-means agreement). Check both before quoting them on the poster.
 
 
 ---
