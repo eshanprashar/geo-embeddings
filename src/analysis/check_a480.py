@@ -1,5 +1,6 @@
 """
-check_a480.py — sanity checks for the a480 outputs: AlphaEarth + NDVI (#20), TESSERA (#21), Clay (#26).
+check_a480.py — sanity checks for the a480 outputs: AlphaEarth + NDVI (#20), TESSERA (#21), Clay (#26),
+and same-scene S2 NBR/NDVI (s2a, decision 015; checks 1–2 only, like NDVI).
 
   1. Coverage: every output has exactly the grid's tiles, in grid order; counts
      of empty tiles and of tiles at >= 90% of the expected n_pixels.
@@ -25,8 +26,9 @@ results/a480_checks/held_out/. Checks 3–4 compute change and r against dNBR,
 which are held-out numbers (014 rule 3), so they are skipped; the default
 (the five fires) is unchanged.
 
-Stress-test fires (decision 019, #112) are treated the same way, behind 019's gate
-(no change or r until 019 is accepted), into results/a480_checks/stress/.
+Stress-test fires (decision 019, #112) are treated the same way: coverage only, into
+results/a480_checks/stress/; their metrics come only from #113's run (019). Only the
+primary-pair years are checked, so Woolsey's s2_label 2017 file is not covered here.
 Mixing groups (five, held-out, stress) in one run is refused.
 
 Usage (from the project root):
@@ -57,6 +59,7 @@ from scipy import stats
 from constants import ALL_FIRES, FIRE_PERIMETERS_DIR, FIRE_YEAR_CONFIG, FIRES, GRID_CRS, INTERIM_DIR, PROCESSED_DIR, fire_group
 from constants import CLAY_EXPECTED_PATCHES, CLAY_PRODUCTS, CLAY_QA_COLUMN, TESSERA_EXPECTED_PIXELS, TESSERA_PRODUCTS
 from grid import load_grid
+from export_a480 import EXTRA_BANDS as EE_EXTRA_BANDS
 from export_a480 import PRODUCTS as EE_PRODUCTS
 from ingest_a480 import STAGING_DIR
 from ingest_a480 import output_path as _output_path
@@ -79,13 +82,31 @@ MTBS_FULL = 0.9 * 256  # decision 007 coverage filter on MTBS pixels
 EXPECTED = {**{p: s["expected_pixels"] for p, s in EE_PRODUCTS.items()},
             **{p: TESSERA_EXPECTED_PIXELS for p in TESSERA_PRODUCTS},
             **{p: CLAY_EXPECTED_PATCHES for p in CLAY_PRODUCTS}}
+# Checks 3–4 (cosine maps, r vs dNBR) need an `embedding` column. The index products
+# (ndvi; s2a, decision 015) have none, so they get coverage checks only.
 EMBEDDINGS = ["alphaearth", *TESSERA_PRODUCTS, *CLAY_PRODUCTS]
 YEARS = list(range(2017, 2026))  # TESSERA has 2025; absent files are reported, not errors
+# (s2a exists for the primary fire-years only: its other years are present = False)
 
 
 def fire_years(fire_key: str) -> list[int]:
     """Years checked: YEARS for the five, the primary pair (all_years) for a held-out (014) or stress (019) fire."""
     return YEARS if fire_key in FIRES else list(ALL_FIRES[fire_key]["all_years"])
+
+
+def product_columns(product: str) -> tuple[list[str], list[str]]:
+    """(std columns, QA columns) of a product file, named as ingest_a480.to_contract writes them.
+
+    Embeddings have one list column `embedding_std`; an Earth Engine index product has
+    `{band}_std` per band (ndvi: ndvi_std; s2a: nbr_std, ndvi_std). QA: EXTRA_BANDS
+    (ndvi_n_obs, clear_frac) or the Clay recipe's column.
+    """
+    if product in CLAY_PRODUCTS:
+        return ["embedding_std"], [CLAY_QA_COLUMN[CLAY_PRODUCTS[product]]]
+    if product in EE_PRODUCTS and product != "alphaearth":
+        return ([f"{b.lower()}_std" for b in EE_PRODUCTS[product]["bands"]],
+                list(EE_EXTRA_BANDS.get(product, {}).values()))
+    return ["embedding_std"], []
 
 
 def coverage() -> pd.DataFrame:
@@ -98,17 +119,16 @@ def coverage() -> pd.DataFrame:
                 if not path.exists():
                     rows.append({"product": product, "fire": fire_key, "year": year, "present": False})
                     continue
-                std_col = "ndvi_std" if product == "ndvi" else "embedding_std"
-                extra = (["ndvi_n_obs"] if product == "ndvi" else
-                         [CLAY_QA_COLUMN[CLAY_PRODUCTS[product]]] if product in CLAY_PRODUCTS else [])
-                df = pd.read_parquet(path, columns=["tile_id", "n_pixels", std_col, *extra])
+                std_cols, extra = product_columns(product)
+                df = pd.read_parquet(path, columns=["tile_id", "n_pixels", *std_cols, *extra])
                 n = df["n_pixels"].to_numpy()
                 rows.append({
                     "product": product, "fire": fire_key, "year": year, "present": True,
                     "tiles": len(df),
                     "matches_grid": len(df) == len(grid_ids) and bool((df["tile_id"].to_numpy() == grid_ids).all()),
                     "empty": int((n == 0).sum()),
-                    "std_null": int(df[std_col].isna().sum()),  # decision 005: null iff n_pixels < 2
+                    # decision 005: null iff n_pixels < 2; a tile counts if any band's std is null
+                    "std_null": int(df[std_cols].isna().any(axis=1).sum()),
                     "full": int((n >= FULL * expected).sum()),
                     "full_share": float((n >= FULL * expected).mean()),
                     "n_pixels_p5": float(np.percentile(n, 5)),
@@ -117,7 +137,7 @@ def coverage() -> pd.DataFrame:
                     "n_obs_mean": float(df["ndvi_n_obs"].mean()) if product == "ndvi" else np.nan,
                     **{f"n_obs_{q}": float(df["ndvi_n_obs"].quantile(v)) if product == "ndvi" else np.nan
                        for q, v in (("p5", 0.05), ("median", 0.5), ("p95", 0.95))},
-                    "qa_mean": float(df[extra[0]].mean()) if extra else np.nan,  # ndvi_n_obs / Clay QA
+                    "qa_mean": float(df[extra[0]].mean()) if extra else np.nan,  # ndvi_n_obs / s2a clear_frac / Clay QA
                 })
     return pd.DataFrame(rows)
 

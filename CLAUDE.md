@@ -41,12 +41,12 @@ Track cosine distance to the pre-fire baseline annually from the fire year throu
 | Moose | ID | 2022 | 142K | Northern Rockies mixed conifer |
 | Schneider Springs | WA | 2021 | 115K | Eastern Cascades dry conifer |
 
-**Stress-test fires** (decision 019, #111–#114; talk only): where ΔNDVI is expected to break, as at Marshall. Training-free extent test, run once after 019 is accepted; never in medians, the poster or the held-out table. They live in `STRESS_FIRES`, not in `FIRES`.
+**Stress-test fires** (decision 019; talk only, never in medians, the poster or held-out tables): a pre-registered, training-free test of the Marshall extent result (embedding AUC − ΔNDVI AUC > 0). In `STRESS_FIRES` (#112).
 
-| Fire | State | Year | Acres | Tests |
-|------|-------|------|-------|-------|
-| Woolsey | CA | 2018 | 98K | Structure loss at the urban edge; MTBS initial assessment on Sentinel-2 December scenes |
-| Shovel Creek | ID | 2021 | 110K | Grass regrowth before the post year; MTBS initial assessment |
+| Fire | State | Year | Acres | Pair | Stresses |
+|------|-------|------|-------|------|----------|
+| Woolsey | CA | 2018 | 98K | 2018 → 2019 | Urban-edge structure loss; label from Dec Sentinel-2 scenes |
+| Shovel Creek | ID | 2021 | 110K | 2020 → 2022 | Grass regrowth before the post year |
 
 All years span 2017–2024 (full AlphaEarth embedding availability).
 
@@ -141,7 +141,7 @@ geo-embeddings/
 │       ├── clay_event_camp.py       # Event-timed Clay pair vs summer pair at Camp: severity r, extent AUC, control contrast, poster panel (decision 016)
 │       ├── scale_240.py             # 240 m vs 480 m product ranking (decision 018): coverage counts, training-free r / AUC at both levels, paired change in product − AlphaEarth → results/scale_240/
 │       ├── results_table.py         # One poster results table (block × fire × product × metric) read from results/, with a self-check (#101) → results/poster_table/
-│       ├── check_a480.py            # a480 AE/NDVI/TESSERA/Clay coverage, n_pixels, Camp maps + go/no-go panel, r vs dNBR
+│       ├── check_a480.py            # a480 AE/NDVI/TESSERA/Clay/s2a coverage, n_pixels, Camp maps + go/no-go panel, r vs dNBR
 │       └── plot_extraction_paths.py # How AE / TESSERA / Clay pixels reach the grid
 │
 ├── notebooks/                       # Exploration only
@@ -338,7 +338,7 @@ Camp Fire (Nov 2018) is ~83% pre-fire in the 2018 annual composite. Comparing `c
 - Always read existing files before editing. Understand the pattern before adding to it.
 - `FIRES` in `constants.py` is the single source of truth for fire metadata. Do not hardcode fire names or years in scripts — look them up from `FIRES`.
 - **Held-out fires (decision 014)** are in `HELD_OUT_FIRES`, so every `list(FIRES)` default stays the five. `ALL_FIRES = {**FIRES, **HELD_OUT_FIRES}` is for looking up a fire key: setup and data scripts (`create_fire_geos`, `grid`, `zonal_severity_a480`, `export_a480`, `ingest_a480`, `extract_tessera_embeddings`, `export_s2_clay`, `clay_inference`, `ingest_clay`) accept held-out keys by name and still default to the five. Analysis scripts (`severity_a480`, `extent_a480`, `fire_year_a480`, `block_cv`, `beyond_ndvi`) and the legacy 500 m scripts accept only the five. `held_out.py` is the only analysis entry point for held-out keys (it calls those scripts' functions, with `build_tiles(write=False)`, and writes only `results/held_out/`). `check_a480 --fire <held-out keys>` runs the coverage checks only (no change maps, no r vs dNBR: 014 rule 3) into `results/a480_checks/held_out/`; its default is the five. `FIRE_YEAR_CONFIG`, `FIRE_EVENT_IDS` and `CLAY_TARGET_DATE` hold all eight fires for lookups: iterate over `FIRES`, never over them. Held-out fires use primary-pair years only (`all_years` is the pair).
-- **Stress-test fires (decision 019)** follow the same pattern in `STRESS_FIRES`: `ALL_FIRES = {**FIRES, **HELD_OUT_FIRES, **STRESS_FIRES}`, the same setup and data scripts accept them by name, the analysis CLIs do not. `constants.fire_group(key)` returns `five`, `held_out` or `stress`; `FIRE_GROUPS` maps the last two to their dicts. Group-specific outputs: `check_a480 --fire` → `results/a480_checks/stress/` (coverage only until 019 is accepted), `export_s2_clay --fire stress` → `inventory_*_stress.csv` (recipe A only). `CLAY_TARGET_DATE` for them is provisional until 019 is accepted. Two stress-only inputs: `s2_label/` (Woolsey NDVI on MTBS's own 15 Dec 2017 / 2018 scenes, keyed by scene year; `S2_LABEL_DATES`) and `water/` (WorldCover v200 water share per tile, no year; 019's water rule is applied by the analysis, not here).
+- **Stress-test fires (decision 019)** follow the same pattern in `STRESS_FIRES`: `ALL_FIRES = {**FIRES, **HELD_OUT_FIRES, **STRESS_FIRES}`, the same setup and data scripts accept them by name, the analysis CLIs do not. `constants.fire_group(key)` returns `five`, `held_out` or `stress`; `FIRE_GROUPS` maps the last two to their dicts. Group-specific outputs: `check_a480 --fire` → `results/a480_checks/stress/` (coverage only; metrics only in #113's run, 019), `export_s2_clay --fire stress` → `inventory_*_stress.csv` (recipe A only). `CLAY_TARGET_DATE` holds their 019 targets (Woolsey 15 Jul, Shovel Creek 28 Aug). Two stress-only inputs: `s2_label/` (Woolsey NDVI on MTBS's own 15 Dec 2017 / 2018 scenes, keyed by scene year; `S2_LABEL_DATES`) and `water/` (WorldCover v200 water share per tile, no year; 019's water rule is applied by the analysis, not here).
 - `pre_years()` and `post_years()` in `utils.py` derive year lists on demand from `fire['all_years']` and `fire['fire_year']` — do not store them as separate fields.
 - `event_id` in each `FIRES` entry starts as `None` and is populated by `create_fire_geos.py` after the first MTBS lookup. Downstream scripts should use the saved GeoJSON, not re-filter MTBS.
 - AlphaEarth and NDVI exports go to Google Drive via GEE batch tasks (they can queue for hours); ingest with the matching `ingest_*.py`. TESSERA is streamed from a public Zarr store with geotessera ≥ 0.11 (no tile downloads) and written locally as parquet.

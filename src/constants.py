@@ -411,7 +411,7 @@ CLAY_TARGET_DATE = {
     "cameron_peak_fire": (9, 11),       # 15 Sep 2018 (258) / 7 Sep 2021 (250)
     "moose_fire": (7, 24),              # 17 Jul 2021 (198) / 1 Aug 2023 (213)
     "schneider_springs_fire": (7, 26),  # 25 Jul 2021 (206) / 28 Jul 2022 (209)
-    # Stress-test fires (019). PROVISIONAL until 019 is accepted (#111).
+    # Stress-test fires (019, accepted 2026-12-02).
     # Woolsey's MTBS scenes are 15 Dec 2017 / 15 Dec 2018; a 15 Dec target falls after
     # ignition in the 2018 pre year, so Marshall's summer precedent: mid-July.
     "woolsey_fire": (7, 15),
