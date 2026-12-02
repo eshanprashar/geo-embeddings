@@ -2,7 +2,7 @@
 create_fire_geos.py
 
 Read the MTBS perimeter shapefile, filter to each fire defined in FIRES or
-HELD_OUT_FIRES (constants.py), and save two GeoJSON files per fire:
+HELD_OUT_FIRES or STRESS_FIRES (constants.py), and save two GeoJSON files per fire:
 
   data/raw/fire_perimeters/{fire_name}_perimeter.geojson  — exact perimeter
   data/raw/fire_perimeters/{fire_name}_bbox.geojson       — bounding box + buffer
@@ -14,6 +14,7 @@ Usage:
     python create_fire_geos.py              # the five FIRES
     python create_fire_geos.py --fire camp_fire
     python create_fire_geos.py --fire moose_fire   # a held-out fire (decision 014)
+    python create_fire_geos.py --fire woolsey_fire # a stress-test fire (decision 019)
 """
 
 import argparse
@@ -151,7 +152,7 @@ if __name__ == '__main__':
         '--fire', type=str, default=None,
         help=(
             f'Fire key to process. One of: {list(ALL_FIRES)}. '
-            'Omit to process the five FIRES (held-out fires only by name).'
+            'Omit to process the five FIRES (held-out and stress fires only by name).'
         ),
     )
     parser.add_argument(

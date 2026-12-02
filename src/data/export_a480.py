@@ -32,6 +32,9 @@ For each (product, fire, year):
                    clear pixels only (decision 003 mask), reduced at 10 m on the
                    recipe A frame lattice (the pixels Clay saw). Extra band `clear`
                    (unmasked) → clear_frac. Primary fire-years only.
+       s2_label    The same, NDVI only, on MTBS's own Sentinel-2 scene dates
+                   (constants.S2_LABEL_DATES; Woolsey only, decision 019): a
+                   label-date reference row, keyed by the scene's year.
   4. Each chunk is exported to Drive as CSV, without geometry:
        Drive folder {product}_a480/, file {fire}_{product}_{year}_a480_chunk{NNN}.csv
      Launched task IDs are appended to data/raw/gee_tasks/a480_tasks.jsonl.
@@ -44,6 +47,8 @@ Usage (from the project root):
     python src/data/export_a480.py --smoke-report --fire dixie_fire --years 2020
     python src/data/export_a480.py --product s2a --verify --fire camp_fire --years 2019
     python src/data/export_a480.py --product s2a      # the 10 recipe A fire-years (decision 015)
+    python src/data/export_a480.py --product s2_label --fire woolsey_fire   # MTBS scene dates (019)
+    python src/data/export_a480.py --water --fire woolsey_fire   # WorldCover water share (019), interactive
     python src/data/export_a480.py --level 240 --verify        # finer level (#104): one tile per fire and product
     python src/data/export_a480.py --level 240 --check-level   # batched path vs the 480 m path, 40 tiles per fire
     python src/data/export_a480.py --level 240 --dry-run       # task plan; then without --dry-run to launch
@@ -57,6 +62,7 @@ import math
 import os
 import sys
 from collections import Counter
+from pathlib import Path
 from datetime import datetime, timezone
 
 import ee
@@ -80,6 +86,7 @@ from constants import (
     GRID_TILE_SIZE_M,
     LANDSAT_8,
     LANDSAT_9,
+    S2_LABEL_DATES,
 )
 from grid import load_grid
 from export_s2_clay import OUT_DIR as CLAY_INPUTS_DIR, frame, recipe_a_image, s2_collection, frame_geometry
@@ -97,10 +104,13 @@ PRODUCTS = {
     "ndvi": {"scale": 30, "bands": ["NDVI"], "proj_band": "SR_B4", "expected_pixels": 256},
     # Decision 015: 10 m pixels of the recipe A frame; projection from export_s2_clay.frame()
     "s2a": {"scale": 10, "bands": ["nbr", "ndvi"], "proj_band": None, "expected_pixels": 2304},
+    # Decision 019: s2a's image and lattice on MTBS's own scene dates (S2_LABEL_DATES), NDVI only
+    "s2_label": {"scale": 10, "bands": ["ndvi"], "proj_band": None, "expected_pixels": 2304},
 }
+S2_PRODUCTS = ("s2a", "s2_label")  # single-date Sentinel-2 index products on the recipe A frame
 # Extra bands reduced with the product but not part of its value/std/count:
 # their tile mean is written to the named column.
-EXTRA_BANDS = {"ndvi": {"n_obs": "ndvi_n_obs"}, "s2a": {"clear": "clear_frac"}}
+EXTRA_BANDS = {"ndvi": {"n_obs": "ndvi_n_obs"}, "s2a": {"clear": "clear_frac"}, "s2_label": {"clear": "clear_frac"}}
 
 # SR_QA_AEROSOL bits 6–7 are the aerosol level: 0 climatology, 1 low, 2 medium,
 # 3 high (Landsat 8/9 C2 L2; checked in the Earth Engine catalog 2026-11-15).
@@ -153,8 +163,8 @@ def grid_region(grid: gpd.GeoDataFrame) -> ee.Geometry:
 # ---------------------------------------------------------------------------
 def source(product: str, fire_key: str, year: int, region: ee.Geometry) -> tuple[ee.Image, dict]:
     """(image to reduce, projection to reduce in: {'crs', 'crsTransform', 'counts', 'n_images'})."""
-    if product == "s2a":
-        return s2a_image(fire_key, year), s2a_projection(fire_key, year)
+    if product in S2_PRODUCTS:
+        return s2a_image(fire_key, year, product), s2a_projection(fire_key, year, product)
     image, col = source_image(product, year, region)
     return image, native_projection(col, product)
 
@@ -185,33 +195,42 @@ def recipe_a_dates() -> dict[tuple[str, int], str]:
     return {(r["fire"], int(r["year"])): r["dates"] for _, r in m.iterrows()}
 
 
+def s2_dates(product: str) -> dict[tuple[str, int], str]:
+    """(fire, year) → acquisition date: the recipe A manifest (s2a) or MTBS's scene dates (s2_label, 019)."""
+    if product == "s2a":
+        return recipe_a_dates()
+    return {(f, y): d for f, by_year in S2_LABEL_DATES.items() for y, d in by_year.items()}
+
+
 def product_years(product: str, fire_key: str, years: list[int]) -> list[int]:
-    """Years to export / ingest: every requested year, except s2a, which exists only for recipe A fire-years."""
-    if product != "s2a":
+    """Years to export / ingest: every requested year, except the S2 products, which exist only for their dates."""
+    if product not in S2_PRODUCTS:
         return years
-    dates = recipe_a_dates()
+    dates = s2_dates(product)
     return [y for y in years if (fire_key, y) in dates]
 
 
-def s2a_image(fire_key: str, year: int) -> ee.Image:
+def s2a_image(fire_key: str, year: int, product: str = "s2a") -> ee.Image:
     """
     Per-pixel NBR = (B8A − B12)/(B8A + B12) and NDVI = (B8 − B4)/(B8 + B4) on the exact
     recipe A image Clay embedded, masked to clear pixels (`clear` = 1, decision 003), plus
-    the unmasked `clear` band (its tile mean is clear_frac). Decision 015.
+    the unmasked `clear` band (its tile mean is clear_frac). Decision 015. With
+    product="s2_label" the date is MTBS's scene date and only NDVI is kept (019).
     """
-    day = recipe_a_dates()[(fire_key, year)]
+    day = s2_dates(product)[(fire_key, year)]
     im = recipe_a_image(fire_key, day)
     clear = im.select("clear")
     spec = im.select(["nir08", "swir22", "nir", "red"]).toFloat()
     nbr = spec.normalizedDifference(["nir08", "swir22"]).rename("nbr")
     ndvi = spec.normalizedDifference(["nir", "red"]).rename("ndvi")
-    return nbr.addBands(ndvi).updateMask(clear.eq(1)).addBands(clear.toFloat().rename("clear"))
+    index = nbr.addBands(ndvi).select(PRODUCTS[product]["bands"])
+    return index.updateMask(clear.eq(1)).addBands(clear.toFloat().rename("clear"))
 
 
-def s2a_projection(fire_key: str, year: int) -> dict:
+def s2a_projection(fire_key: str, year: int, product: str = "s2a") -> dict:
     """The recipe A frame's 10 m lattice (export_s2_clay.frame): the pixels Clay saw."""
     fr = frame(fire_key)
-    day = recipe_a_dates()[(fire_key, year)]
+    day = s2_dates(product)[(fire_key, year)]
     d = pd.Timestamp(day).date()
     n = s2_collection(frame_geometry(fr), d, d + pd.Timedelta(days=1)).size().getInfo()
     return {"crs": fr["crs"], "crsTransform": fr["transform"], "counts": {f"{fr['crs']} recipe A frame": n},
@@ -723,6 +742,63 @@ def verify_tile(product: str, fire_key: str, year: int, tile_id: str | None = No
 
 
 # ---------------------------------------------------------------------------
+# Water share per tile (decision 019, #112): ESA WorldCover v200 (2021), class 80
+# ---------------------------------------------------------------------------
+WORLDCOVER = "ESA/WorldCover/v200"
+WORLDCOVER_WATER = 80        # permanent water bodies (ocean included)
+WATER_DIR = DATA_ROOT / "processed" / "water"
+WATER_CHUNK = 1000           # tiles per interactive reduceRegions call
+
+
+def water_path(fire_key: str) -> Path:
+    return WATER_DIR / f"{fire_key}_a480.parquet"
+
+
+def water_share(fire_key: str, force: bool = False) -> pd.DataFrame:
+    """
+    Share of a tile's WorldCover pixels that are water (class 80), by the centre-in rule
+    (unweighted, as every a480 product), in WorldCover's own lattice (EPSG:4326, 1/12000°).
+    Interactive (getInfo per chunk), no batch task: one band and a few thousand tiles.
+    Writes data/processed/water/{fire}_a480.parquet: fire_key, tile_id, n_pixels, water_frac.
+    One map (2021), so no year. 019 excludes tiles with water_frac >= 0.5 from both groups
+    at the stress fires; this function applies no rule.
+    """
+    path = water_path(fire_key)
+    if path.exists() and not force:
+        logger.info(f"[{fire_key}] {path} exists (--force to rebuild)")
+        return pd.read_parquet(path)
+    grid = load_grid(fire_key)
+    features = tile_features(grid)
+    col = ee.ImageCollection(WORLDCOVER).filterBounds(grid_region(grid))
+    projs = col.toList(50).map(lambda im: ee.Image(im).select("Map").projection()).getInfo()
+    lattices = {(p["crs"], *(round(v, 12) for v in (p["transform"][0], p["transform"][4])),
+                 round((p["transform"][2] / p["transform"][0]) % 1, 6), round((p["transform"][5] / p["transform"][4]) % 1, 6))
+                for p in projs}
+    if len(lattices) != 1:
+        raise RuntimeError(f"WorldCover images over {fire_key} are on {len(lattices)} lattices: {lattices}")
+    t = projs[0]["transform"]
+    proj = {"crs": projs[0]["crs"], "crsTransform": t}
+    water = col.mosaic().select("Map").eq(WORLDCOVER_WATER).rename("water")
+    reducer = ee.Reducer.mean().combine(ee.Reducer.count(), sharedInputs=True).unweighted()
+    rows = []
+    for c in range(0, len(features), WATER_CHUNK):
+        fc = water.reduceRegions(collection=ee.FeatureCollection(features[c:c + WATER_CHUNK]), reducer=reducer,
+                                 crs=proj["crs"], crsTransform=proj["crsTransform"])
+        rows += [f["properties"] for f in fc.getInfo()["features"]]
+        logger.info(f"[{fire_key}] water share: {len(rows):,}/{len(features):,} tiles")
+    raw = pd.DataFrame(rows)
+    df = grid[["tile_id"]].merge(raw, on="tile_id", how="left", validate="1:1")
+    if df["count"].isna().any():
+        raise ValueError(f"{int(df['count'].isna().sum())} grid tiles missing from the water reduction")
+    out = pd.DataFrame({"fire_key": fire_key, "tile_id": df["tile_id"],
+                        "n_pixels": df["count"].astype("int64"), "water_frac": df["mean"].astype("float64")})
+    WATER_DIR.mkdir(parents=True, exist_ok=True)
+    out.to_parquet(path, index=False)
+    logger.info(f"[{fire_key}] wrote {path} ({len(out):,} tiles; WorldCover lattice {proj['crs']} {t})")
+    return out
+
+
+# ---------------------------------------------------------------------------
 # Smoke mask report (issue #20): effect of the high-aerosol mask on one fire-year
 # ---------------------------------------------------------------------------
 def smoke_report(fire_key: str, year: int, out_dir: str = "results/a480_checks") -> None:
@@ -816,6 +892,8 @@ def main() -> None:
     parser.add_argument("--verify", action="store_true", help="Check one tile against a local calculation.")
     parser.add_argument("--tile", default=None, help="Tile for --verify (default: a fully burned tile).")
     parser.add_argument("--smoke-report", action="store_true", help="NDVI with vs without the aerosol mask.")
+    parser.add_argument("--water", action="store_true",
+                        help="WorldCover water share per tile (decision 019), interactive → data/processed/water/.")
     parser.add_argument("--level", type=int, default=GRID_TILE_SIZE_M,
                         help="Grid level in m (default 480). A finer level (e.g. 240, #104) exports alphaearth + ndvi "
                              "for the primary years in a few large tasks (see 'Finer levels').")
@@ -847,6 +925,12 @@ def main() -> None:
 
     products = list(PRODUCTS) if args.product == "all" else [args.product]
     fires = list(FIRES) if args.fire == "all" else [args.fire]
+
+    if args.water:
+        if args.fire == "all":
+            raise SystemExit("--water: name a fire (decision 019 uses it at the stress fires only)")
+        water_share(args.fire, force=args.force)
+        return
 
     if args.smoke_report:
         for f in fires:

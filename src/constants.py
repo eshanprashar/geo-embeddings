@@ -205,12 +205,56 @@ HELD_OUT_FIRES = {
         'all_years': [2020, 2022],
     },
 }
-ALL_FIRES = {**FIRES, **HELD_OUT_FIRES}
+
+# ---------------------------------------------------------------------------
+# Stress-test fires (decision 019, #111, #112)
+#
+# Two fires where ΔNDVI is expected to break (Marshall's result: structure loss
+# at the urban edge, grass regrowth before the post year). Training-free extent
+# test only, reported in its own table (talk only), never in medians, the poster
+# or the held-out table. Same schema and the same separation as HELD_OUT_FIRES:
+# every `list(FIRES)` default stays the five. Primary-pair years only.
+# ---------------------------------------------------------------------------
+STRESS_FIRES = {
+    'woolsey_fire': {
+        'incid_name': 'WOOLSEY',
+        'name_match': 'exact',
+        'ig_year': 2018,
+        'state': 'CA',
+        'burn_bnd_ac_min': None,
+        'event_id': None,
+        'fire_year': 2018,
+        'all_years': [2018, 2019],
+    },
+    'shovel_creek_fire': {
+        'incid_name': 'SHOVEL CREEK',
+        'name_match': 'exact',
+        'ig_year': 2021,
+        'state': 'ID',
+        'burn_bnd_ac_min': None,
+        'event_id': None,
+        'fire_year': 2021,
+        'all_years': [2020, 2022],
+    },
+}
+# Fire groups outside the five, by name (output paths and script guards).
+FIRE_GROUPS = {"held_out": HELD_OUT_FIRES, "stress": STRESS_FIRES}
+ALL_FIRES = {**FIRES, **HELD_OUT_FIRES, **STRESS_FIRES}
+
+
+def fire_group(fire_key: str) -> str:
+    """'five', 'held_out' (014) or 'stress' (019)."""
+    if fire_key in FIRES:
+        return "five"
+    for name, group in FIRE_GROUPS.items():
+        if fire_key in group:
+            return name
+    raise KeyError(fire_key)
 
 # ---------------------------------------------------------------------------
 # Fire configuration: primary and sensitivity year pairs
 #
-# Keyed by fire, for lookups: it holds the held-out fires too. Iterate over
+# Keyed by fire, for lookups: it holds the held-out and stress fires too. Iterate over
 # FIRES (the five), never over this dict.
 # ---------------------------------------------------------------------------
 FIRE_YEAR_CONFIG = {
@@ -276,6 +320,21 @@ FIRE_YEAR_CONFIG = {
         "fire_year": 2021,  # Aug 2021
         "label": "Schneider Springs Fire",
     },
+    # Stress-test fires (019): primary pair only
+    "woolsey_fire": {
+        "primary": (2018, 2019),
+        "sensitivity": [],
+        "baseline_year": 2018,
+        "fire_year": 2018,  # Nov 2018
+        "label": "Woolsey Fire",
+    },
+    "shovel_creek_fire": {
+        "primary": (2020, 2022),
+        "sensitivity": [],
+        "baseline_year": 2020,
+        "fire_year": 2021,  # Jul 2021
+        "label": "Shovel Creek Fire",
+    },
 }
 
 # ---------------------------------------------------------------------------
@@ -308,6 +367,9 @@ FIRE_EVENT_IDS = {
     "cameron_peak_fire": "co4060910587920200813",
     "moose_fire": "id4537511409120220717",
     "schneider_springs_fire": "wa4684012114620210804",
+    # Stress-test fires (019). Woolsey's MTBS assessment uses Sentinel-2 scenes.
+    "woolsey_fire": "ca3424011870020181108",
+    "shovel_creek_fire": "id4601211691120210707",
 }
 # ---------------------------------------------------------------------------
 # Canonical grid (decision 001, docs/decisions/001-canonical-grid.md)
@@ -349,6 +411,11 @@ CLAY_TARGET_DATE = {
     "cameron_peak_fire": (9, 11),       # 15 Sep 2018 (258) / 7 Sep 2021 (250)
     "moose_fire": (7, 24),              # 17 Jul 2021 (198) / 1 Aug 2023 (213)
     "schneider_springs_fire": (7, 26),  # 25 Jul 2021 (206) / 28 Jul 2022 (209)
+    # Stress-test fires (019, accepted 2026-12-02).
+    # Woolsey's MTBS scenes are 15 Dec 2017 / 15 Dec 2018; a 15 Dec target falls after
+    # ignition in the 2018 pre year, so Marshall's summer precedent: mid-July.
+    "woolsey_fire": (7, 15),
+    "shovel_creek_fire": (8, 28),       # 27 Aug 2020 (240) / 30 Aug 2021 (242): 003's MTBS day-of-year rule
 }
 CLAY_BUCKET = "geo-embeddings-clay-usw1"
 CLAY_BUCKET_PREFIX = "s2_composites"
@@ -385,5 +452,15 @@ EXPECTED_N_PIXELS = {
     "clay_event": CLAY_EXPECTED_PATCHES,    # Camp event-timed pair, sensitivity only (decision 016)
     "ndvi": 256,         # 30 m Landsat pixels
     "s2a": 2304,         # 10 m pixels of the Clay recipe A frame (same-scene S2 indices, decision 015)
+    "s2_label": 2304,    # 10 m pixels of the recipe A frame on MTBS's own S2 scenes (Woolsey, 019)
+}
+
+# Label-date Sentinel-2 NDVI (decision 019, #112): NDVI on MTBS's own two scenes, a
+# reference row for Woolsey only (would an index work given the label's dates?), not
+# the test. Keyed by the scene's calendar year, so the files are
+# s2_label/woolsey_fire_{2017,2018}_a480.parquet and the pair is 2017 → 2018, not the
+# primary pair. Built by export_a480.py --product s2_label (same mask and lattice as s2a).
+S2_LABEL_DATES = {
+    "woolsey_fire": {2017: "2017-12-15", 2018: "2018-12-15"},  # S2B / S2A, tiles 11SLT + 11SLU
 }
 GRID_COVERAGE_MIN = 0.9
