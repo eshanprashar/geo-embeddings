@@ -149,7 +149,7 @@ geo-embeddings/
 └── data/                            # Gitignored; shared by all worktrees (as is results/, via symlink)
     ├── raw/        (fire_perimeters/, mtbs_fire_severity/, ndvi/, {product}_a480/, clay_embeddings/ (local Zarr copies))
     ├── interim/    (per-step cache: {model}/{fire}_cosine.parquet, mtbs/{fire}_severity.parquet, mtbs/{fire}_severity_a480.parquet, severity_a480/{fire}_primary.parquet and {fire}_{pre}_{post}.parquet for fire-year pairs)
-    └── processed/  (grid/{fire}_a480.parquet and {fire}_a240.parquet (2 × 2 children, decision 018); {alphaearth,ndvi,tessera,clay}/{fire}_{year}_a240.parquet for the primary years; alphaearth/, tessera/, tessera_v1/, ndvi/, s2a/ (same-scene S2 indices, primary pairs), clay/ (recipe A), clay_b/ (Camp recipe B): one parquet per fire × year; clay_event/ (Camp event-timed pair: pre/post, not years); clay_inputs/ and clay_embeddings/ manifests)
+    └── processed/  (grid/{fire}_a480.parquet and {fire}_a240.parquet (2 × 2 children, decision 018); {alphaearth,ndvi,tessera,clay}/{fire}_{year}_a240.parquet for the primary years; alphaearth/, tessera/, tessera_v1/, ndvi/, s2a/ (same-scene S2 indices, primary pairs), clay/ (recipe A), clay_b/ (Camp recipe B): one parquet per fire × year; clay_event/ (Camp event-timed pair: pre/post, not years); s2_label/ (Woolsey NDVI on MTBS's scene dates, 2017 and 2018; 019) and water/ ({fire}_a480.parquet, WorldCover water share, stress fires; 019); clay_inputs/ and clay_embeddings/ manifests)
 ```
 
 Results (`src/analysis/results/`, `results/`) are gitignored; poster figures that must be versioned go in `assets/`.

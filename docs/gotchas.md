@@ -46,6 +46,11 @@ The held-out fires' bundles (downloaded 2026-11-21 from the USGS burn severity p
 ### Proving "defaults unchanged": diff against main's code, not against `results/`
 `results/` holds whatever each script last wrote, sometimes days before later changes on `main`. In #112, `severity_a480/sensitivity_r.csv` and `extent_a480/trained.csv` differed from `results/`, and `sensitivity_auc.csv` was missing there, all because the shared files predate the current code. To isolate a change, export `main`'s code (`git archive origin/main src | tar -x -C <scratch>`), run it and the branch on the same data into two scratch dirs (`--no-figures --out-dir`), and `cmp` the CSVs.
 
+### Woolsey: the ocean has valid dNBR, so the label rules keep ocean tiles
+At Dixie, MTBS left the lake as −32768 fill, and 007's `n_valid >= 231` filter removed most lake tiles. At Woolsey (stress fire, 019; Sentinel-2 scenes) MTBS computed dNBR over the Pacific: the grid has **no** fill pixel, and all 238 of Woolsey's mostly-water controls pass every label rule, with a median `dnbr_mean` of 0.3. Landsat NDVI is also present on those tiles (full `n_pixels`), with pixels outside [−1, 1] on most of them (276 of the 314 tiles with such pixels in 2018). Nothing in 001 / 007 / 013 removes ocean tiles; 019's water rule does (WorldCover share ≥ 0.5, `data/processed/water/`, `export_a480.py --water`), cutting Woolsey's controls from 806 to 568 (#112). Any coastal fire needs the same check.
+
+Woolsey's NDVI is short somewhere else: 82 tiles in 2018 and 206 in 2019 are below 90% full (19 and 38 inside the perimeter), in the inland half of the grid, not on the water. Their pixels have no clear Jun–Sep Landsat observation. Not investigated further (019's data rules are fixed); report n after the coverage filter.
+
 ### Dixie's "clean controls" include other fires
 367 of Dixie's 4,513 clean control tiles overlap other MTBS fires from 2020–2021 (Sugar, Sheep, North Complex, Hog), and 420 have `dnbr_mean >= 200`. Embeddings see real change there. Before scoring extent, drop controls that overlap other MTBS perimeters in the pre-to-post window (`MTBS_PERIMETERS`). Camp, Creek, Marshall and Hermits Peak have ≤ 18 such tiles each (decision 007).
 
