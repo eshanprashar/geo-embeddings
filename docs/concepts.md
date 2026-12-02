@@ -365,6 +365,8 @@ Median summer NDVI of tiles mostly inside the perimeter vs clean controls, pre �
 
 By the summer after the fire, Marshall's burned grassland had greened up again, and the burned houses were never green. Summer greenness saw no fire, so ΔNDVI's extent AUC is 0.584. The embeddings use the **same summers** and still reach 0.77–0.87. So the failure is not only about dates: the embeddings register a change that greenness does not. That change is likely structure loss (about a thousand homes), which radar (Sentinel-1, inside AlphaEarth and TESSERA) and 10 m texture (Clay) can see. That cause is **untested**, and it is one fire with 78 burned tiles.
 
+**Did the held-out fires test the Marshall result?** No, and they could not. 017 scored training-free extent there, ΔNDVI included, and ΔNDVI led at all three (AUC 0.996 Cameron Peak, 0.985 Moose, 0.9999 Schneider Springs; embeddings 0.93–0.999). But 014 picked forest fires with summer-to-autumn ignitions and extended assessments, and it rejected grass fires and initial assessments (Shovel Creek, Woolsey, Black), the conditions that broke ΔNDVI at Marshall. So the held-out fires replicate "ΔNDVI works at a typical forest fire". The Marshall result stays one fire, with 75 burned tiles in 8 blocks, too few for a block-bootstrap CI (none is reported). A test needs new fires of Marshall's kind (grass or chaparral, winter, structure loss): a post-conference follow-up.
+
 **How much does dNBR vary at each fire?** On inside-perimeter tiles (the severity set):
 
 | Fire | Tiles | Mean dNBR | SD | 10th–90th percentile | Share of pixels in the high class |
