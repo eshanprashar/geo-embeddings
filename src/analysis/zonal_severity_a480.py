@@ -297,7 +297,7 @@ def coverage_row(fire_key: str, df: pd.DataFrame, level: int = GRID_TILE_SIZE_M)
 def main() -> None:
     parser = argparse.ArgumentParser(description="MTBS severity and extent labels on the a480 grid (decision 007).")
     parser.add_argument("--fire", choices=list(ALL_FIRES), default=None,
-                        help="One fire, held-out fires included (default: the five FIRES).")
+                        help="One fire, held-out and stress fires included (default: the five FIRES).")
     parser.add_argument("--force", action="store_true", help="Recompute even if the output exists.")
     parser.add_argument("--level", type=int, default=GRID_TILE_SIZE_M,
                         help="Grid level in m (default 480); 240 writes {fire}_severity_a240.parquet (#104).")

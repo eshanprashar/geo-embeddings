@@ -365,7 +365,7 @@ def check_mtbs_alignment(grid: gpd.GeoDataFrame, fire_key: str, size_m: int = GR
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build the canonical tile grid (decision 001).")
     parser.add_argument("--fire", choices=list(ALL_FIRES), default=None,
-                        help="One fire, held-out fires included (default: the five FIRES).")
+                        help="One fire, held-out and stress fires included (default: the five FIRES).")
     parser.add_argument("--size", type=int, default=GRID_TILE_SIZE_M, help="Tile side in metres (multiple of 30).")
     parser.add_argument("--subdivide-from", type=int, default=None, metavar="SIZE",
                         help="Build --size by splitting the SIZE m grid (e.g. 480) instead of its own ring "

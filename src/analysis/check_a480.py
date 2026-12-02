@@ -25,9 +25,14 @@ results/a480_checks/held_out/. Checks 3–4 compute change and r against dNBR,
 which are held-out numbers (014 rule 3), so they are skipped; the default
 (the five fires) is unchanged.
 
+Stress-test fires (decision 019, #112) are treated the same way, behind 019's gate
+(no change or r until 019 is accepted), into results/a480_checks/stress/.
+Mixing groups (five, held-out, stress) in one run is refused.
+
 Usage (from the project root):
     python src/analysis/check_a480.py
     python src/analysis/check_a480.py --staging --fire cameron_peak_fire moose_fire schneider_springs_fire
+    python src/analysis/check_a480.py --staging --fire woolsey_fire shovel_creek_fire
 """
 
 import argparse
@@ -49,7 +54,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 from scipy import stats
 
-from constants import ALL_FIRES, FIRE_PERIMETERS_DIR, FIRE_YEAR_CONFIG, FIRES, GRID_CRS, INTERIM_DIR, PROCESSED_DIR
+from constants import ALL_FIRES, FIRE_PERIMETERS_DIR, FIRE_YEAR_CONFIG, FIRES, GRID_CRS, INTERIM_DIR, PROCESSED_DIR, fire_group
 from constants import CLAY_EXPECTED_PATCHES, CLAY_PRODUCTS, CLAY_QA_COLUMN, TESSERA_EXPECTED_PIXELS, TESSERA_PRODUCTS
 from grid import load_grid
 from export_a480 import PRODUCTS as EE_PRODUCTS
@@ -79,7 +84,7 @@ YEARS = list(range(2017, 2026))  # TESSERA has 2025; absent files are reported, 
 
 
 def fire_years(fire_key: str) -> list[int]:
-    """Years checked: YEARS for the five, the primary pair (all_years) for a held-out fire (014)."""
+    """Years checked: YEARS for the five, the primary pair (all_years) for a held-out (014) or stress (019) fire."""
     return YEARS if fire_key in FIRES else list(ALL_FIRES[fire_key]["all_years"])
 
 
@@ -282,16 +287,20 @@ def severity_r(products: list[str]) -> pd.DataFrame:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Sanity checks for the a480 outputs (AlphaEarth, NDVI, TESSERA).")
     parser.add_argument("--out-dir", type=Path, default=None,
-                        help=f"Default {OUT_DIR}, or {OUT_DIR / 'held_out'} when a held-out fire is checked.")
+                        help=f"Default {OUT_DIR}, or {OUT_DIR}/held_out or {OUT_DIR}/stress for those fires.")
     parser.add_argument("--staging", action="store_true", help=f"Check the staged run in {STAGING_DIR}.")
     parser.add_argument("--fire", nargs="+", choices=list(ALL_FIRES), default=list(FIRES),
-                        help="Fires to check (default: the five). Held-out fires get coverage checks only.")
+                        help="Fires to check (default: the five). Held-out and stress fires get coverage checks only.")
     args = parser.parse_args()
     global ROOT, CHECK_FIRES
     CHECK_FIRES = args.fire
+    groups = {fire_group(f) for f in CHECK_FIRES}
+    if len(groups) > 1:
+        raise SystemExit(f"Check one group at a time (five, held_out, stress); got {sorted(groups)}")
+    group = groups.pop()
     held_out = [f for f in CHECK_FIRES if f not in FIRES]
     if args.out_dir is None:
-        args.out_dir = OUT_DIR / "held_out" if held_out else OUT_DIR
+        args.out_dir = OUT_DIR if group == "five" else OUT_DIR / group
     if args.staging:
         ROOT = STAGING_DIR
         args.out_dir = args.out_dir / "staging"
@@ -315,8 +324,9 @@ def main() -> None:
         print(present.pivot_table(index="fire", columns="product", values="empty", aggfunc="sum").to_string())
         plot_n_pixels(args.out_dir / "n_pixels_hist.png", list(present["product"].unique()))
 
-    if held_out:  # decision 014 rule 3: no change or r vs dNBR on held-out fires here
-        print(f"\nHeld-out fire(s) {held_out}: coverage only; cosine maps and r vs dNBR skipped (014).")
+    if held_out:  # 014 rule 3 (held-out) / 019's gate (stress): no change or r vs dNBR here
+        rule = "014" if group == "held_out" else "019"
+        print(f"\n{group} fire(s) {held_out}: coverage only; cosine maps and r vs dNBR skipped ({rule}).")
         logger.info(f"Wrote {args.out_dir}/")
         return
 

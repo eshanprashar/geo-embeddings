@@ -28,6 +28,8 @@ Usage (from the project root):
     python src/data/export_s2_clay.py --export --fire camp_fire --recipe A B
     python src/data/export_s2_clay.py --inventory --fire held_out    # held-out fires (014) → inventory_*_held_out.csv
     python src/data/export_s2_clay.py --export --fire held_out --recipe A   # only where A qualifies
+    python src/data/export_s2_clay.py --inventory --fire stress      # stress-test fires (019) → inventory_*_stress.csv
+    python src/data/export_s2_clay.py --export --fire stress --recipe A     # only where A qualifies
     python src/data/export_s2_clay.py --event-inventory              # decision 016 dates (Camp)
     python src/data/export_s2_clay.py --export --fire camp_fire --recipe Epre Epost
     python src/data/export_s2_clay.py --status
@@ -66,11 +68,12 @@ from constants import (
     ALL_FIRES,
     FIRES,
     GEE_PROJECT,
-    HELD_OUT_FIRES,
+    FIRE_GROUPS,
     GRID_CRS,
     PROCESSED_DIR,
     S2_CLOUD_SCORE,
     S2_SR,
+    fire_group,
 )
 from grid import grid_to_crs, load_grid
 from utils import get_utm_epsg
@@ -350,18 +353,21 @@ def candidate_dates(fire_key: str, year: int) -> tuple[date, date]:
 
 def inventory_paths(fires: list[str]) -> tuple[str, str]:
     """
-    (dates, pairs) inventory CSVs. The held-out fires (decision 014) get their own files,
-    so a held-out run never overwrites the five fires' inventory; mixing the two is refused.
+    (dates, pairs) inventory CSVs. The held-out fires (decision 014) and the stress-test
+    fires (019) get their own files (`_held_out`, `_stress`), so their runs never overwrite
+    the five fires' inventory; mixing groups in one run is refused.
     """
-    held_out = [f in HELD_OUT_FIRES for f in fires]
-    if any(held_out) and not all(held_out):
-        raise SystemExit("Run the inventory for the five fires and for held-out fires separately (014).")
-    suffix = "_held_out" if all(held_out) else ""
+    groups = {fire_group(f) for f in fires}
+    if len(groups) > 1:
+        raise SystemExit(f"Run the inventory for one group at a time (five, held_out, stress); got {sorted(groups)}")
+    group = groups.pop()
+    suffix = "" if group == "five" else f"_{group}"
     return f"{QA_DIR}/inventory_dates{suffix}.csv", f"{QA_DIR}/inventory_pairs{suffix}.csv"
 
 
 def inventory(fires: list[str], scale: int = GROUP_SCALE_M) -> pd.DataFrame:
     """Clear fraction over the ring for every date within ±30 days of the target, per primary fire-year."""
+    inventory_paths(fires)  # refuse a mixed-group run before any Earth Engine work
     rows = []
     for fire_key in fires:
         fr = frame(fire_key)
@@ -593,8 +599,8 @@ def quicklook(rec: dict, out_dir: str = f"{QA_DIR}/quicklooks") -> str:
 # ---------------------------------------------------------------------------
 def main() -> None:
     p = argparse.ArgumentParser(description="Sentinel-2 imagery for Clay (decision 003).")
-    p.add_argument("--fire", choices=[*ALL_FIRES, "all", "held_out"], default="all",
-                   help="One fire, 'all' (the five) or 'held_out' (the held-out fires, 014).")
+    p.add_argument("--fire", choices=[*ALL_FIRES, "all", *FIRE_GROUPS], default="all",
+                   help="One fire, 'all' (the five), 'held_out' (the held-out fires, 014) or 'stress' (019).")
     p.add_argument("--years", type=int, nargs="+", default=None)
     p.add_argument("--recipe", nargs="+", choices=["A", "B", "Epre", "Epost"], default=["B"])
     p.add_argument("--frames", action="store_true", help="Print the export frame per fire.")
@@ -609,7 +615,7 @@ def main() -> None:
     p.add_argument("--quicklooks", action="store_true")
     args = p.parse_args()
 
-    fires = {"all": list(FIRES), "held_out": list(HELD_OUT_FIRES)}.get(args.fire, [args.fire])
+    fires = {"all": list(FIRES), **{g: list(d) for g, d in FIRE_GROUPS.items()}}.get(args.fire, [args.fire])
     if args.frames:
         for f in fires:
             fr = frame(f)
@@ -643,8 +649,9 @@ def main() -> None:
             print(f"{fire:18s} {year}: {len(g):2d} dates, best {b['date']} ({b['offset_days']:+d} d) "
                   f"clear {b['clear']:.1%}")
         print(pairs.round(3).to_string(index=False))
-        if fires[0] in HELD_OUT_FIRES:
-            # 014: each held-out fire qualifies for A on its own or is out for Clay; B is never substituted
+        if fire_group(fires[0]) != "five":
+            # 014 / 019: each held-out or stress fire qualifies for A on its own or is out for Clay;
+            # B is never substituted
             for r in pairs.itertuples():
                 print(f"{r.fire:24s} recipe A qualifies: {r.qualifies} → "
                       f"{'Clay recipe A' if r.qualifies else 'Clay left out for this fire (014)'}")
@@ -677,13 +684,14 @@ def main() -> None:
                 meta = {"clear_frac_ring": ring_summary(f, image, "clear")}
                 export(f, CLAY_EVENT_YEAR[f], recipe, [day], meta, args.dry_run)
     elif args.export:
-        if any(f in HELD_OUT_FIRES for f in fires) and set(args.recipe) != {"A"}:
-            raise SystemExit("Held-out fires (014) use recipe A only: pass --recipe A")
+        if any(fire_group(f) != "five" for f in fires) and set(args.recipe) != {"A"}:
+            raise SystemExit("Held-out (014) and stress (019) fires use recipe A only: pass --recipe A")
         pairs_path = inventory_paths(fires)[1]
         pairs = pd.read_csv(pairs_path).set_index("fire") if os.path.exists(pairs_path) else None
         for f in fires:
-            if f in HELD_OUT_FIRES and pairs is not None and f in pairs.index and not pairs.loc[f, "qualifies"]:
-                logger.warning(f"{f}: recipe A does not qualify, so Clay is left out for this fire (014); not exporting")
+            if fire_group(f) != "five" and pairs is not None and f in pairs.index and not pairs.loc[f, "qualifies"]:
+                logger.warning(f"{f}: recipe A does not qualify, so Clay is left out for this fire (014/019); "
+                               "not exporting")
                 continue
             pre, post = FIRE_YEAR_CONFIG[f]["primary"]
             for year in args.years or [pre, post]:
