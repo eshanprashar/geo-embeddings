@@ -1,6 +1,6 @@
 # 019: Stress-test fires Woolsey and Shovel Creek: the Marshall extent claim, pre-registered
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-02)
 **Date:** 2026-12-02 · **Issue:** #111 · **Builds on:** 001 (grid), 003 (Clay recipe A, target-date rule), 004 (other-fire rule), 006 (NDVI window), 007 (labels), 008 (TESSERA v1.1), 009 (severity r, shared set, block bootstrap), 010 (Clay inference), 013 (extent tests), 014 (held-out pattern), 015 (same-scene S2 index), 017 (reading rule)
 
 These rules are fixed before any number exists for either fire. What has been looked at so far (pre-checks on #111, 2026-12-02): MTBS metadata, other MTBS perimeters near each ring, the water share of each ring, and Sentinel-2 clear dates. None of these compares a feature with a label or shows change.
