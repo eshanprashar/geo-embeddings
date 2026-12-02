@@ -41,6 +41,13 @@ Track cosine distance to the pre-fire baseline annually from the fire year throu
 | Moose | ID | 2022 | 142K | Northern Rockies mixed conifer |
 | Schneider Springs | WA | 2021 | 115K | Eastern Cascades dry conifer |
 
+**Stress-test fires** (decision 019; talk only, never in medians, the poster or held-out tables): a pre-registered, training-free test of the Marshall extent result (embedding AUC − ΔNDVI AUC > 0). In `STRESS_FIRES` (#112).
+
+| Fire | State | Year | Acres | Pair | Stresses |
+|------|-------|------|-------|------|----------|
+| Woolsey | CA | 2018 | 98K | 2018 → 2019 | Urban-edge structure loss; label from Dec Sentinel-2 scenes |
+| Shovel Creek | ID | 2021 | 110K | 2020 → 2022 | Grass regrowth before the post year |
+
 All years span 2017–2024 (full AlphaEarth embedding availability).
 
 ---
