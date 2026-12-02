@@ -134,7 +134,7 @@ geo-embeddings/
 │       ├── clay_event_camp.py       # Event-timed Clay pair vs summer pair at Camp: severity r, extent AUC, control contrast, poster panel (decision 016)
 │       ├── scale_240.py             # 240 m vs 480 m product ranking (decision 018): coverage counts, training-free r / AUC at both levels, paired change in product − AlphaEarth → results/scale_240/
 │       ├── results_table.py         # One poster results table (block × fire × product × metric) read from results/, with a self-check (#101) → results/poster_table/
-│       ├── check_a480.py            # a480 AE/NDVI/TESSERA/Clay coverage, n_pixels, Camp maps + go/no-go panel, r vs dNBR
+│       ├── check_a480.py            # a480 AE/NDVI/TESSERA/Clay/s2a coverage, n_pixels, Camp maps + go/no-go panel, r vs dNBR
 │       └── plot_extraction_paths.py # How AE / TESSERA / Clay pixels reach the grid
 │
 ├── notebooks/                       # Exploration only

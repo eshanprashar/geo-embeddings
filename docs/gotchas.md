@@ -214,6 +214,8 @@ Per-tile products on the a480 grid are `data/processed/{product}/{fire}_{year}_a
 
 Clay (#26) adds `n_nan_patches` and a QA column whose name depends on the recipe: `clear_frac` in `clay/` (recipe A) and `n_obs_mean` in `clay_b/` (recipe B, Camp only). `clay_b` is a sensitivity product: never compute a distance between `clay` and `clay_b` embeddings.
 
+An Earth Engine index product has one column per band and statistic, not `embedding_*`: `ndvi/` has `ndvi, ndvi_std, …`, and `s2a/` (decision 015) has two bands, `nbr*` and `ndvi*`, plus `clear_frac`. Derive column names from `export_a480.PRODUCTS[p]["bands"]` and `EXTRA_BANDS`, never from an ndvi/embedding switch: `check_a480.py` hard-coded that switch and crashed on every default run from #78 (21 Nov) until #106 (`check_a480.product_columns()`). A new product in `PRODUCTS` reaches every script that loops over it.
+
 `clay_event/` (#45, decision 016) breaks the `{fire}_{year}` pattern: both images of Camp's event-timed pair are from 2018, so the files are `camp_fire_pre_a480.parquet` and `camp_fire_post_a480.parquet` (the `year` column is 2018 in both). Read them through `severity_a480.product_path(product, fire, key)` with `pair_keys()`, not by building `{fire}_{year}` paths yourself; a loop over `post_years()` finds nothing for `clay_event`.
 
 ### AlphaEarth vs TESSERA embedding schema mismatch
