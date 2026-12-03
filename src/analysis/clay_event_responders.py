@@ -3,14 +3,16 @@ clay_event_responders.py — Camp's event-timed Clay pair against responders' ma
 
 Decision 016 scored the event-timed pair (clay_event: 2018-11-06 → 2018-12-31) against MTBS's
 extended assessment (Landsat, Jul 2018 → Jul 2019). This script scores the same two Clay pairs
-(clay_event, and the summer pair clay recipe A) against three labels on one tile set:
+(clay_event, and the summer pair clay recipe A) against four labels on one tile set:
 
-  sbs   BAER soil burn severity, tile mean class (main row; Sentinel-2, post scene ≤ 21 Nov 2018)
-  ravg  RAVG initial assessment, CBI-4 tile mean class (Landsat 8, 7 Dec 2017 → 10 Dec 2018)
-  mtbs  MTBS extended assessment, dnbr_mean (decision 007)
+  sbs        BAER soil burn severity, tile mean class (main row; Sentinel-2, 10 → 18 Nov 2018
+             as stated by WERT, dates unverified)
+  ravg       RAVG initial assessment, tile mean continuous CBI (Landsat 8, 7 Dec 2017 → 10 Dec 2018)
+  ravg_dnbr  the same RAVG assessment's dNBR, tile mean: MTBS's index on other dates
+  mtbs       MTBS extended assessment, dnbr_mean (decision 007)
 
 Tile set (020): 016's scored tiles (Camp's headline shared tiles that clay_event covers),
-inside the perimeter, with all three labels covered. Spearman ρ is the main measure, Pearson r
+inside the perimeter, with every label covered. Spearman ρ is the main measure, Pearson r
 beside it, overall and per pre-fire cover class (016's NDVI classes). One set of resampled
 5.76 km blocks per tile set serves every label and both pairs, so event − summer and
 label − label differences are paired. Extent: AUC burned (per label) vs 013's clean controls.
@@ -19,6 +21,9 @@ Expectation (020), read with 017's words on Spearman ρ:
   (a) event pair  ρ(SBS) − ρ(MTBS)            above 0
   (b) summer pair ρ(MTBS) − ρ(SBS)            at least 0
   (c) event pair  ρ(SBS) on grass/open tiles  above 0
+Reported with a direction, not read:
+  (d) event pair  ρ(RAVG dNBR) − ρ(MTBS)      above 0
+  (e) event pair  ρ(RAVG dNBR) on grass/open  above 0
 
 Outputs (results/clay_event_responders/):
   table.md, severity.csv, extent.csv, readout.csv, label_agreement.csv, counts.csv
@@ -57,9 +62,10 @@ FIRE = ce.FIRE
 BASE, EVENT = ce.BASE, ce.EVENT
 DIFF = "event-summer"
 PAIR_NAME = {EVENT: "event", BASE: "summer", DIFF: "event − summer"}
-LABELS = ["sbs", "ravg", "mtbs"]
-LABEL_NAME = {"sbs": "BAER SBS", "ravg": "RAVG CBI-4", "mtbs": "MTBS dNBR"}
-LABEL_Y = {"sbs": "sbs_class_mean", "ravg": "ravg_class_mean", "mtbs": "dnbr_mean"}
+LABELS = ["sbs", "ravg", "ravg_dnbr", "mtbs"]
+LABEL_NAME = {"sbs": "BAER SBS", "ravg": "RAVG CBI", "ravg_dnbr": "RAVG dNBR", "mtbs": "MTBS dNBR"}
+LABEL_Y = {"sbs": "sbs_class_mean", "ravg": "ravg_cbi_mean", "ravg_dnbr": "ravg_dnbr_mean", "mtbs": "dnbr_mean"}
+EXTENT_LABELS = ["sbs", "ravg", "mtbs"]   # burned per label; RAVG's from its CBI-4 classes, so not repeated for dNBR
 MTBS_DATES = "Landsat, 2018-07-19 → 2019-07-22"
 BURNED_SHARE = 0.5                 # 020: burned = share of classes 2–4 >= 0.5 (MTBS: 013's burned_frac rule)
 COVERS = ["all"] + ce.COVER_LABELS
@@ -68,11 +74,14 @@ MAIN = "spearman"
 OUT_DIR = Path("results/clay_event_responders")
 DECISION = Path(__file__).resolve().parents[2] / "docs" / "decisions" / "020-event-pair-vs-responder-maps.md"
 
-# Expectation rows of decision 020: (id, pair, plus label, minus label or None, cover, expected direction)
+# Rows of decision 020: (id, pair, plus label, minus label or None, cover, expected direction, read).
+# (a)–(c) are the expectation; (d)–(e) carry a stated direction but are reported, not read.
 EXPECTATION = [
-    ("a", EVENT, "sbs", "mtbs", "all", "above"),
-    ("b", BASE, "mtbs", "sbs", "all", "at_least"),
-    ("c", EVENT, "sbs", None, "grass/open", "above"),
+    ("a", EVENT, "sbs", "mtbs", "all", "above", True),
+    ("b", BASE, "mtbs", "sbs", "all", "at_least", True),
+    ("c", EVENT, "sbs", None, "grass/open", "above", True),
+    ("d", EVENT, "ravg_dnbr", "mtbs", "all", "above", False),
+    ("e", EVENT, "ravg_dnbr", None, "grass/open", "above", False),
 ]
 
 
@@ -85,7 +94,10 @@ def decision_accepted() -> bool:
 # Per-tile table
 # ---------------------------------------------------------------------------
 def responder_labels(tile_ids: np.ndarray) -> pd.DataFrame:
-    """SBS and RAVG tile columns (grid order): {label}_class_mean, _share_burned, _n, _ok."""
+    """
+    SBS and RAVG tile columns (grid order): {label}_class_mean, _share_burned, _share_mod_high, _n,
+    _ok; RAVG also ravg_cbi_mean, ravg_dnbr_mean and ravg_dnbr_ok (dNBR on >= 90% of 256 pixels).
+    """
     out = {}
     for label in ("sbs", "ravg"):
         path = RESPONDERS_DIR / f"{FIRE}_{label}_a480.parquet"
@@ -98,7 +110,12 @@ def responder_labels(tile_ids: np.ndarray) -> pd.DataFrame:
         out[f"{label}_share_burned"] = d["share_burned"].to_numpy(float)
         out[f"{label}_share_mod_high"] = d["share_mod_high"].to_numpy(float)
         out[f"{label}_n"] = d["n_pixels"].to_numpy(int)
-        out[f"{label}_ok"] = d["n_pixels"].to_numpy() >= GRID_COVERAGE_MIN * RESPONDER_LABELS[label]["expected"]
+        need = GRID_COVERAGE_MIN * RESPONDER_LABELS[label]["expected"]
+        out[f"{label}_ok"] = d["n_pixels"].to_numpy() >= need
+        if label == "ravg":
+            out["ravg_cbi_mean"] = d["cbi_mean"].to_numpy(float)
+            out["ravg_dnbr_mean"] = d["dnbr_mean"].to_numpy(float)
+            out["ravg_dnbr_ok"] = d["n_dnbr"].to_numpy() >= need
     return pd.DataFrame(out)
 
 
@@ -122,9 +139,10 @@ def load(with_distances: bool) -> pd.DataFrame:
 
 
 def severity_set(df: pd.DataFrame) -> np.ndarray:
-    """020's severity tile set: 016's scored tiles, inside the perimeter, all three labels covered."""
+    """020's severity tile set: 016's scored tiles, inside the perimeter, every label covered."""
     return (df["scored_016"].to_numpy(bool) & df["inside_perimeter"].to_numpy(bool)
-            & df["mtbs_ok"].to_numpy(bool) & df["sbs_ok"].to_numpy(bool) & df["ravg_ok"].to_numpy(bool))
+            & df["mtbs_ok"].to_numpy(bool) & df["sbs_ok"].to_numpy(bool)
+            & df["ravg_ok"].to_numpy(bool) & df["ravg_dnbr_ok"].to_numpy(bool))
 
 
 def tile_sets(df: pd.DataFrame) -> dict[str, np.ndarray]:
@@ -137,7 +155,7 @@ def counts(df: pd.DataFrame) -> pd.DataFrame:
     inside016 = df["scored_016"].to_numpy(bool) & df["inside_perimeter"].to_numpy(bool) & df["mtbs_ok"].to_numpy(bool)
     steps = [("016 scored, inside, MTBS ok", inside016),
              ("+ SBS covered", inside016 & df["sbs_ok"].to_numpy(bool)),
-             ("+ RAVG covered (020 severity set)", severity_set(df)),
+             ("+ RAVG CBI and dNBR covered (020 severity set)", severity_set(df)),
              (f"+ event clear_frac >= {ce.CLEAR_MIN}", tile_sets(df)[f"clear_frac >= {ce.CLEAR_MIN}"])]
     rows = []
     for name, m in steps:
@@ -214,7 +232,7 @@ def readout(sv: pd.DataFrame, boots: dict) -> pd.DataFrame:
     rows = []
     for tiles in tile_sets_names(sv):
         for method in METHODS:
-            for rid, pair, plus, minus, cover, expected in EXPECTATION:
+            for rid, pair, plus, minus, cover, expected, read in EXPECTATION:
                 key = (tiles, cover, method)
                 pick = lambda lab: sv[(sv["tiles"] == tiles) & (sv["cover"] == cover) & (sv["method"] == method)  # noqa: E731
                                       & (sv["label"] == lab) & (sv["pair"] == PAIR_NAME[pair])].iloc[0]
@@ -230,7 +248,7 @@ def readout(sv: pd.DataFrame, boots: dict) -> pd.DataFrame:
                              "expected": {"above": "above 0", "at_least": "at least 0"}[expected],
                              "estimate": est, "lo": lo, "hi": hi, "n": int(pick(plus)["n"]),
                              "reading": reading(lo, hi, expected),
-                             "read": tiles == "all" and method == MAIN})
+                             "read": read and tiles == "all" and method == MAIN})
     return pd.DataFrame(rows)
 
 
@@ -249,7 +267,7 @@ def extent(df: pd.DataFrame) -> pd.DataFrame:
     rows = []
     for tiles, keep in (("all", np.ones(len(df), bool)),
                         (f"clear_frac >= {ce.CLEAR_MIN}", df["event_clear_min"].to_numpy(float) >= ce.CLEAR_MIN)):
-        for label in LABELS:
+        for label in EXTENT_LABELS:
             if label == "mtbs":
                 pos = df["group"].to_numpy() == "burned"
             else:
@@ -300,8 +318,8 @@ def _ci(est: float, lo: float, hi: float, signed: bool = False) -> str:
 
 
 def label_dates() -> dict[str, str]:
-    return {"sbs": RESPONDER_LABELS["sbs"]["dates"][FIRE], "ravg": RESPONDER_LABELS["ravg"]["dates"][FIRE],
-            "mtbs": MTBS_DATES}
+    ravg = RESPONDER_LABELS["ravg"]["dates"][FIRE]
+    return {"sbs": RESPONDER_LABELS["sbs"]["dates"][FIRE], "ravg": ravg, "ravg_dnbr": ravg, "mtbs": MTBS_DATES}
 
 
 def severity_md(sv: pd.DataFrame, tiles: str, method: str, covers: list[str]) -> list[str]:
@@ -319,12 +337,23 @@ def severity_md(sv: pd.DataFrame, tiles: str, method: str, covers: list[str]) ->
     return lines
 
 
+def agreement_md(la: pd.DataFrame) -> list[str]:
+    pairs = [(a, b) for i, a in enumerate(LABELS) for b in LABELS[i + 1:]]
+    head = (["Cover", "n"] + [f"{LABEL_NAME[a]}–{LABEL_NAME[b]}" for a, b in pairs]
+            + [f"median {LABEL_NAME[lab]}" for lab in LABELS])
+    lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    for _, r in la.iterrows():
+        lines.append(f"| {r['cover']} | {r['n']} | " + " | ".join(f"{r[f'rho_{a}_{b}']:.3f}" for a, b in pairs) + " | "
+                     + " | ".join(f"{r[f'median_{lab}']:.3g}" for lab in LABELS) + " |")
+    return lines
+
+
 def write_md(sv: pd.DataFrame, ex: pd.DataFrame, ro: pd.DataFrame, la: pd.DataFrame, ct: pd.DataFrame,
              dates: dict[str, list[str]], path: Path) -> None:
     clear = f"clear_frac >= {ce.CLEAR_MIN}"
     L = ["# Camp: event-timed Clay pair vs responders' maps (decision 020, #120)", "",
          f"Event pair {' → '.join(dates[EVENT])}; summer pair {' → '.join(dates[BASE])}. "
-         "Tiles: 016's scored tiles inside the perimeter with SBS, RAVG and MTBS all covered. "
+         "Tiles: 016's scored tiles inside the perimeter with SBS, RAVG (CBI and dNBR) and MTBS all covered. "
          "95% CIs: 5.76 km spatial block bootstrap, 2,000 resamples, seed 29, one set of resampled blocks per "
          "tile set shared by every label and pair (differences are paired). Talk only; 016's numbers are unchanged.", "",
          "## Readout (decision 020, Spearman ρ, all tiles; 017's words)", "",
@@ -333,11 +362,13 @@ def write_md(sv: pd.DataFrame, ex: pd.DataFrame, ro: pd.DataFrame, la: pd.DataFr
         L.append(f"| ({r['row']}) | {r['comparison']} | {r['cover']} | {r['n']} | {r['expected']} | "
                  f"{_ci(r['estimate'], r['lo'], r['hi'], signed=True)} | **{r['reading']}** |")
     other = ro[~ro["read"]]
-    L += ["", "Same rows, reported and not read:", "",
-          "| Tiles | Measure | Row | Estimate [95% CI] | Reading |", "|---|---|---|---|---|"]
+    L += ["", "Reported and not read: rows (a)–(c) by Pearson and on clear tiles; rows (d)–(e), "
+          "RAVG's dNBR (MTBS's index from a Dec 2017 → Dec 2018 Landsat pair) against the event pair:", "",
+          "| Tiles | Measure | Row | Comparison | Cover | Expected | Estimate [95% CI] | Reading |",
+          "|---|---|---|---|---|---|---|---|"]
     for _, r in other.iterrows():
-        L.append(f"| {r['tiles']} | {r['method']} | ({r['row']}) | {_ci(r['estimate'], r['lo'], r['hi'], signed=True)} | "
-                 f"{r['reading']} |")
+        L.append(f"| {r['tiles']} | {r['method']} | ({r['row']}) | {r['comparison']} | {r['cover']} | {r['expected']} | "
+                 f"{_ci(r['estimate'], r['lo'], r['hi'], signed=True)} | {r['reading']} |")
     L += ["", "## Severity, Spearman ρ of cosine distance with each label (main)", ""]
     L += severity_md(sv, "all", "spearman", COVERS)
     L += ["", "## Severity, Pearson r (reported)", ""]
@@ -345,7 +376,7 @@ def write_md(sv: pd.DataFrame, ex: pd.DataFrame, ro: pd.DataFrame, la: pd.DataFr
     L += ["", f"## Severity, Spearman ρ without tiles whose event {clear.replace('>=', '<').replace(' < ', ' below ')} (reported)", ""]
     L += severity_md(sv, clear, "spearman", ["all"])
     L += ["", "## Extent AUC, burned (per label) vs 013's clean controls, 016's scored tiles", "",
-          "Burned: SBS / RAVG share of classes 2–4 ≥ 0.5; MTBS 013's `burned_frac >= 0.5`.", "",
+          "Burned: SBS / RAVG (its CBI-4 classes) share of classes 2–4 ≥ 0.5; MTBS 013's `burned_frac >= 0.5`.", "",
           "| Label | Tiles | n burned / control | Event pair | Summer pair | Event − summer |", "|---|---|---|---|---|---|"]
     for (tiles, label), t in ex.groupby(["tiles", "label"], sort=False):
         t = t.set_index("pair")
@@ -353,12 +384,8 @@ def write_md(sv: pd.DataFrame, ex: pd.DataFrame, ro: pd.DataFrame, la: pd.DataFr
         L.append(f"| {LABEL_NAME[label]} | {tiles} | {int(e['n_burned'])} / {int(e['n_control'])} | "
                  f"{_ci(e['auc'], e['lo'], e['hi'])} | {_ci(s['auc'], s['lo'], s['hi'])} | "
                  f"{_ci(dd['auc'], dd['lo'], dd['hi'], signed=True)} |")
-    L += ["", "## Labels against each other (Spearman ρ, same tiles, no distances)", "",
-          "| Cover | n | SBS–RAVG | SBS–MTBS | RAVG–MTBS | median SBS class | median RAVG class | median MTBS dNBR |",
-          "|---|---|---|---|---|---|---|---|"]
-    for _, r in la.iterrows():
-        L.append(f"| {r['cover']} | {r['n']} | {r['rho_sbs_ravg']:.3f} | {r['rho_sbs_mtbs']:.3f} | {r['rho_ravg_mtbs']:.3f} | "
-                 f"{r['median_sbs']:.2f} | {r['median_ravg']:.2f} | {r['median_mtbs']:.0f} |")
+    L += ["", "## Labels against each other (Spearman ρ, same tiles, no distances)", ""]
+    L += agreement_md(la)
     L += ["", "## Tiles", "", "| Step | All | " + " | ".join(ce.COVER_LABELS) + " |",
           "|---|---|" + "---|" * len(ce.COVER_LABELS)]
     for _, r in ct.iterrows():

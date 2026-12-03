@@ -463,11 +463,15 @@ EXPECTED_N_PIXELS = {
 S2_LABEL_DATES = {
     "woolsey_fire": {2017: "2017-12-15", 2018: "2018-12-15"},  # S2B / S2A, tiles 11SLT + 11SLU
 }
-# Responders' maps (decision 020, #120): rapid post-fire labels for Camp, exported from
-# USFS image services and put on the a480 grid by src/data/responders.py. Camp only,
-# talk only; never a headline label. `valid` = class codes that count as pixels; the
-# rest (nodata, outside perimeter, unmappable) are dropped. `burned` = classes 2-4,
-# `mod_high` = classes 3-4.
+# Responders' maps (decision 020, #120): rapid post-fire labels for Camp, put on the a480
+# grid by src/data/responders.py. Camp only, talk only; never a headline label.
+#   sbs   exported from the USFS image service (`service`, `raster_id`). `valid` = classes 1-4;
+#         nodata (15), 0 are dropped.
+#   ravg  the per-fire RAVG bundle from the Burn Severity Portal, downloaded by hand (`bundle`,
+#         `prefix`): continuous CBI (from RdNBR), dNBR and the bundle's CBI-4 classes, all 30 m
+#         on the MTBS lattice. `valid` = CBI is not `nodata` (the dNBR file's own nodata tag, 0,
+#         is wrong: real 0s occur inside the fire).
+# `burned` = classes 2-4, `mod_high` = classes 3-4.
 _IIPP = "https://imagery.geoplatform.gov/iipp/rest/services/Fire_Aviation"
 RESPONDERS_RAW_DIR = DATA_ROOT / "raw" / "responders"
 RESPONDERS_DIR = PROCESSED_DIR / "responders"
@@ -476,11 +480,15 @@ RESPONDER_LABELS = {
         "service": f"{_IIPP}/USFS_EDW_BAER_SoilBurnSeverityClassification/ImageServer",
         "raster_id": {"camp_fire": 3333},          # camp_sbs.tif (SBS_2018/ca3982012144020181108_sbs)
         "crs": "EPSG:26910", "pixel_m": 20, "expected": 576,
-        "dates": {"camp_fire": "Sentinel-2; scene dates not found; post scene on or before 2018-11-21"},
+        # WERT report (UC ANR 304942), Appendix E. Neither date has a Sentinel-2 acquisition over
+        # the fire (nearest: 9, 11, 14, 16, 19 Nov), and 10 Nov is after ignition (decision 020).
+        "dates": {"camp_fire": "Sentinel-2, 2018-11-10 -> 2018-11-18 as stated by WERT (dates unverified)"},
     },
-    "ravg": {  # RAVG initial assessment, 2018 national CBI-4 mosaic (0 outside perimeter, 9 unmappable)
-        "service": f"{_IIPP}/USFS_EDW_RAVG_CompositeBurnIndex/ImageServer",
-        "raster_id": {"camp_fire": 7},             # ravg_2018_cbi4
+    "ravg": {  # RAVG initial assessment, per-fire bundle (USGS WFS pre_id / post_id 804403220171207 / ...20181210)
+        "bundle": {"camp_fire": RESPONDERS_RAW_DIR / "camp_fire" / "ravg_bundle"},
+        "prefix": {"camp_fire": "ravg_ca3982012144020181108_10008952_20171207_20181210"},
+        "layers": {"cbi": "rdnbr_cbi", "dnbr": "dnbr", "cls": "rdnbr_cbi4"},
+        "nodata": -32768,
         "crs": "EPSG:5070", "pixel_m": 30, "expected": 256,
         "dates": {"camp_fire": "Landsat 8 p44r32, 2017-12-07 -> 2018-12-10"},
     },
