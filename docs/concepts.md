@@ -627,6 +627,45 @@ Held-out fires, severity (target: MTBS dNBR; predictors as in the experiment 8 t
 - *A 10-fire median with the stress fires:* the problem is not their share but how they were chosen. They were picked because ΔNDVI fails there, so including them biases the summary, however few they are.
 - *"Trained on the held-out fire":* any of its tiles used in fitting the scaler, the PCA, the penalty or the coefficients. In experiment 8 all four come from the five only. Leave-one-fire-out over all eight is a valid but different design; the three would then no longer be untouched.
 
+### Round 4 (2026-12-03)
+
+**Highlights kept for the poster and slides (user, 2026-12-03)**
+1. *The embedding year matters as much as the model* (fire-year table, "Experiments 8–9: second pass"). Extended to nine fires by #123 / decision 021 for the talk.
+2. *ΔNDVI's predictions are compressed on a new fire.* Leave-one-fire-out slope of predicted on observed dNBR: ΔNDVI 0.53–0.78 at 480 m, embeddings 0.89–1.0. ΔNDVI ranks tiles as well as embeddings, but under-predicts high severity and over-predicts low severity.
+3. *Clay's gain is its input, not its model.* It adds over Landsat ΔNDVI and over S2 ΔNDVI (same scenes, no SWIR), but not over S2 ΔNBR (same scenes, with SWIR). Open question: AlphaEarth and TESSERA also see SWIR in training, so why don't they carry it? One plausible reason is that their output is an annual summary.
+
+**Where was logistic regression used?** In experiment 3 (004), the extent model. Target: burned (1) vs clean control (0). Predictors: PCs of the embedding difference vector. Model: P(burned) = 1 / (1 + e^−(β₀ + sᵀβ)). Metric: AUC. Experiment 4 (011) is severity only (Ridge, target dNBR, metric Δr).
+
+**Correction to the draft poster wording: Clay does add beyond ΔNDVI on the held-out fires** (Δr +0.033 Cameron Peak, +0.023 Moose, +0.004 Schneider Springs). Landsat ΔNDVI has no SWIR and is a summer median; Clay sees SWIR on scenes timed like the label's. Clay does not add beyond S2 ΔNBR on the same scenes. Revised wording:
+> *Trained on five fires, models predicted burn severity on three new fires well (R² 0.78–0.99), and so did a simple vegetation index (0.82–0.94). AlphaEarth and TESSERA added nothing beyond the index. Clay added a little, but no more than a shortwave-infrared index from the same satellite images. Which embedding came out on top changed from fire to fire.*
+
+**What "trained on the held-out fire" means, in symbols.** Training tiles i come from the five fires. Each has x_i (the difference vector, d dimensions) and y_i (MTBS dNBR).
+
+| Step | Computed from the training tiles | Uses labels y? |
+|---|---|---|
+| 1. Scaler | μ = mean of x_i, σ = sd of x_i; z_i = (x_i − μ) / σ | No |
+| 2. PCA | V_k = top-k eigenvectors of (1/n) Σ z_i z_iᵀ; s_i = V_kᵀ z_i | No |
+| 3. Penalty | λ: for each candidate, fit on four training fires, score on the fifth; keep the best average | Yes |
+| 4. Coefficients | (β₀, β) = argmin Σ (y_i − β₀ − s_iᵀβ)² + λ‖β‖² | Yes |
+
+A held-out tile enters only at the end: ŷ = β₀ + βᵀ V_kᵀ (x_new − μ) / σ. "Trained on the held-out fire" means any of the sums in steps 1–4 included its tiles. Steps 3–4 would leak its labels directly. Steps 1–2 leak no labels, but would bend the feature space toward the new fire's spread, which makes the test easier.
+
+**Where can results be shown across the nine fires?** The nine are the four large five-fire fires, the three held-out and the two stress fires. Marshall is the tenth and is shown alone.
+
+| # | Experiment | Held out | Stress | Across groups |
+|---|---|---|---|---|
+| 1 | Severity, training-free r | yes (017) | yes, after #113 (secondary) | Per-fire points side by side. A pooled median: never with the stress fires; five + held out only with an amendment to 014 rule 4 |
+| 2 | Extent, training-free AUC | yes | yes (019's main test) | Same as 1 |
+| 3 | Trained (004) | yes, trained on the five | no (019 is training-free) | Five-fire LOFO and held-out are both "a fire the model never saw": side by side for 7 fires |
+| 4 | Beyond ΔNDVI (011) | yes | no | Side by side for 7 |
+| 5 | Same-scene S2 (015) | yes | no (no `s2a`) | Side by side for 7 |
+| 6 | Fire-year pairs (002) | via #123 / 021 | via #123 / 021 | **The nine-fire dot plot**: x = share of E0 after ignition, y = Δr |
+| 7 | Event pair (016) | no | no | Camp only (and #120) |
+| 8 | Held-out readout | is the held-out group | – | – |
+| 9 | 240 m (018) | no | no | Five only |
+
+The rule: show every fire as its own point and never pool the stress fires, because they were chosen for ΔNDVI's failure. Fire timing earns a combined view in experiment 6 only; the primary pairs skip the fire year.
+
 **Can we evaluate without leaning on someone else's metric? (design discussion, 2026-12-02)**
 Not with zero reference: something has to say which ground burned. But the reference can be much weaker than a continuous index. From most to least assumption:
 
