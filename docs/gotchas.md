@@ -51,6 +51,9 @@ At Dixie, MTBS left the lake as −32768 fill, and 007's `n_valid >= 231` filter
 
 Woolsey's NDVI is short somewhere else: 82 tiles in 2018 and 206 in 2019 are below 90% full (19 and 38 inside the perimeter), in the inland half of the grid, not on the water. Their pixels have no clear Jun–Sep Landsat observation. Not investigated further (019's data rules are fixed); report n after the coverage filter.
 
+### Marshall's "0.37 → 0.37" NDVI is inside-perimeter tiles, not the burned group
+019 and `docs/concepts.md` quote Marshall's median summer NDVI as 0.37 → 0.37 (burned) and 0.37 → 0.40 (controls). That burned figure comes from tiles **inside the perimeter** with NDVI coverage (n = 108: 0.371 → 0.372). The 013 burned group the extent test actually scores (`burned_frac` ≥ 0.5, n = 75) gives 0.40 → 0.40. The gap (burned drop − control drop, +0.03) is the same either way. `held_out.py --fire-set stress` therefore reports both definitions (`ndvi_mechanism.csv`, column `definition`); its `--check` reproduces 0.37 → 0.37 with the inside-perimeter one (#113).
+
 ### Dixie's "clean controls" include other fires
 367 of Dixie's 4,513 clean control tiles overlap other MTBS fires from 2020–2021 (Sugar, Sheep, North Complex, Hog), and 420 have `dnbr_mean >= 200`. Embeddings see real change there. Before scoring extent, drop controls that overlap other MTBS perimeters in the pre-to-post window (`MTBS_PERIMETERS`). Camp, Creek, Marshall and Hermits Peak have ≤ 18 such tiles each (decision 007).
 
