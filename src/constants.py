@@ -463,4 +463,28 @@ EXPECTED_N_PIXELS = {
 S2_LABEL_DATES = {
     "woolsey_fire": {2017: "2017-12-15", 2018: "2018-12-15"},  # S2B / S2A, tiles 11SLT + 11SLU
 }
+# Responders' maps (decision 020, #120): rapid post-fire labels for Camp, exported from
+# USFS image services and put on the a480 grid by src/data/responders.py. Camp only,
+# talk only; never a headline label. `valid` = class codes that count as pixels; the
+# rest (nodata, outside perimeter, unmappable) are dropped. `burned` = classes 2-4,
+# `mod_high` = classes 3-4.
+_IIPP = "https://imagery.geoplatform.gov/iipp/rest/services/Fire_Aviation"
+RESPONDERS_RAW_DIR = DATA_ROOT / "raw" / "responders"
+RESPONDERS_DIR = PROCESSED_DIR / "responders"
+RESPONDER_LABELS = {
+    "sbs": {  # BAER soil burn severity: BARC from Sentinel-2 dNBR, field-adjusted; published 2018-11-21
+        "service": f"{_IIPP}/USFS_EDW_BAER_SoilBurnSeverityClassification/ImageServer",
+        "raster_id": {"camp_fire": 3333},          # camp_sbs.tif (SBS_2018/ca3982012144020181108_sbs)
+        "crs": "EPSG:26910", "pixel_m": 20, "expected": 576,
+        "dates": {"camp_fire": "Sentinel-2; scene dates not found; post scene on or before 2018-11-21"},
+    },
+    "ravg": {  # RAVG initial assessment, 2018 national CBI-4 mosaic (0 outside perimeter, 9 unmappable)
+        "service": f"{_IIPP}/USFS_EDW_RAVG_CompositeBurnIndex/ImageServer",
+        "raster_id": {"camp_fire": 7},             # ravg_2018_cbi4
+        "crs": "EPSG:5070", "pixel_m": 30, "expected": 256,
+        "dates": {"camp_fire": "Landsat 8 p44r32, 2017-12-07 -> 2018-12-10"},
+    },
+}
+RESPONDER_VALID_CLASSES = (1, 2, 3, 4)
+
 GRID_COVERAGE_MIN = 0.9
