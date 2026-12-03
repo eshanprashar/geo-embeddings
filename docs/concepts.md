@@ -584,7 +584,7 @@ That is why S2 ΔNBR reaches r 0.99: it nearly copies the label. Experiment 5 as
 | One median over 8 or 10 fires | **No** | 014 rule 4 and 019 forbid it. Stress fires were chosen *because* ΔNDVI fails there, so pooling them biases toward embeddings |
 | Pool all tiles into one r or AUC | **No** | Between-fire offsets dominate (Simpson's paradox), and Dixie's 17k tiles would outweigh Marshall's 300 |
 
-**Experiment 9 Tier 2: does combining matter more at finer scales?** No; an earlier line here said so from Camp alone. Tier 2 ran at all five fires. Gain in leave-one-fire-out R² from adding each embedding to ΔNDVI (480 m / 240 m):
+**Experiment 9 Tier 2: does combining matter more at finer scales?** No; an earlier line here said so from Camp alone. Tier 2 ran at all five fires. Severity (target: MTBS dNBR). Gain in leave-one-fire-out R² from adding each embedding to ΔNDVI (480 m / 240 m):
 
 | Fire | + AlphaEarth | + TESSERA | + Clay | ΔNDVI alone R² |
 |---|---|---|---|---|
@@ -600,6 +600,32 @@ That is why S2 ΔNBR reaches r 0.99: it nearly copies the label. Experiment 5 as
 **Check-for-understanding answers (2026-12-03)**
 - *Hermits Peak ΔNDVI 0.121 (2022 → 2023):* the fire burned April–August 2022, so the Jun–Sep 2022 median is already mostly burned. 2022 → 2023 then measures regrowth, not the burn. The 2022 embedding still holds about three pre-fire months, and cosine distance counts regrowth as change too. That is why TESSERA keeps a moderate r.
 - *Event-pair controls moving 3.5×:* AUC is the chance that a burned tile scores above a control. November → December brings leaf-off, low sun, shadow and snow, so unburned tiles change too and burned tiles no longer stand out.
+
+### Round 3 (2026-12-03): how good are the trained predictions?
+
+**Why report r and not F1 or accuracy?** F1 and accuracy score classes; the target here is continuous dNBR, so the right measures are regression ones. r only says whether predictions *rank* tiles like MTBS. It does not say whether the predicted values are right. For "can a model trained on five fires predict a new fire's dNBR?", read R² (out of sample) and RMSE (in dNBR units). MTBS severity classes are roughly 170 dNBR units wide.
+
+Held-out fires, severity (target: MTBS dNBR; predictors as in the experiment 8 table; trained on the five, k = all):
+
+| Fire | AlphaEarth R² (RMSE) | TESSERA | Clay | Landsat ΔNDVI |
+|---|---|---|---|---|
+| Cameron Peak | 0.81 (103) | 0.81 (101) | 0.92 (66) | 0.85 (90) |
+| Moose | 0.84 (90) | 0.78 (106) | 0.97 (38) | 0.82 (95) |
+| Schneider Springs | 0.91 (72) | 0.82 (102) | 0.99 (25) | 0.94 (59) |
+
+- Transfer works for ΔNDVI too: R² 0.82–0.94. Clay is best everywhere (its SWIR input, experiment 5).
+- On the five fires (leave-one-fire-out), ΔNDVI's predictions are compressed: the slope of predicted on observed is 0.53–0.78 at 480 m (embeddings 0.89–1.0). High-severity tiles are under-predicted and low ones over-predicted. So ΔNDVI's R² (0.56–0.89 at the four large fires) is below AlphaEarth's (0.76–0.91) even where its r is higher. On the held-out fires, ΔNDVI and AlphaEarth are level.
+
+**Experiments 4 and 5 as one story.**
+- Experiment 4: target MTBS dNBR. A: Landsat ΔNDVI alone. B: ΔNDVI + PCs of the embedding difference vector. Metric: Δr, leave-one-fire-out. Only Clay adds (+0.009 to +0.032).
+- Experiment 5 swaps the baseline for S2 ΔNBR on Clay's own two scenes (A: S2 ΔNBR alone; B: S2 ΔNBR + Clay PCs). Clay's gain disappears. Against S2 ΔNDVI on the same scenes (no SWIR), Clay still adds at 3 of 4 fires.
+- Reading: the same dates without SWIR are not enough, and SWIR on those dates is. Clay's gain came from its input (shortwave-infrared bands on scenes timed like the label's), not from something only the model extracts. Not tested: why AlphaEarth and TESSERA, which also see SWIR in training, do not carry it (their output is an annual summary).
+- Weakness: the ceiling. S2 ΔNBR already reaches r ≈ 0.99 at three fires.
+
+**Check-for-understanding answers (round 3)**
+- *r 0.972 but R² 0.728 (ΔNDVI, Camp, 240 m):* the predictions are compressed and shifted (slope 0.56, bias +48 dNBR). The scatter is a narrow band (high r) lying flatter than the 1:1 line, not a flat cloud; a cloud would mean low r.
+- *A 10-fire median with the stress fires:* the problem is not their share but how they were chosen. They were picked because ΔNDVI fails there, so including them biases the summary, however few they are.
+- *"Trained on the held-out fire":* any of its tiles used in fitting the scaler, the PCA, the penalty or the coefficients. In experiment 8 all four come from the five only. Leave-one-fire-out over all eight is a valid but different design; the three would then no longer be untouched.
 
 **Can we evaluate without leaning on someone else's metric? (design discussion, 2026-12-02)**
 Not with zero reference: something has to say which ground burned. But the reference can be much weaker than a continuous index. From most to least assumption:
