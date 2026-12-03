@@ -225,6 +225,34 @@ A Zarr store is hundreds of small objects. Listing sizes of `clay_embeddings/` t
 
 ---
 
+## Responders' maps (BAER SBS, RAVG)
+
+### USFS image services: the issue's URL has moved; download is disabled; export with the item locked (#120)
+The BAER soil burn severity and RAVG image services are no longer under `apps.fs.usda.gov/arcx/rest/services/EDW/` (404). They now live at `https://imagery.geoplatform.gov/iipp/rest/services/Fire_Aviation/USFS_EDW_BAER_SoilBurnSeverityClassification/ImageServer` (and `USFS_EDW_RAVG_CompositeBurnIndex`, `…BasalAreaPercentChange`, `…CanopyCoverPercentChange`). The service's `download` operation is refused ("Requested operation is not supported"), and the S3 path in the item's `_FileList` is private. What works without login:
+- `exportImage` with `mosaicRule={"mosaicMethod":"esriMosaicLockRaster","lockRasterIds":[id]}`;
+- `interpolation=RSP_NearestNeighbor`;
+- `bboxSR = imageSR` set to the item's own wkid, and `size` = extent / native pixel.
+
+`{id}/info` gives the item's origin, pixel size and value histogram, and `{id}/info/keyProperties` gives the file name. `src/data/responders.py` does this and checks that the returned transform is native.
+
+### SBS export: nodata is 15, not 256; RAVG's 0 and 9 are not classes
+The Camp SBS export (`camp_sbs`, U8) uses **15** for nodata, not the 256 the issue quoted (256 does not fit in U8). RAVG's CBI-4 layers (national mosaic and per-fire bundle) use 0 for outside the perimeter and 9 for unmappable (cloud, smoke, water). Count only classes 1–4 (`RESPONDER_VALID_CLASSES`). RAVG rasters are EPSG:5070 / ESRI:102039 with corners at 15 m mod 30, i.e. the MTBS lattice: every a480 tile is exactly 256 pixels.
+
+### Per-fire dates and bundles are behind interactive pages
+- **SBS scene dates.** None of these give a fire's scene dates: the image service's item metadata, the national ISO metadata, Data Basin's FGDC record (`…/layers/5637e5c69c854319957f034acfd63e5f/metadata/fgdc/`, which scripts can read) and the USGS WFS `mtbs:burn_severity_fire_points` (its `map_prog = 'BAER'` rows have empty `pre_id` / `post_id`, and there is none for Camp). The Data Basin dataset page and the WERT PDF (ucanr.edu) return 403 to scripts. The dates were found by hand in the WERT report's Appendix E ("pre-fire … 11/10/2018 … post-fire … 11/18/2018"), but **neither is a Sentinel-2 acquisition over Camp**. Earth Search's `sentinel-2-l1c` STAC (public, no key) lists 9, 11, 14, 16 and 19 Nov, and 10 Nov is after ignition. Check stated scene dates against the catalogue before quoting them (020).
+- **RAVG per-fire bundle.** Only offered through the Burn Severity Portal's viewer; downloaded by hand into `data/raw/responders/camp_fire/ravg_bundle/`. Do **not** put it in `raw/mtbs_fire_severity/`. Its folder name (`ravg_<event_id>_…`) contains the MTBS event ID, and the legacy `zonal_severity.py` picks a fire's MTBS folder by substring, so it could load RAVG's dNBR as MTBS.
+- **What is scriptable.** RAVG's scene IDs are in the WFS (`pre_id`, `post_id` = Landsat path/row + date), and its class mosaics are in the image services.
+
+### RAVG bundle: dNBR's nodata tag is wrong, and rasterio's `fill_value` acts on it
+- **The tag.** The bundle's `*_dnbr.tif` is int16 tagged `nodata = 0`. Its real fill value is −32768, and 7,988 pixels inside the fire have a genuine dNBR of 0.
+- **The trap.** In rasterio 1.5, `src.read(1, fill_value=x)` rewrites every pixel equal to the file's nodata tag to `x`, **even without `boundless=True`**. Reading this file with `fill_value=-32768` silently dropped the real 0s; the one-tile check caught it as a two-pixel mismatch.
+- **What to do.** Read without `fill_value` and mask by value: valid = CBI ≠ −32768, and also dNBR ≠ −32768 for dNBR (`responders.read_layers`). The same applies to MTBS rasters with a nodata tag that is a real value.
+
+### RAVG classes are generalised, and the national mosaic differs from the bundle
+- **Bundle classes vs thresholds.** The bundle's `rdnbr_cbi4` classes match thresholds of its own continuous `rdnbr_cbi` (0.1 / 1.25 / 2.25) on only 75% of pixels: the classes are smoothed.
+- **National mosaic vs bundle.** The 2018 national CBI-4 mosaic on the image service matches the bundle's classes on only 79% of pixels inside the fire.
+- **What 020 uses.** Continuous CBI and dNBR for severity; the bundle's classes only for extent.
+
 ## Data schemas
 
 ### Canonical-grid outputs share one contract

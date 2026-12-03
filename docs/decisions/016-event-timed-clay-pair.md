@@ -1,6 +1,6 @@
 # 016: Event-timed Clay pair at Camp: windows, date rule, scoring
 
-**Status:** Accepted (2026-11-22)
+**Status:** Accepted (2026-11-22) · **Amended by:** [020](020-event-pair-vs-responder-maps.md) (the same two pairs scored against responders' maps: BAER SBS, RAVG; talk only)
 **Date:** 2026-11-21 · **Issue:** #45 · **Amends:** 003
 
 ## Context
@@ -54,6 +54,8 @@ Rules from 009 (severity) and 013 (extent), applied to the two pairs on **one ti
 | Season-only change | Median cosine distance on 013's **controls** for each pair: what the dates alone change |
 | Contrast | Median on burned tiles − median on controls, and that difference divided by the controls' spread (1.4826 × MAD). AUC is the scale-free contrast. Raw distances are not compared between the pairs |
 | Cloud and snow | `clear_frac` reported for both event images. Scored on all tiles (013: report, do not filter), plus one row without tiles whose `clear_frac` < 0.9 in either event image |
+
+> **Amended by [020](020-event-pair-vs-responder-maps.md):** the same two pairs are also scored against labels made soon after the fire (BAER SBS, RAVG CBI and dNBR), Spearman ρ by cover, for the talk. 016's numbers do not change.
 
 **How to read it.** The label is one-year severity. If the event-timed pair tracks it worse than the summer pair, that measures what delayed mortality and season add, not a failure of the pair. The poster states the confounders from Context next to the numbers.
 
