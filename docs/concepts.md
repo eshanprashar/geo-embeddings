@@ -482,6 +482,9 @@ Expected, from Knezevic et al.: TESSERA's severity r rises with E0 at Creek, Dix
 | Dixie | 0.878 | 0.566 | 0.840 | 0.840 | 0.845 | 0.814 |
 | Hermits Peak | 0.817 | 0.756 | 0.646 | 0.816 | 0.713 | 0.647 |
 
+**How are ΔNDVI values reported? (convention, agreed 2026-12-02)**
+Every ΔNDVI is a Jun–Sep median; what changes between pairs is *which two summers*. The **reference ΔNDVI is always the primary pair's**: the summer before the fire vs the summer after, the standard extended-assessment timing (006). State it first. ΔNDVI on any other pair (E−1 → E0, E0 → E+1) comes after it, labelled with its years and with what moved, e.g. "Creek, 2019 → 2020 summers (both before the 5 Sep fire): 0.348; primary 2019 → 2021: 0.994". Never quote a shifted-pair ΔNDVI on its own or as a comparison with embeddings.
+
 **Does that contradict Knezevic et al.?**
 No: they score a single E0 embedding on burned vs unburned. We score a change pair on severity. A pair that ends at E0 has a post vector that is partly pre-fire; a pair that starts at E0 has a pre vector that is partly burned. Either way the contrast is diluted, and severity (delayed tree death) needs the year after. On extent, their task, E0 → E+1 does add a little for TESSERA (+0.023 Creek, +0.013 Dixie AUC).
 
