@@ -529,13 +529,77 @@ The finding "embeddings transfer but add nothing beyond an index on a new fire" 
 Section 7 gives the expectation and the readout. Three details:
 - Every product loses a little at 240 m (e.g. Camp severity r: AlphaEarth 0.869 → 0.863, TESSERA 0.916 → 0.910, Clay 0.931 → 0.926). Smaller tiles have fewer pixels and noisier labels.
 - Many rows read "disagrees" with tiny changes (C between −0.003 and −0.028). With 10,000–78,000 paired tiles, the CIs are tight enough to exclude 0 for a change that does not matter in practice. "Disagrees" means the direction is clear, not that the effect is large.
-- Tier 2 (trained, descriptive, not read): at Camp, ΔNDVI's R² falls at 240 m (−0.18 against AlphaEarth), and adding embeddings to ΔNDVI raises R² by 0.19–0.24 at 240 m but not at 480 m. Combining may matter more at finer scales. One fire, not tested.
+- Tier 2 (trained, descriptive, not read) ran at all five fires. ΔNDVI + embedding vs ΔNDVI alone in leave-one-fire-out R² rises at 240 m at Camp (+0.19 to +0.24) but falls at Dixie (+0.13 to +0.19 at 480 m, about 0 at 240 m), and Creek is mixed. r barely moves anywhere. So there is no scale effect: R² on a new fire measures calibration, and ΔNDVI-alone's calibration swings between fires and levels (Camp R² 0.893 → 0.728; Dixie 0.744 → 0.904). See "Experiments 8–9: second pass".
 
 **What do experiments 6–9 add to the story?**
 - **Time matters more than space.** Moving the years (6) or the dates (7) changes r by up to 1.0; halving the tile (9) changes it by under 0.03.
 - **The null is robust, the ranking is not** (8).
 - **Year choice matters as much as model choice.** Moving TESSERA's pair moves its severity r by up to 0.45; the gap between products at one fire is at most 0.21. Across the four large fires, the fire year works as "pre" when the fire is late in the year (E0 → E+1 costs TESSERA 0.025 at Creek, 32% of the year after ignition) and badly when it is early (0.171 at Hermits Peak, 74%). Four fires: a pattern, not a rule.
 - **Marshall needs the same caution as the fire-year rows.** MTBS maps grass fires with an *initial* assessment (imagery right after the fire) because grass recovers fast. Our summer window follows the forest practice, so Marshall's ΔNDVI failure is partly a window choice. The claim that holds: on the same annual timing, embeddings still separate Marshall's burned tiles. Whether an index on the label's dates would too is what Woolsey's label-date row (019) checks.
+
+### Experiments 8–9: second pass (2026-12-03)
+
+**Highlight for the poster and talk: the embedding year matters as much as the model.** TESSERA's change in severity r when the fire year (E0) is used, against the primary pair that skips it:
+
+| Fire | Share of fire year after ignition | E0 as "post" (E−1 → E0) | E0 as "pre" (E0 → E+1) |
+|---|---|---|---|
+| Camp | 15% | −0.450 | (= primary) |
+| Creek | 32% | −0.198 | −0.025 |
+| Dixie | 47% | −0.311 | −0.038 |
+| Hermits Peak | 74% | −0.061 | −0.171 |
+
+Moving the pair moves r by up to 0.45; the gap between products at one fire is at most 0.21. Skipping the fire year is the safe default. A late fire's year works as "pre", an early fire's does not. Four fires: a pattern, not a rule.
+
+**Experiment 8: which models, trained on what, applied how?** Two kinds of score were read on the held-out fires.
+- *Training-free:* no model. The score is the cosine distance between a tile's pre and post embeddings, compared with MTBS directly (as in experiments 1–2).
+- *Trained:* the models from experiment 3 (004) and experiment 4 (011), fitted once on all tiles of the five fires pooled, then frozen. "Applied once" means the frozen coefficients predict every tile of each held-out fire, and the predictions are scored. Nothing is refitted on held-out data. The penalty is chosen by an inner CV that leaves one training fire out.
+
+| Model | Target (per tile) | Predictors (per tile) | Method |
+|---|---|---|---|
+| Severity (004) | MTBS dNBR mean, inside the perimeter | Embedding difference vector (post − pre tile means: 64 AlphaEarth, 128 TESSERA, 1,024 Clay dims), standardised → PCA (k = all; k = 10 also reported) | Ridge regression |
+| Extent (004) | Burned (1) vs clean control (0) | Same | Logistic regression |
+| ΔNDVI reference | Same as the row above | Landsat Jun–Sep ΔNDVI (one number) | Same |
+| Beyond the index (011) | MTBS dNBR mean | A: ΔNDVI (or S2 ΔNBR) alone; B: the same + embedding PCs | Ridge; gain = r(B) − r(A) |
+
+"Trained r 0.926–0.995" is the Pearson r between predicted and MTBS dNBR on a held-out fire's tiles; "AUC ≥ 0.997" scores the predicted burned probability.
+
+**S2 ΔNBR vs dNBR.** Same formula, NBR = (NIR − SWIR2) / (NIR + SWIR2), pre minus post. What differs is the role, sensor and dates:
+
+| | MTBS dNBR | S2 ΔNBR (`s2a`, 015) |
+|---|---|---|
+| Role | The label (target) | A predictor: the control baseline for Clay |
+| Sensor, bands | Landsat 8 B5 / B7, 30 m | Sentinel-2 B8 / B12 |
+| Dates (Camp) | MTBS's scenes: 19 Jul 2018, 22 Jul 2019 | Clay's recipe A scenes: 24 Jul 2018, 24 Jul 2019 |
+| Extras | ×1000, offset subtracted | Tile mean, no offset |
+
+That is why S2 ΔNBR reaches r 0.99: it nearly copies the label. Experiment 5 asks whether Clay adds anything once the model gets the same SWIR information Clay saw. Its weakness is the ceiling: with r ≈ 0.99 there is almost no room to add.
+
+**Are the held-out and stress-fire readouts the same analysis as on the five?** Training-free: yes. Severity is the Pearson r of cosine distance with dNBR inside the perimeter; extent is the AUC of burned vs clean control. The stress run (019) adds a water rule for extent.
+
+**Can severity and extent be merged across all 10 fires?**
+
+| Way to merge | Verdict | Why |
+|---|---|---|
+| One table or figure with all fires, grouped (5 / 3 held out / 2 stress), per-fire values, medians within each group | **Yes**, for the talk. The poster shows 5 + 3; stress fires are talk only (019) | Same metric, so side by side is fair |
+| One median over 8 or 10 fires | **No** | 014 rule 4 and 019 forbid it. Stress fires were chosen *because* ΔNDVI fails there, so pooling them biases toward embeddings |
+| Pool all tiles into one r or AUC | **No** | Between-fire offsets dominate (Simpson's paradox), and Dixie's 17k tiles would outweigh Marshall's 300 |
+
+**Experiment 9 Tier 2: does combining matter more at finer scales?** No; an earlier line here said so from Camp alone. Tier 2 ran at all five fires. Gain in leave-one-fire-out R² from adding each embedding to ΔNDVI (480 m / 240 m):
+
+| Fire | + AlphaEarth | + TESSERA | + Clay | ΔNDVI alone R² |
+|---|---|---|---|---|
+| Camp | −0.02 / +0.20 | +0.00 / +0.19 | +0.08 / +0.24 | 0.893 / 0.728 |
+| Creek | −0.08 / +0.00 | +0.05 / −0.04 | +0.12 / +0.04 | 0.854 / 0.928 |
+| Dixie | +0.13 / −0.02 | +0.18 / +0.00 | +0.19 / +0.03 | 0.744 / 0.904 |
+| Hermits Peak | +0.06 / +0.08 | +0.23 / +0.11 | +0.12 / +0.05 | 0.562 / 0.720 |
+
+- r hardly moves (Camp ΔNDVI 0.976 / 0.972). R² on a new fire also asks whether a line fitted on four fires sits at the right level and slope for the fifth. That is calibration, and ΔNDVI's calibration varies by fire and level.
+- The "gains" mostly mirror ΔNDVI-alone's swings. Only Clay adds at every fire and level, which is experiment 4's SWIR gain again.
+- Not #102 (Camp recovery). A possible post-conference question: do embeddings stabilise an index's cross-fire calibration? This matters for experiment 2 (prediction).
+
+**Check-for-understanding answers (2026-12-03)**
+- *Hermits Peak ΔNDVI 0.121 (2022 → 2023):* the fire burned April–August 2022, so the Jun–Sep 2022 median is already mostly burned. 2022 → 2023 then measures regrowth, not the burn. The 2022 embedding still holds about three pre-fire months, and cosine distance counts regrowth as change too. That is why TESSERA keeps a moderate r.
+- *Event-pair controls moving 3.5×:* AUC is the chance that a burned tile scores above a control. November → December brings leaf-off, low sun, shadow and snow, so unburned tiles change too and burned tiles no longer stand out.
 
 **Can we evaluate without leaning on someone else's metric? (design discussion, 2026-12-02)**
 Not with zero reference: something has to say which ground burned. But the reference can be much weaker than a continuous index. From most to least assumption:
