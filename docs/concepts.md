@@ -487,7 +487,7 @@ No: they score a single E0 embedding on burned vs unburned. We score a change pa
 
 **What does the extent table show that the severity table does not?**
 Two things about timing:
-1. **Annual embeddings see fires that a summer index misses.** Creek ignited 5 Sep 2020, after most of the Jun–Sep NDVI window. On 2019 → 2020, ΔNDVI's extent AUC is 0.348 (below chance), while AlphaEarth reaches 0.939 and TESSERA 0.844: the 2020 embeddings include the burned Sep–Dec months. Camp 2017 → 2018 (8 Nov fire): ΔNDVI 0.438, TESSERA 0.819, AlphaEarth 0.690. This is partly our choice of window (a Sep–Dec NDVI would see it), but an annual embedding needs no window choice.
+1. **These ΔNDVI rows are not a fair test of the index.** They score ΔNDVI on the embeddings' sensitivity pairs. Creek 2019 → 2020 and Camp 2017 → 2018 end in a summer before the fire (Creek ignited 5 Sep 2020, Camp 8 Nov 2018), so the summer composites contain no fire, and ΔNDVI's AUC (0.348, 0.438) is at or below chance. No analyst would map a fire with those dates. The embeddings still score (Creek: AlphaEarth 0.939, TESSERA 0.844) only because an annual embedding includes the months after ignition. That shows how much fire leaks into the fire-year embedding; it is not evidence that embeddings beat an index. In the primary pairs, where both sides have proper post-fire data, ΔNDVI leads at Camp, Creek and Dixie (experiment 2). The Jun–Sep window was not arbitrary: 006 chose it to bracket MTBS's own scene season at the four extended-assessment fires, the same seasonal-composite approach as Parks et al. (2018).
 2. **Cosine distance has no direction.** Hermits Peak burned in April 2022, so summer 2022 is already burned and 2022 → 2023 is regrowth. ΔNDVI's AUC is 0.121: burned tiles got greener, so the score is inverted. The embeddings stay at 0.90–0.91, because distance counts any change, loss or regrowth. That is robust, but it cannot tell burning from recovery.
 
 **Experiment 7 (016): what is the event-timed pair?**
@@ -531,7 +531,8 @@ Section 7 gives the expectation and the readout. Three details:
 **What do experiments 6–9 add to the story?**
 - **Time matters more than space.** Moving the years (6) or the dates (7) changes r by up to 1.0; halving the tile (9) changes it by under 0.03.
 - **The null is robust, the ranking is not** (8).
-- **Where the index looks at the wrong time, embeddings win.** Marshall (grass regrown by the summer composite), Creek 2019 → 2020 and Camp 2017 → 2018 (fire after the NDVI window) are all cases where an annual embedding sees what a fixed-window index misses. A hypothesis, not a result. The stress-test fires (019) test part of it.
+- **Year choice matters as much as model choice.** Moving TESSERA's pair moves its severity r by up to 0.45; the gap between products at one fire is at most 0.21. Across the four large fires, the fire year works as "pre" when the fire is late in the year (E0 → E+1 costs TESSERA 0.025 at Creek, 32% of the year after ignition) and badly when it is early (0.171 at Hermits Peak, 74%). Four fires: a pattern, not a rule.
+- **Marshall needs the same caution as the fire-year rows.** MTBS maps grass fires with an *initial* assessment (imagery right after the fire) because grass recovers fast. Our summer window follows the forest practice, so Marshall's ΔNDVI failure is partly a window choice. The claim that holds: on the same annual timing, embeddings still separate Marshall's burned tiles. Whether an index on the label's dates would too is what Woolsey's label-date row (019) checks.
 
 ---
 
