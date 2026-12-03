@@ -1,6 +1,6 @@
 # 020: Camp event-timed Clay pair against responders' maps (BAER SBS, RAVG): expectation and reading
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-03)
 **Date:** 2026-12-03 · **Issue:** #120 · **Amends:** 016
 
 This record is written before any responder label has been compared with a cosine distance. Decision 016's Camp numbers and its post hoc by-cover table have been seen, so this test is descriptive and for the talk only (#35). It is not a held-out test. The labels have also been compared with each other, with no distances involved (`--labels-only`), before rows (d) and (e) were added.
