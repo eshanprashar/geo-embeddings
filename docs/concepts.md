@@ -467,6 +467,72 @@ These are our readings, not tested.
 **Highlight for the poster and talk.** Embeddings transfer: a model trained on four fires predicts the fifth almost as well as on its own (severity r 0.955–0.988, extent AUC ≥ 0.995). But on that new fire they add nothing beyond a simple index. Kamran et al. (training-free) and Stark et al. (within-fire gain lost on new fires) point the same way.
 
 
+### Experiments 6–9 in detail
+
+**Experiment 6 (002): what exactly was compared?**
+Annual embeddings give one vector per calendar year, so the fire year (E0) mixes pre- and post-fire months. The primary pairs skip E0 (Camp uses 2018 as "pre", since it is 85% pre-fire). 002 adds two pairs per fire: E−1 → E0 (ends in the fire year) and E0 → E+1 (starts in it). Camp's E0 → E+1 is its primary pair. AlphaEarth and TESSERA only; Clay has no fire-year images. All pairs are scored on one tile set (tiles covered in every year of all three pairs), so differences come from the years, not the tiles.
+
+**What was expected, and what happened?**
+Expected, from Knezevic et al.: TESSERA's severity r rises with E0 at Creek, Dixie and Hermits Peak, not at Camp. It fell at every fire, in both pairs (verdict "partly met": only Camp's "no gain" held).
+
+| Fire | TESSERA r: primary | E−1 → E0 | E0 → E+1 | AlphaEarth r: primary | E−1 → E0 | E0 → E+1 |
+|---|---|---|---|---|---|---|
+| Camp | 0.916 | 0.467 | = primary | 0.871 | 0.380 | = primary |
+| Creek | 0.897 | 0.699 | 0.872 | 0.687 | 0.731 | 0.779 |
+| Dixie | 0.878 | 0.566 | 0.840 | 0.840 | 0.845 | 0.814 |
+| Hermits Peak | 0.817 | 0.756 | 0.646 | 0.816 | 0.713 | 0.647 |
+
+**Does that contradict Knezevic et al.?**
+No: they score a single E0 embedding on burned vs unburned. We score a change pair on severity. A pair that ends at E0 has a post vector that is partly pre-fire; a pair that starts at E0 has a pre vector that is partly burned. Either way the contrast is diluted, and severity (delayed tree death) needs the year after. On extent, their task, E0 → E+1 does add a little for TESSERA (+0.023 Creek, +0.013 Dixie AUC).
+
+**What does the extent table show that the severity table does not?**
+Two things about timing:
+1. **Annual embeddings see fires that a summer index misses.** Creek ignited 5 Sep 2020, after most of the Jun–Sep NDVI window. On 2019 → 2020, ΔNDVI's extent AUC is 0.348 (below chance), while AlphaEarth reaches 0.939 and TESSERA 0.844: the 2020 embeddings include the burned Sep–Dec months. Camp 2017 → 2018 (8 Nov fire): ΔNDVI 0.438, TESSERA 0.819, AlphaEarth 0.690. This is partly our choice of window (a Sep–Dec NDVI would see it), but an annual embedding needs no window choice.
+2. **Cosine distance has no direction.** Hermits Peak burned in April 2022, so summer 2022 is already burned and 2022 → 2023 is regrowth. ΔNDVI's AUC is 0.121: burned tiles got greener, so the score is inverted. The embeddings stay at 0.90–0.91, because distance counts any change, loss or regrowth. That is robust, but it cannot tell burning from recovery.
+
+**Experiment 7 (016): what is the event-timed pair?**
+Two Clay images of Camp taken just around the fire: pre 6 Nov 2018 (two days before ignition), post 31 Dec 2018 (five weeks after containment), against the summer pair 24 Jul 2018 → 24 Jul 2019. Same model, same tiles (2,016 inside the perimeter). It asks the rapid-assessment question (a map within weeks, like BAER), which only Clay can try, because it embeds any single image.
+
+| Metric | Summer pair | Event pair |
+|---|---|---|
+| Severity r vs dNBR | 0.926 | −0.145 [−0.385, 0.245] |
+| Extent AUC | 0.949 | 0.773 |
+| Control median distance | 0.016 | 0.056 (3.5×) |
+| Burned − control, in control spreads | 14.2 | 3.6 |
+
+**Why does it fail?**
+- **The label is from a different time.** MTBS's Camp label is an extended assessment (summer to summer), so it includes trees that died during the following year. A December image cannot see that.
+- **The season changes between the two dates.** November to December is the start of the wet season: grass greens up, and the sun is low. Controls move 3.5× more, which shrinks the burned-vs-control gap from 14 to 4 control spreads.
+- **By cover:** forest tiles still track severity (r 0.672, vs 0.948 summer); grass and open tiles go strongly negative (r −0.676). Their label is near zero (median dNBR 5, the grass had regrown by the label's post scene), while the unburned grass greened up most in December.
+- 24% of inside tiles (625 of 2,641) are not scored for the event pair, and they have higher dNBR (median 302 vs 179). Scoring them without the filter gives r −0.09, so they do not explain the sign.
+
+The lesson is about matching timing, not about Clay: an input timed for rapid assessment cannot be graded against a one-year label.
+
+**Experiment 8 (014, 017): what was held out, and what was read?**
+Three forest fires (Cameron Peak CO 2020, Moose ID 2022, Schneider Springs WA 2021) were chosen and frozen before any data were extracted. Models were trained on the five and applied once. Every reading rule was fixed in 017 before the run. 30 rows of three kinds, each read as agrees / not shown / disagrees:
+
+| Row kind | Question | Result |
+|---|---|---|
+| (c) Beyond the index | Does embedding change add to ΔNDVI or S2 ΔNBR on a new fire? | **Replicates: 17 of 18 rows agree.** The exception: AlphaEarth at Moose, +0.007 over ΔNDVI. Clay gains over ΔNDVI (its SWIR input) and not over S2 ΔNBR, exactly as on the five |
+| (a) Severity ranking | Do TESSERA and Clay beat AlphaEarth on severity r? | **Does not replicate.** TESSERA: not shown, disagrees (Moose: AlphaEarth 0.935 vs TESSERA 0.847), not shown. Clay: agrees at Cameron Peak only, disagrees at Moose |
+| (b) Extent ranking | Does AlphaEarth beat the others on extent AUC? | **Partly.** 1 of 3 fires per product |
+
+Absolute transfer is strong: training-free severity r 0.79–0.93 and extent AUC 0.93–0.999; trained (fitted on the five) r 0.926–0.995 and AUC ≥ 0.997.
+
+**What does it mean for the poster?**
+The finding "embeddings transfer but add nothing beyond an index on a new fire" now holds on eight fires, three of them never seen. "Which embedding is best" does not: the ranking depends on the fire. State the ranking as a five-fire observation, not a general one. Caveat: Cameron Peak's ΔNDVI rests on 2–3 clear Landsat observations per pixel, so its baseline is weak.
+
+**Experiment 9 (018): what is new beyond section 7?**
+Section 7 gives the expectation and the readout. Three details:
+- Every product loses a little at 240 m (e.g. Camp severity r: AlphaEarth 0.869 → 0.863, TESSERA 0.916 → 0.910, Clay 0.931 → 0.926). Smaller tiles have fewer pixels and noisier labels.
+- Many rows read "disagrees" with tiny changes (C between −0.003 and −0.028). With 10,000–78,000 paired tiles, the CIs are tight enough to exclude 0 for a change that does not matter in practice. "Disagrees" means the direction is clear, not that the effect is large.
+- Tier 2 (trained, descriptive, not read): at Camp, ΔNDVI's R² falls at 240 m (−0.18 against AlphaEarth), and adding embeddings to ΔNDVI raises R² by 0.19–0.24 at 240 m but not at 480 m. Combining may matter more at finer scales. One fire, not tested.
+
+**What do experiments 6–9 add to the story?**
+- **Time matters more than space.** Moving the years (6) or the dates (7) changes r by up to 1.0; halving the tile (9) changes it by under 0.03.
+- **The null is robust, the ranking is not** (8).
+- **Where the index looks at the wrong time, embeddings win.** Marshall (grass regrown by the summer composite), Creek 2019 → 2020 and Camp 2017 → 2018 (fire after the NDVI window) are all cases where an annual embedding sees what a fixed-window index misses. A hypothesis, not a result. The stress-test fires (019) test part of it.
+
 ---
 
 ## 10. Open questions
@@ -475,10 +541,11 @@ Asked during the walkthrough, not tested. Not for the poster as claims.
 
 - **Ring width.** Results at 1 km or 5 km rings are unknown; 2 km was inherited, not chosen (section 3).
 - **Marshall's pre year.** Marshall's fire year (2021) is 99.5% pre-fire, more than Camp's 2018 (85%), yet Marshall's primary pair skips it (2020 → 2022) while Camp's uses it. The reason is not recorded in 002; Marshall cannot decide any verdict (107 tiles), so this changes no result.
+- **AlphaEarth at Creek.** Creek is AlphaEarth's weakest large fire (severity r 0.687 primary), it improves with either fire-year pair (0.731, 0.779), and its beyond-NDVI Δr flips sign at 240 m. Not investigated.
 - **Marshall's controls.** Marshall was a grass fire that burned into suburbs, so its ring is mostly housing, roads and grassland, which may change more from year to year than wildland. Marshall is also the outlier fire (107 tiles; leave-one-fire-out R² below zero). Whether its controls play a part is untested.
 
 ---
 
 ## 11. Still to come
 
-- **Experiments**, one detailed section each (overview in section 9): extent (013), trained leave-one-fire-out (004), beyond NDVI (011, 015), fire year (002), event-timed Clay pair (016), held-out fires (017), 240 m (018, results above).
+- **Camp recovery** (#102), when it lands.
