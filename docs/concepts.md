@@ -639,7 +639,7 @@ Held-out fires, severity (target: MTBS dNBR; predictors as in the experiment 8 t
 **Correction to the draft poster wording: Clay does add beyond ΔNDVI on the held-out fires** (Δr +0.033 Cameron Peak, +0.023 Moose, +0.004 Schneider Springs). Landsat ΔNDVI has no SWIR and is a summer median; Clay sees SWIR on scenes timed like the label's. Clay does not add beyond S2 ΔNBR on the same scenes. Revised wording:
 > *Trained on five fires, models predicted burn severity on three new fires well (R² 0.78–0.99), and so did a simple vegetation index (0.82–0.94). AlphaEarth and TESSERA added nothing beyond the index. Clay added a little, but no more than a shortwave-infrared index from the same satellite images. Which embedding came out on top changed from fire to fire.*
 
-**What "trained on the held-out fire" means, in symbols.** Training tiles i come from the five fires. Each has x_i (the difference vector, d dimensions) and y_i (MTBS dNBR).
+**What "trained on the held-out fire" would mean, in symbols.** We did not do this. Experiment 8 is exactly a trained model run in a prediction pipeline, and the table shows what we avoided. Training tiles i come from the five fires. Each has x_i (the difference vector, d dimensions) and y_i (MTBS dNBR).
 
 | Step | Computed from the training tiles | Uses labels y? |
 |---|---|---|
@@ -663,6 +663,8 @@ A held-out tile enters only at the end: ŷ = β₀ + βᵀ V_kᵀ (x_new − μ)
 | 7 | Event pair (016) | no | no | Camp only (and #120) |
 | 8 | Held-out readout | is the held-out group | – | – |
 | 9 | 240 m (018) | no | no | Five only |
+
+Update: the user asked for the amendment, so seven-fire medians (4 large + 3 held out) go in through #124 / decision 022, with the four-fire medians kept beside them.
 
 The rule: show every fire as its own point and never pool the stress fires, because they were chosen for ΔNDVI's failure. Fire timing earns a combined view in experiment 6 only; the primary pairs skip the fire year.
 
