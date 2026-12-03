@@ -51,6 +51,8 @@ At Dixie, MTBS left the lake as −32768 fill, and 007's `n_valid >= 231` filter
 
 Woolsey's NDVI is short somewhere else: 82 tiles in 2018 and 206 in 2019 are below 90% full (19 and 38 inside the perimeter), in the inland half of the grid, not on the water. Their pixels have no clear Jun–Sep Landsat observation. Not investigated further (019's data rules are fixed); report n after the coverage filter.
 
+Clay is short at the shoreline in 2019 only (#114). The 2 Aug 2019 scene has 377 nodata patches (2018: 0). They lie along the coast in the PCA quick-look, so a band is 0 on some shoreline pixels; which band was not checked. Under 010's rule this makes 27 grid tiles short (< 33 patches). Of these, 26 have a water share ≥ 0.5, so 019's water rule removes them anyway, and 5 touch the perimeter, which runs out over the water. After the water rule, one short tile is left. The 2018 scene has none.
+
 ### Dixie's "clean controls" include other fires
 367 of Dixie's 4,513 clean control tiles overlap other MTBS fires from 2020–2021 (Sugar, Sheep, North Complex, Hog), and 420 have `dnbr_mean >= 200`. Embeddings see real change there. Before scoring extent, drop controls that overlap other MTBS perimeters in the pre-to-post window (`MTBS_PERIMETERS`). Camp, Creek, Marshall and Hermits Peak have ≤ 18 such tiles each (decision 007).
 
@@ -190,6 +192,8 @@ The held-out fires (014, #84) break the "≥ 99% from 2018" rule: Schneider Spri
 `g2-standard-4` + L4 creation failed with `STOCKOUT` (`resource_availability`) in us-west1-b and -c on 2026-11-19, and succeeded in us-west1-a on the second attempt. `scripts/clay-vm create` tries b, a, c in turn; if all fail, wait a few minutes and rerun. On 2026-11-21 (Friday evening PT) all three zones stayed in stockout for over an hour (#45). The fallback is `CLAY_VM_ZONES="us-west1-b us-west1-a us-west1-c us-central1-a us-central1-b us-central1-c us-east4-a us-east4-c" scripts/clay-vm create`. Each of those regions has an L4 quota of 1. A VM outside us-west1 reads and writes the bucket cross-region (about $0.02/GB), so get approval first. The project's GPU quota is 1, so a stopped VM keeps its zone: `start` can also hit a stockout (it did once, a minute later it worked). `scripts/clay-vm start` retries and then waits for sshd, which answers about a minute after the VM shows `RUNNING`; an `ssh` sent earlier fails with "Connection refused" while the VM bills.
 
 On 2026-11-23 (Monday morning PT, #85) us-west1 was in stockout again. A retry loop over the full fallback list, one `create` every 5 min, got a VM in us-east4-c on the 8th attempt (~45 min). Plan for this: launch the retry loop as soon as the inputs are ready, and get the cross-region approval up front.
+
+On 2026-12-03 (Thursday morning CT, #114) every zone in the fallback list failed for three rounds, 5 min apart. A VM showed up in us-central1-a at `STAGING` and then disappeared, and the next round made one in us-central1-c, about 20 min after the first attempt. So read the zone from `scripts/clay-vm status` once the VM is `RUNNING`, not from an earlier listing. The script finds the zone itself, but a hand-typed `gcloud compute scp --zone …` does not.
 
 ### Long runs on the VM: detach them, and wait for sshd after `create`
 - `scripts/clay-vm create` returns as soon as the VM exists. Unlike `start`, it does not wait for sshd, so a `push` straight after fails with `scp ... exited with return code [255]`. Retry it after a minute (#85).
