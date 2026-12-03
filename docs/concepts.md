@@ -537,6 +537,20 @@ Section 7 gives the expectation and the readout. Three details:
 - **Year choice matters as much as model choice.** Moving TESSERA's pair moves its severity r by up to 0.45; the gap between products at one fire is at most 0.21. Across the four large fires, the fire year works as "pre" when the fire is late in the year (E0 → E+1 costs TESSERA 0.025 at Creek, 32% of the year after ignition) and badly when it is early (0.171 at Hermits Peak, 74%). Four fires: a pattern, not a rule.
 - **Marshall needs the same caution as the fire-year rows.** MTBS maps grass fires with an *initial* assessment (imagery right after the fire) because grass recovers fast. Our summer window follows the forest practice, so Marshall's ΔNDVI failure is partly a window choice. The claim that holds: on the same annual timing, embeddings still separate Marshall's burned tiles. Whether an index on the label's dates would too is what Woolsey's label-date row (019) checks.
 
+**Can we evaluate without leaning on someone else's metric? (design discussion, 2026-12-02)**
+Not with zero reference: something has to say which ground burned. But the reference can be much weaker than a continuous index. From most to least assumption:
+
+| Reference | Assumes | Problem |
+|---|---|---|
+| dNBR (continuous), our severity label | Landsat index, MTBS's scene dates | Timing-sensitive (experiment 7, Marshall); near-copy of ΔNDVI (011) |
+| MTBS classes 2–4, our extent label and Knezevic's | The same dNBR, thresholded | Same source |
+| Perimeter only (inside vs outside) | Only where the fire was | MTBS perimeters are drawn on dNBR imagery; NIFC / CAL FIRE operational perimeters (infrared flights, GPS) are independent. Perimeters include unburned islands |
+| Building damage inspections (CAL FIRE DINS, Boulder County for Marshall) | Ground survey of destroyed structures | Urban edge only; points, not area |
+
+Knezevic's k-means is training-free, not reference-free: the clusters are graded against MTBS classes 2–4 vs 0. Its baseline is not 0.5: their pre-fire year (E−1) already scores 0.65, because the ground that later burns differs from its surroundings (fuel, terrain). The lift over E−1, not over 0.5, is the fire signal. Our change pairs remove that by differencing.
+
+A cleaner experiment (post-conference): label = inside vs outside an independent perimeter, with 480 m buffers on both sides, no dNBR anywhere. Inputs = every image set: single years and pairs for AlphaEarth and TESSERA; summer and event-timed single images and pairs for Clay; the indices on the same dates. Scores, all training-free: k-means (k = 2) agreement and AUC of cosine distance, each reported as lift over the pre-fire input. It answers "which images separate burned from unburned ground" directly. It covers extent only: severity has no label-free route short of field plots (CBI) or BAER soil burn severity maps.
+
 ---
 
 ## 10. Open questions
