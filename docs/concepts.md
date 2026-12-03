@@ -668,6 +668,26 @@ Update: the user asked for the amendment, so seven-fire medians (4 large + 3 hel
 
 The rule: show every fire as its own point and never pool the stress fires, because they were chosen for ΔNDVI's failure. Fire timing earns a combined view in experiment 6 only; the primary pairs skip the fire year.
 
+### Experiment 7 follow-up: the event pair against responders' maps (020, #120, scored 2026-12-03)
+
+**Question.** Does the event-timed Clay pair (6 Nov → 31 Dec 2018) match maps made soon after the fire? Labels: BAER soil burn severity (Sentinel-2, mid-November; dates unverified) and RAVG (Landsat, 7 Dec 2017 → 10 Dec 2018), against MTBS (19 Jul 2018 → 22 Jul 2019). Measure: Spearman ρ of cosine distance with each label, on 1,818 inside-perimeter tiles.
+
+| Cover | n | Event pair vs BAER SBS | vs RAVG CBI | vs RAVG dNBR | vs MTBS | Summer pair vs MTBS |
+|---|---|---|---|---|---|---|
+| All | 1,818 | −0.03 | 0.51 | 0.37 | −0.14 | 0.94 |
+| Grass/open | 432 | −0.46 | −0.20 | −0.33 | −0.70 | −0.08 |
+| Mixed | 451 | 0.23 | 0.57 | 0.55 | −0.06 | 0.94 |
+| Forest | 935 | 0.67 | 0.87 | 0.87 | 0.68 | 0.96 |
+
+- **Pre-registered readings:**
+  - (a) the event pair tracks SBS better than MTBS: agrees, barely (+0.109, lower bound +0.001);
+  - (b) the summer pair loses nothing by keeping MTBS: agrees;
+  - (c) the event pair tracks SBS on grass: disagrees (−0.46).
+- **The cleanest timing result** (reported, not read): same index (dNBR), only the label's dates changed from Jul→Jul to Dec→Dec. The event pair's ρ rises by 0.51.
+- **What it means:** much of experiment 7's failure was label timing, in forest and mixed cover. It was not label timing on grass, where the event pair runs against every label, even the maps made within weeks. The leading explanation remains season shift (winter green-up, low sun).
+- **Extent** does not improve with any label (event pair AUC 0.77–0.82 vs summer pair 0.91–0.95). The weaker separation is seasonal, not a label effect.
+- **Caveat:** descriptive. 016's results and its cover classes had been seen before 020.
+
 **Can we evaluate without leaning on someone else's metric? (design discussion, 2026-12-02)**
 Not with zero reference: something has to say which ground burned. But the reference can be much weaker than a continuous index. From most to least assumption:
 
