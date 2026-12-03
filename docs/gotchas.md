@@ -218,6 +218,24 @@ A Zarr store is hundreds of small objects. Listing sizes of `clay_embeddings/` t
 
 ---
 
+## Responders' maps (BAER SBS, RAVG)
+
+### USFS image services: the issue's URL has moved; download is disabled; export with the item locked (#120)
+The BAER soil burn severity and RAVG image services are no longer under `apps.fs.usda.gov/arcx/rest/services/EDW/` (404). They now live at `https://imagery.geoplatform.gov/iipp/rest/services/Fire_Aviation/USFS_EDW_BAER_SoilBurnSeverityClassification/ImageServer` (and `USFS_EDW_RAVG_CompositeBurnIndex`, `…BasalAreaPercentChange`, `…CanopyCoverPercentChange`). The service's `download` operation is refused ("Requested operation is not supported"), and the S3 path in the item's `_FileList` is private. What works without login:
+- `exportImage` with `mosaicRule={"mosaicMethod":"esriMosaicLockRaster","lockRasterIds":[id]}`;
+- `interpolation=RSP_NearestNeighbor`;
+- `bboxSR = imageSR` set to the item's own wkid, and `size` = extent / native pixel.
+
+`{id}/info` gives the item's origin, pixel size and value histogram, and `{id}/info/keyProperties` gives the file name. `src/data/responders.py` does this and checks that the returned transform is native.
+
+### SBS export: nodata is 15, not 256; RAVG's 0 and 9 are not classes
+The Camp SBS export (`camp_sbs`, U8) uses **15** for nodata, not the 256 the issue quoted (256 does not fit in U8). The RAVG national CBI-4 mosaic uses 0 for outside the perimeter and 9 for unmappable (cloud, smoke, water). Count only classes 1–4 (`RESPONDER_VALID_CLASSES`). The RAVG mosaic is ESRI:102039 with corners at 15 m mod 30, i.e. the MTBS lattice: every a480 tile is exactly 256 pixels.
+
+### Per-fire dates and bundles are behind interactive pages
+- **SBS scene dates.** Neither the image service's item metadata nor the national ISO metadata gives a fire's scene dates. The USGS WFS `mtbs:burn_severity_fire_points` has `map_prog = 'BAER'` rows with empty `pre_id` / `post_id`, and none for Camp. Data Basin and the WERT PDF (ucanr.edu) return 403 to scripts.
+- **RAVG continuous CBI.** The per-fire RAVG bundle (continuous CBI) is only offered through the Burn Severity Portal's viewer.
+- **What is scriptable.** RAVG's scene IDs are in the WFS (`pre_id`, `post_id` = Landsat path/row + date), and its class mosaics are in the image services.
+
 ## Data schemas
 
 ### Canonical-grid outputs share one contract
