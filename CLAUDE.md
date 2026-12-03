@@ -101,6 +101,7 @@ geo-embeddings/
 │   ├── research/                    # Dated research notes behind decisions (e.g. 2026-11-held-out-fires/ for 014)
 │   ├── gotchas.md                   # Known pitfalls and fixes
 │   ├── glossary.md                  # Project jargon: fire science, data, engineering, modeling, business
+│   ├── concepts.md                  # Q&A behind the poster and talk: grid, ring, controls, metrics, models (#108)
 │   └── papers/                      # Reference papers (gitignored)
 │
 ├── src/                             # Scripts (run directly, not a package)
