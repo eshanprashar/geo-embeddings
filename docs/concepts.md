@@ -688,6 +688,28 @@ The rule: show every fire as its own point and never pool the stress fires, beca
 - **Extent** does not improve with any label (event pair AUC 0.77–0.82 vs summer pair 0.91–0.95). The weaker separation is seasonal, not a label effect.
 - **Caveat:** descriptive. 016's results and its cover classes had been seen before 020.
 
+### All ten fires: timing, labels and inputs (2026-12-03)
+
+| Fire | Group | Vegetation (pre-fire NDVI cover inside the perimeter: grass-open / mixed / forest) | Ignition | Contained | Share of fire year after ignition | MTBS assessment: pre / post scene (sensor) | Ignition → MTBS post scene | ΔNDVI and AlphaEarth / TESSERA years | Clay A scenes |
+|---|---|---|---|---|---|---|---|---|---|
+| Camp | five | Mixed conifer and oak, town of Paradise (19 / 20 / 61%) | 8 Nov 2018 | 25 Nov 2018 | 14.8% | Extended: 19 Jul 2018 / 22 Jul 2019 (L8) | 8.5 months | 2018 → 2019 | 24 Jul 2018 / 24 Jul 2019 |
+| Creek | five | Sierra mixed conifer (6 / 56 / 38%) | 5 Sep 2020 | late Dec 2020 | 32.2% | Extended: 27 Aug 2020 / 30 Aug 2021 (L8) | 12 months | 2019 → 2021 | 24 Sep 2019 / 13 Sep 2021 |
+| Dixie | five | Sierra–Cascade mixed conifer (6 / 38 / 57%) | 14 Jul 2021 | 25 Oct 2021 | 46.8% | Extended: 8 Jul 2020 / 14 Jul 2022 (L8) | 12 months | 2020 → 2022 | 18 Jul 2020 / 13 Jul 2022 |
+| Marshall | five | Grassland and suburbs (61 / 35 / 4%) | 30 Dec 2021 | within days | 0.5% | **Initial**: 10 Mar 2019 / 14 Mar 2022 (**S2**) | 2.5 months | 2020 → 2022 | 2 Jul 2020 / 2 Jul 2022 |
+| Hermits Peak | five | Ponderosa and mixed conifer (0 / 33 / 67%) | 6 Apr 2022 | 21 Aug 2022 | 74.0% | Extended: 13 Sep 2020 / 6 Sep 2023 (L8) | 17 months | 2021 → 2023 | 20 Sep 2021 / 20 Sep 2023 |
+| Cameron Peak | held out | Lodgepole and spruce-fir (3 / 39 / 58%) | 13 Aug 2020 | 2 Dec 2020 | 38.5% | Extended: 15 Sep 2018 / 7 Sep 2021 (L8) | 13 months | 2019 → 2021 | 14 Sep 2019 / 18 Sep 2021 |
+| Moose | held out | Douglas-fir and lodgepole (13 / 39 / 48%) | 17 Jul 2022 | 10 Nov 2022 | 46.0% | Extended: 17 Jul 2021 / 1 Aug 2023 (**S2**) | 12.5 months | 2021 → 2023 | 11 Aug 2021 / 11 Aug 2023 |
+| Schneider Springs | held out | Dry mixed conifer (2 / 18 / 80%) | 4 Aug 2021 | after early Oct 2021 (55% on 1 Oct; date not found) | 41.1% | Extended: 25 Jul 2021 / 28 Jul 2022 (L8) | 12 months | 2020 → 2022 | 25 Aug 2020 / 15 Aug 2022 |
+| Woolsey | stress | Chaparral and coastal sage, urban edge (51 / 47 / 2%) | 8 Nov 2018 | 21 Nov 2018 | 14.8% | **Initial**: 15 Dec 2017 / 15 Dec 2018 (**S2**) | 5 weeks | 2018 → 2019 | 2 Aug 2018 / 2 Aug 2019 |
+| Shovel Creek | stress | Grass and shrub, 78% grass per 019 (60 / 25 / 15%) | 7 Jul 2021 | not found (burned mostly in July) | 48.8% | **Initial**: 27 Aug 2020 / 30 Aug 2021 (L8) | 7.5 weeks | 2020 → 2022 | 3 Sep 2020 / 29 Aug 2022 |
+
+- **Sources.**
+  - Assessment type, scene IDs and ignition: the MTBS perimeter attributes (`Asmnt_Type`, `Pre_ID`, `Post_ID`, `Ig_Date`). Scene IDs starting `A`/`B` are Sentinel-2A/2B.
+  - Containment: public reports, approximate.
+  - Vegetation shares: summer NDVI of the pre year on inside-perimeter tiles, with 016's bins (< 0.4, 0.4–0.6, > 0.6). NDVI cannot separate shrub from grass, so chaparral reads as grass-open or mixed.
+- **Who shares a label type.** The seven extended-assessment forest fires label the same thing: change a year after, summer to summer. Marshall, Woolsey and Shovel Creek are initial assessments, mapped 5–11 weeks after the fire, so their r and AUC score a different label. This, and not vegetation, is why they are not pooled with the seven (#124).
+- **Correction:** Marshall's MTBS scenes are Sentinel-2, not Landsat (#118 updated).
+
 **Can we evaluate without leaning on someone else's metric? (design discussion, 2026-12-02)**
 Not with zero reference: something has to say which ground burned. But the reference can be much weaker than a continuous index. From most to least assumption:
 
