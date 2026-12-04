@@ -229,6 +229,7 @@ python src/analysis/fire_year_a480.py                                 # fire-yea
 python src/analysis/fire_year_a480.py --check                         # five fires + 021's difference (iv), compared with results/fire_year_a480/ → results/fire_year_new/check/ (~6 min)
 python src/analysis/fire_year_a480.py --fire-set new --dry-run       # 021 inputs: tile and group counts per pair, n_pixels only, writes nothing
 python src/analysis/fire_year_a480.py --fire-set new                 # THE 021 run (held-out + stress fires): once, after `accept 021` and #113's run → results/fire_year_new/ + assets/talk/fire_year_e0_share.png
+python src/analysis/fire_year_a480.py --fire-set new --figures-only  # redraw the 021 figures (incl. the talk figure) from the saved CSVs; recomputes nothing
 python src/analysis/check_a480.py --fire woolsey_fire shovel_creek_fire --out-dir results/fire_year_new/a480_checks/stress   # coverage incl. the 021 years, without touching #112's checks
 python src/analysis/severity_a480.py --pair e0_e_plus1 --out-dir results/severity_a480_e0_e_plus1   # one fire-year pair, full 009 outputs (also extent_a480.py)
 scripts/clay-vm create && scripts/clay-vm push && scripts/clay-vm setup     # GPU VM (costs money; 6 h hard stop)

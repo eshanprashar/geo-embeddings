@@ -151,6 +151,38 @@ As in 017 and 019: coverage, `n_pixels`, tile, group and class counts per pair (
 
   Woolsey's union window (2017–2019) adds no other fire: its 2 other-fire tiles are on the 2019 Easy fire, which the primary window already excludes. No fire is dropped.
 
+## Results (2026-12-03, #123)
+
+Run once, as above, on 2026-12-03 at 18:44 from commit 68ba303 (`python src/analysis/fire_year_a480.py --fire-set new`, ~3 min). No fire dropped, no rerun. Full tables: `results/fire_year_new/headline.md`; talk figure: `assets/talk/fire_year_e0_share.png` (redrawn from the saved CSVs with `--figures-only` to fix a label overlap; no number changed).
+
+### Readout
+
+TESSERA, Pearson r vs dNBR inside the perimeter, cross-pair set, 95% paired block-bootstrap CI.
+
+| Fire | Share | (a) Δr(E−1→E0), below 0 | (b) r(E0→E+1) − r(E−1→E0), above 0 | (c) difference in differences, E−1→E0, below 0 |
+|---|---|---|---|---|
+| Woolsey (stress) | 15% | −0.200 [−0.289, −0.098] **agrees** | – (= primary) | – (not mid-season) |
+| Cameron Peak | 39% | −0.287 [−0.380, −0.206] **agrees** | +0.303 [+0.207, +0.415] **agrees** | +0.114 [+0.033, +0.189] **disagrees** |
+| Schneider Springs | 41% | −0.201 [−0.292, −0.139] **agrees** | +0.194 [+0.122, +0.297] **agrees** | +0.174 [+0.057, +0.336] **disagrees** |
+| Moose | 46% | −0.358 [−0.459, −0.248] **agrees** | +0.308 [+0.192, +0.416] **agrees** | −0.015 [−0.129, +0.062] **not shown** |
+| Shovel Creek (stress) | 49% | +0.326 [+0.171, +0.541] **did not test** (label timing) | −0.083 [−0.157, −0.032] **did not test** (label timing) | +0.154 [+0.006, +0.409] reported, not read |
+
+### What replicates
+
+- **(a) E0 as "post" costs TESSERA: replicates** at all three held-out fires (−0.20 to −0.36) and at Woolsey (−0.20), whose label was expected to work against it. These are the sizes of Creek and Dixie (−0.20, −0.31).
+- **(b) E0 as "pre" costs TESSERA much less: replicates** at all three held-out fires. TESSERA's Δr(E0→E+1) is +0.016, −0.006 and −0.050, against −0.20 to −0.36 for E0 as "post", as at Creek and Dixie.
+- **(c) E0 hurts TESSERA more than AlphaEarth: does not replicate.** At Cameron Peak and Schneider Springs AlphaEarth loses **more** (Δr −0.40 and −0.37 against TESSERA's −0.29 and −0.20); Moose ties. The five-fire result (Creek, Dixie) does not carry to the held-out fires. In the E0 → E+1 pair AlphaEarth also loses more than TESSERA at all three (difference in differences +0.05 to +0.22, CIs above 0). Read plainly: a pair that includes the fire year costs both products; which one pays more is not stable across fires.
+
+### Described, not read
+
+- **Woolsey vs Camp** (both 15%): TESSERA −0.20 at Woolsey, −0.45 at Camp; AlphaEarth −0.29 and −0.49. The cost is there at both, smaller at Woolsey.
+- **Shovel Creek** went the other way in every cell, as the label timing predicted: both products rank severity **better** with a pair that includes 2021 (TESSERA r 0.34 in E−1→E0 against 0.015 in the primary pair; AlphaEarth 0.54 against 0.37). The initial label (7 weeks after ignition) agrees with the fire-year embedding and barely with the year after the grass regrew. This says nothing about the pattern (021: did not test).
+- **The trend with ignition share** is shown, not tested. The three held-out fires (38–46%) sit with Creek and Dixie (32–47%); Woolsey sits above Camp.
+
+### For the talk
+
+Suggested line: "Should a change pair use the fire year? On three fires we had never used for this, putting the fire year in as the 'after' year cost TESSERA 0.20–0.36 of severity r, as at Creek and Dixie; as the 'before' year it cost almost nothing. Our earlier finding that TESSERA pays more than AlphaEarth did not hold: on the new fires AlphaEarth paid as much or more. Skip the fire year, for both."
+
 ## Alternatives considered
 
 - **(b) as a size threshold** (e.g. Δr(E0→E+1) above −0.05). Lost: a new number chosen after seeing the values it would be tested on (014 rule 6, 017).

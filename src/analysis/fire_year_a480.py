@@ -971,7 +971,7 @@ def fig_share(sd_new: pd.DataFrame, sd_five: pd.DataFrame, path: Path) -> None:
     fig, axes = plt.subplots(1, 2, figsize=(11, 5.2), sharey=True, facecolor=SURFACE)
     panels = [("e_minus1_e0", "E0 as \"post\": E−1 → E0"), ("e0_e_plus1", "E0 as \"pre\": E0 → E+1")]
     dx = {"alphaearth": -0.7, "tessera": 0.7}
-    X_LIM, LANE_TOP, MIN_GAP = (5, 85), 0.235, 2.6     # x range (%), label lane height (axes), label spacing (%)
+    X_LIM, LANE_TOP, MIN_GAP = (5, 85), 0.30, 2.6      # x range (%), label lane height (axes), label spacing (%)
     for ax, (pair, title) in zip(axes, panels):
         _style(ax)
         ax.grid(axis="x", visible=False)
@@ -1076,6 +1076,22 @@ def run_new(out_dir: Path, rerun_reason: str | None, no_figures: bool) -> None:
     logger.info(f"Wrote {out_dir}/ and {TALK_FIG}")
 
 
+def figures_new(out_dir: Path) -> None:
+    """Redraw the 021 figures from the run's saved CSVs; recomputes nothing."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    if not (out_dir / "run_log.csv").exists():
+        raise SystemExit(f"No 021 run in {out_dir}: nothing to redraw")
+    sd, ed = pd.read_csv(out_dir / "severity_delta.csv"), pd.read_csv(out_dir / "extent_delta.csv")
+    fires = [f for f in NEW_FIRES if f in set(sd["fire"])]
+    five = five_fire_deltas()
+    fig_delta(sd, ed, fires, out_dir / "figures" / "fire_year_delta.png")
+    fig_share(sd, five, out_dir / "figures" / "fire_year_e0_share.png")
+    fig_share(sd, five, TALK_FIG)
+    logger.info(f"Redrew {out_dir}/figures/ and {TALK_FIG} from saved CSVs")
+
+
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
@@ -1092,17 +1108,21 @@ def main() -> None:
                       help="Five fires with 021's difference (iv), compared with results/fire_year_a480/.")
     mode.add_argument("--dry-run", action="store_true", help="--fire-set new: counts only, nothing written.")
     mode.add_argument("--rerun-reason", help="--fire-set new: allow a rerun (bug fix recorded on #123).")
+    mode.add_argument("--figures-only", action="store_true",
+                      help="--fire-set new: redraw the figures from the saved CSVs (no metric is recomputed).")
     args = parser.parse_args()
 
-    if args.fire_set == "new" or args.dry_run or args.rerun_reason:
+    if args.fire_set == "new" or args.dry_run or args.rerun_reason or args.figures_only:
         if args.fire_set != "new":
-            parser.error("--dry-run and --rerun-reason belong to --fire-set new")
+            parser.error("--dry-run, --rerun-reason and --figures-only belong to --fire-set new")
         if args.check or args.fire != list(FIRES):
             parser.error("--fire-set new runs the five 021 fires; --fire and --check do not apply")
         if args.out_dir not in (None, NEW_OUT_DIR):
             parser.error(f"--fire-set new writes only {NEW_OUT_DIR} (021)")
         if args.dry_run:
             dry_run_new()
+        elif args.figures_only:
+            figures_new(NEW_OUT_DIR)
         else:
             run_new(NEW_OUT_DIR, args.rerun_reason, args.no_figures)
         return
