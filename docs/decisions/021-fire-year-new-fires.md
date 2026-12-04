@@ -1,6 +1,6 @@
 # 021: Fire-year (E0) pairs on the held-out and stress fires, pre-registered and run once
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-03)
 **Date:** 2026-12-03 · **Issue:** #123 · **Amends:** 014 (rule 3, and "Fire-year pairs (#32) are not run for these fires"), 019 ("No fire-year pairs"; severity r "reported, not read"), for this run only · **Builds on:** 002 (fire-year condition), 004 (other-fire rule), 007 (labels), 008 (TESSERA v1.1), 009 (severity r, block bootstrap), 013 (extent), 017 (reading rule)
 
 These rules are fixed before any fire-year number exists for the five fires below. What has been looked at so far (2026-12-03): TESSERA v1.1 pixel coverage of the new years, read from the store's `scales` array only (no embedding values), and the ignition dates. The primary-pair numbers at these fires are already public (017, #113); the shifted pairs have never been computed.

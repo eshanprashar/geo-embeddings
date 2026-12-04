@@ -1,6 +1,6 @@
 # 019: Stress-test fires Woolsey and Shovel Creek: the Marshall extent claim, pre-registered
 
-**Status:** Accepted (2026-12-02)
+**Status:** Accepted (2026-12-02) · **Amended by:** [021](021-fire-year-new-fires.md) (fire-year pairs on these fires, run once after #113)
 **Date:** 2026-12-02 · **Issue:** #111 · **Builds on:** 001 (grid), 003 (Clay recipe A, target-date rule), 004 (other-fire rule), 006 (NDVI window), 007 (labels), 008 (TESSERA v1.1), 009 (severity r, shared set, block bootstrap), 010 (Clay inference), 013 (extent tests), 014 (held-out pattern), 015 (same-scene S2 index), 017 (reading rule)
 
 These rules are fixed before any number exists for either fire. What has been looked at so far (pre-checks on #111, 2026-12-02): MTBS metadata, other MTBS perimeters near each ring, the water share of each ring, and Sentinel-2 clear dates. None of these compares a feature with a label or shows change.
@@ -46,7 +46,7 @@ Stated as a claim to test: **where summer greenness misses a fire, embedding cha
 
 | Rule | Value |
 |---|---|
-| Fires | Woolsey and Shovel Creek, primary pairs above. In `STRESS_FIRES` (#112), never in `FIRES` or `HELD_OUT_FIRES`. No fire-year pairs |
+| Fires | Woolsey and Shovel Creek, primary pairs above. In `STRESS_FIRES` (#112), never in `FIRES` or `HELD_OUT_FIRES`. No fire-year pairs (amended by [021](021-fire-year-new-fires.md): one run, after #113) |
 | Products | AlphaEarth; TESSERA v1.1 (008); Clay recipe A (003, 010); Landsat ΔNDVI, Jun–Sep median (006) as the index under test |
 | Reference row (Woolsey only) | Label-date ΔNDVI from MTBS's own scenes (below). No expectation |
 | Labels and groups | 007 labels; 013 groups from `tile_table()` (004): burned `burned_frac ≥ 0.5`; control outside the perimeter, ≥ 480 m from it, not on another MTBS fire in [pre, post]; `n_valid ≥ 231` |
@@ -103,6 +103,8 @@ It answers one question: would an index work if it were given the label's dates?
 - The Clay cloud check of 013 (AUC without controls whose `clear_frac` < 0.9 in either scene) is reported beside Clay's row, not read.
 
 ### Severity r: reported, not read
+
+*(Amended by [021](021-fire-year-new-fires.md): its fire-year Δr is read one-way at these fires.)*
 
 Pearson r (and Spearman) of cosine distance with `dnbr_mean` inside the perimeter, on the shared set, with 009's CIs, for every product, Landsat ΔNDVI and (Woolsey) the label-date row. It is not the test, and how to read it differs by fire:
 
