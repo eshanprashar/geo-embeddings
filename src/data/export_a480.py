@@ -49,6 +49,7 @@ Usage (from the project root):
     python src/data/export_a480.py --product s2a      # the 10 recipe A fire-years (decision 015)
     python src/data/export_a480.py --product s2_label --fire woolsey_fire   # MTBS scene dates (019)
     python src/data/export_a480.py --water --fire woolsey_fire   # WorldCover water share (019), interactive
+    python src/data/export_a480.py --developed --fire camp_fire  # NLCD 2016 developed share (#102), interactive
     python src/data/export_a480.py --level 240 --verify        # finer level (#104): one tile per fire and product
     python src/data/export_a480.py --level 240 --check-level   # batched path vs the 480 m path, 40 tiles per fire
     python src/data/export_a480.py --level 240 --dry-run       # task plan; then without --dry-run to launch
@@ -742,60 +743,84 @@ def verify_tile(product: str, fire_key: str, year: int, tile_id: str | None = No
 
 
 # ---------------------------------------------------------------------------
-# Water share per tile (decision 019, #112): ESA WorldCover v200 (2021), class 80
+# Land-cover class share per tile: WorldCover water (decision 019, #112) and
+# NLCD 2016 developed (Camp recovery, #102). One map each, so no year.
 # ---------------------------------------------------------------------------
-WORLDCOVER = "ESA/WorldCover/v200"
-WORLDCOVER_WATER = 80        # permanent water bodies (ocean included)
-WATER_DIR = DATA_ROOT / "processed" / "water"
-WATER_CHUNK = 1000           # tiles per interactive reduceRegions call
+COVER_SHARES = {
+    # ESA WorldCover v200 (2021), class 80: permanent water bodies (ocean included). 019's water rule.
+    "water": {"collection": "ESA/WorldCover/v200", "image": None, "band": "Map", "classes": [80],
+              "dir": DATA_ROOT / "processed" / "water", "column": "water_frac"},
+    # NLCD 2016 (2019 release), classes 21–24: developed open space, low, medium, high intensity.
+    # Pre-fire land cover for Camp (Paradise); on the MTBS lattice, so 256 pixels per a480 tile.
+    "developed": {"collection": "USGS/NLCD_RELEASES/2019_REL/NLCD", "image": "2016", "band": "landcover",
+                  "classes": [21, 22, 23, 24], "dir": DATA_ROOT / "processed" / "developed",
+                  "column": "developed_frac"},
+}
+COVER_CHUNK = 1000           # tiles per interactive reduceRegions call
+
+
+def cover_path(kind: str, fire_key: str) -> Path:
+    return COVER_SHARES[kind]["dir"] / f"{fire_key}_a480.parquet"
 
 
 def water_path(fire_key: str) -> Path:
-    return WATER_DIR / f"{fire_key}_a480.parquet"
+    return cover_path("water", fire_key)
 
 
-def water_share(fire_key: str, force: bool = False) -> pd.DataFrame:
+def cover_share(kind: str, fire_key: str, force: bool = False) -> pd.DataFrame:
     """
-    Share of a tile's WorldCover pixels that are water (class 80), by the centre-in rule
-    (unweighted, as every a480 product), in WorldCover's own lattice (EPSG:4326, 1/12000°).
+    Share of a tile's land-cover pixels in COVER_SHARES[kind]'s classes, by the centre-in rule
+    (unweighted, as every a480 product), in the source's own lattice (read from the images;
+    WorldCover EPSG:4326 at 1/12000°, NLCD 30 m Albers on the MTBS lattice).
     Interactive (getInfo per chunk), no batch task: one band and a few thousand tiles.
-    Writes data/processed/water/{fire}_a480.parquet: fire_key, tile_id, n_pixels, water_frac.
-    One map (2021), so no year. 019 excludes tiles with water_frac >= 0.5 from both groups
-    at the stress fires; this function applies no rule.
+    Writes data/processed/{water,developed}/{fire}_a480.parquet: fire_key, tile_id, n_pixels,
+    {water,developed}_frac. Applies no rule (019 and #102 set their own thresholds).
     """
-    path = water_path(fire_key)
+    spec = COVER_SHARES[kind]
+    path = cover_path(kind, fire_key)
     if path.exists() and not force:
         logger.info(f"[{fire_key}] {path} exists (--force to rebuild)")
         return pd.read_parquet(path)
     grid = load_grid(fire_key)
     features = tile_features(grid)
-    col = ee.ImageCollection(WORLDCOVER).filterBounds(grid_region(grid))
-    projs = col.toList(50).map(lambda im: ee.Image(im).select("Map").projection()).getInfo()
-    lattices = {(p["crs"], *(round(v, 12) for v in (p["transform"][0], p["transform"][4])),
+    col = ee.ImageCollection(spec["collection"]).filterBounds(grid_region(grid))
+    if spec["image"] is not None:
+        col = col.filter(ee.Filter.eq("system:index", spec["image"]))
+    projs = col.toList(50).map(lambda im: ee.Image(im).select(spec["band"]).projection()).getInfo()
+    if not projs:
+        raise RuntimeError(f"{spec['collection']} {spec['image'] or ''}: no image over {fire_key}")
+    lattices = {(p.get("crs", "wkt"), *(round(v, 12) for v in (p["transform"][0], p["transform"][4])),
                  round((p["transform"][2] / p["transform"][0]) % 1, 6), round((p["transform"][5] / p["transform"][4]) % 1, 6))
                 for p in projs}
     if len(lattices) != 1:
-        raise RuntimeError(f"WorldCover images over {fire_key} are on {len(lattices)} lattices: {lattices}")
+        raise RuntimeError(f"{spec['collection']} images over {fire_key} are on {len(lattices)} lattices: {lattices}")
     t = projs[0]["transform"]
-    proj = {"crs": projs[0]["crs"], "crsTransform": t}
-    water = col.mosaic().select("Map").eq(WORLDCOVER_WATER).rename("water")
+    # NLCD's projection is an ERDAS WKT (Albers, WGS84 datum) with no EPSG code: same parameters
+    # as EPSG:5070 (gotchas), so it is reduced in GRID_CRS on its own transform.
+    crs = projs[0].get("crs") or GRID_CRS
+    image = col.mosaic().select(spec["band"]).remap(spec["classes"], [1] * len(spec["classes"]), 0).rename(kind)
     reducer = ee.Reducer.mean().combine(ee.Reducer.count(), sharedInputs=True).unweighted()
     rows = []
-    for c in range(0, len(features), WATER_CHUNK):
-        fc = water.reduceRegions(collection=ee.FeatureCollection(features[c:c + WATER_CHUNK]), reducer=reducer,
-                                 crs=proj["crs"], crsTransform=proj["crsTransform"])
+    for c in range(0, len(features), COVER_CHUNK):
+        fc = image.reduceRegions(collection=ee.FeatureCollection(features[c:c + COVER_CHUNK]), reducer=reducer,
+                                 crs=crs, crsTransform=t)
         rows += [f["properties"] for f in fc.getInfo()["features"]]
-        logger.info(f"[{fire_key}] water share: {len(rows):,}/{len(features):,} tiles")
+        logger.info(f"[{fire_key}] {kind} share: {len(rows):,}/{len(features):,} tiles")
     raw = pd.DataFrame(rows)
     df = grid[["tile_id"]].merge(raw, on="tile_id", how="left", validate="1:1")
     if df["count"].isna().any():
-        raise ValueError(f"{int(df['count'].isna().sum())} grid tiles missing from the water reduction")
+        raise ValueError(f"{int(df['count'].isna().sum())} grid tiles missing from the {kind} reduction")
     out = pd.DataFrame({"fire_key": fire_key, "tile_id": df["tile_id"],
-                        "n_pixels": df["count"].astype("int64"), "water_frac": df["mean"].astype("float64")})
-    WATER_DIR.mkdir(parents=True, exist_ok=True)
+                        "n_pixels": df["count"].astype("int64"), spec["column"]: df["mean"].astype("float64")})
+    path.parent.mkdir(parents=True, exist_ok=True)
     out.to_parquet(path, index=False)
-    logger.info(f"[{fire_key}] wrote {path} ({len(out):,} tiles; WorldCover lattice {proj['crs']} {t})")
+    logger.info(f"[{fire_key}] wrote {path} ({len(out):,} tiles; lattice {crs} {t})")
     return out
+
+
+def water_share(fire_key: str, force: bool = False) -> pd.DataFrame:
+    """WorldCover water share (decision 019). See cover_share."""
+    return cover_share("water", fire_key, force)
 
 
 # ---------------------------------------------------------------------------
@@ -894,6 +919,8 @@ def main() -> None:
     parser.add_argument("--smoke-report", action="store_true", help="NDVI with vs without the aerosol mask.")
     parser.add_argument("--water", action="store_true",
                         help="WorldCover water share per tile (decision 019), interactive → data/processed/water/.")
+    parser.add_argument("--developed", action="store_true",
+                        help="NLCD 2016 developed share (classes 21–24) per tile (#102), interactive → data/processed/developed/.")
     parser.add_argument("--level", type=int, default=GRID_TILE_SIZE_M,
                         help="Grid level in m (default 480). A finer level (e.g. 240, #104) exports alphaearth + ndvi "
                              "for the primary years in a few large tasks (see 'Finer levels').")
@@ -930,6 +957,12 @@ def main() -> None:
         if args.fire == "all":
             raise SystemExit("--water: name a fire (decision 019 uses it at the stress fires only)")
         water_share(args.fire, force=args.force)
+        return
+
+    if args.developed:
+        if args.fire == "all":
+            raise SystemExit("--developed: name a fire (#102 uses it at Camp only)")
+        cover_share("developed", args.fire, force=args.force)
         return
 
     if args.smoke_report:
