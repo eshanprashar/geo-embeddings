@@ -337,6 +337,34 @@ def write_summary(t: pd.DataFrame, cnt: pd.DataFrame, cur: pd.DataFrame, con: pd
             r = cur[(cur.tile_set == "all") & (cur["product"] == p) & (cur.group == f"class_{c}")].set_index("year")
             cells.append(f"{r.loc[YEARS[-1], 'median'] / r.loc[YEARS[0], 'median']:.2f}")
         L.append(f"| {DNBR6_CLASSES[c]} | " + " | ".join(cells) + " |")
+
+    # Year effect: the 2021 → 2022/2023 rise in remaining share, per class and product (all tiles)
+    def rs(c: int, p: str) -> pd.Series:
+        return con[(con.tile_set == "all") & (con["class"] == c) & (con["product"] == p)].set_index("year").remaining
+
+    late = [2022, 2023]
+    L += ["", "## Check: year effect in the curves, 2021 → 2022–2023", "",
+          "Remaining share in 2021, its highest value in 2022–2023 and the rise between them (all tiles). "
+          "A rise of the same shape in every class is a year effect, not severity-dependent change.", "",
+          "| Class | " + " | ".join(LABELS[p] for p in ["ndvi"] + EMBEDDINGS) + " |", "|---|---|---|---|"]
+    for c in CLASSES[1:]:
+        L.append(f"| {DNBR6_CLASSES[c]} | " + " | ".join(
+            f"{rs(c, p)[2021]:.2f} → {rs(c, p)[late].max():.2f} ({rs(c, p)[late].max() - rs(c, p)[2021]:+.2f})"
+            for p in ["ndvi"] + EMBEDDINGS) + " |")
+    ctl = {p: cur[(cur.tile_set == "all") & (cur["product"] == p) & (cur.group == "control")].set_index("year")["median"]
+           for p in EMBEDDINGS}
+    hi = con[(con.tile_set == "all") & (con["class"] == 4) & (con["product"] == "alphaearth") & (con.year == YEARS[-1])].iloc[0]
+    rise = rs(4, "alphaearth")[late].max() - rs(4, "alphaearth")[2021]
+    L += ["", f"AlphaEarth's burned − control curve rises in 2022–2023 in every class, in step with its controls' "
+          f"drift peak (2021 {ctl['alphaearth'][2021]:.3f} → 2022 {ctl['alphaearth'][2022]:.3f}). TESSERA's "
+          f"controls peak in 2022 too ({ctl['tessera'][2021]:.3f} → {ctl['tessera'][2022]:.3f}), but its burned − "
+          "control curves keep falling, so the subtraction removes TESSERA's year effect and not all of "
+          "AlphaEarth's: part of AlphaEarth's year-to-year path is a product year effect.",
+          "",
+          f"The High-severity gap over NDVI in {YEARS[-1]} (AlphaEarth − NDVI {hi.minus_ndvi:+.2f} "
+          f"[{hi.minus_ndvi_lo:+.2f}, {hi.minus_ndvi_hi:+.2f}]) is above 0, but its lower bound is about the "
+          f"size of that wiggle (High {rise:+.2f} from 2021). Read it as suggestive. An annual reference "
+          "(RAP tree cover) would test the path as well as the end point."]
     L += ["", "## Next step", "",
           "An independent structure reference (RAP tree cover, Annual NLCD land-cover change) to judge where "
           "embeddings and NDVI disagree. AlphaEarth was trained with NLCD as a target, so tree cover is the "
