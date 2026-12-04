@@ -78,7 +78,7 @@ Written from the four large five-fire fires. All three concern **TESSERA**; Alph
 | # | Expectation | Readout (paired 95% CI) | Expected | Applies to | Record at the four large fires |
 |---|---|---|---|---|---|
 | (a) | E0 as "post" costs TESSERA | TESSERA Δr(E−1→E0) = r(E−1→E0) − r(primary) | below 0 | all five | agrees at 4 of 4 (Camp −0.450, Creek −0.198, Dixie −0.311, Hermits Peak −0.061) |
-| (b) | Where ≤ 50% of E0 lies after ignition, E0 as "pre" costs TESSERA less than E0 as "post" | TESSERA r(E0→E+1) − r(E−1→E0) (difference iv) | above 0 | the four fires with an E0→E+1 pair (all ≤ 50%); not Woolsey (= primary) | Creek +0.173, Dixie +0.274 (point estimates; CIs from the five-fire check before the run). Hermits Peak (74%, outside the condition) is −0.109 |
+| (b) | Where ≤ 50% of E0 lies after ignition, E0 as "pre" costs TESSERA less than E0 as "post" | TESSERA r(E0→E+1) − r(E−1→E0) (difference iv) | above 0 | the four fires with an E0→E+1 pair (all ≤ 50%); not Woolsey (= primary) | agrees at 2 of 2 in range: Creek +0.173 [+0.134, +0.216], Dixie +0.274 [+0.232, +0.317] (five-fire check, 2026-12-03). Hermits Peak (74%, outside the condition): −0.109 [−0.148, −0.075] |
 | (c) | At mid-season fires (30–50% of E0 after ignition), E0 as "post" hurts TESSERA more than AlphaEarth | difference in differences for E−1→E0: (TESSERA Δr) − (AlphaEarth Δr) | below 0 | Cameron Peak, Schneider Springs, Moose, Shovel Creek | agrees at 2 of 2 in range (Creek −0.243, Dixie −0.317) |
 
 (b) replaces the issue's "E0 as pre costs little". "Little" would need a new size threshold, chosen after seeing Creek's and Dixie's −0.025 and −0.038, and "no cost" is already contradicted by those two fires (CIs below 0). Comparing the two shifted pairs needs no new number and states the pattern that was seen. Its weakness: it would hold even if E0 as "pre" cost a lot, so each fire's raw Δr(E0→E+1) is printed beside it.
@@ -134,6 +134,22 @@ As in 017 and 019: coverage, `n_pixels`, tile, group and class counts per pair (
 
 - A fire without AlphaEarth and TESSERA in every year of its pairs by **Sun 6 Dec** is reported as dropped, with the reason. Missing NDVI leaves only the extent reference row out.
 - The run happens when every fire has its data, or on Mon 7 Dec with what exists.
+
+### Before the run: checks done (2026-12-03)
+
+- **Data.** AlphaEarth and NDVI for the five added fire-years (12 Earth Engine tasks) and TESSERA v1.1 (one-tile numpy check passed at each) are on the grid. Tiles ≥ 90% full: AlphaEarth 100% at every added year; TESSERA 98.5–99.9%; NDVI 95–100% (Woolsey 2017: 2,926 of 3,089, ocean). `check_a480` coverage only, into `results/fire_year_new/a480_checks/`.
+- **Five-fire check** (`fire_year_a480.py --check`): the new code reproduces all 1,566 numbers in `results/fire_year_a480/` (severity r, Δr, AUC, ΔAUC) with a maximum difference of 0, and gives (b)'s five-fire CIs above.
+- **Dry run** (`--fire-set new --dry-run`, `n_pixels` only): cross-pair set, inside-perimeter (severity) tiles and burned / control tiles per fire:
+
+  | Fire | Cross-pair tiles | Inside perimeter | Burned / control | Control without the water rule |
+  |---|---|---|---|---|
+  | Woolsey | 3,086 of 3,089 | 1,716 | 1,554 / 567 | 805 |
+  | Cameron Peak | 6,274 of 6,325 | 3,606 | 3,062 / 1,546 | – |
+  | Schneider Springs | 3,120 of 3,270 | 1,896 | 1,446 / 758 | – |
+  | Moose | 3,687 of 3,766 | 2,427 | 1,578 / 801 | – |
+  | Shovel Creek | 3,117 of 3,167 | 1,908 | 1,599 / 785 | 785 |
+
+  Woolsey's union window (2017–2019) adds no other fire: its 2 other-fire tiles are on the 2019 Easy fire, which the primary window already excludes. No fire is dropped.
 
 ## Alternatives considered
 

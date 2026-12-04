@@ -26,15 +26,34 @@ Outputs:
     counts.csv, severity_r.csv, severity_delta.csv, extent_auc.csv, extent_delta.csv, verdict.csv,
     headline.md, figures/fire_year_delta.png
 
+New fires (decision 021, #123): `--fire-set new`
+  The same pairs, tile set, controls, intervals and differences on the held-out fires (014) and the
+  stress fires (019), AlphaEarth + TESSERA v1.1, run ONCE after 021 is Accepted and after #113's
+  stress run. Adds difference (iv), r(E0→E+1) − r(E−1→E0), and reads 021's expectations per fire:
+  017's rule at the held-out fires, one-way at the stress fires (label timing). 019's water rule on
+  every extent group at the stress fires. Nothing is written to data/interim/; outputs go only to
+  results/fire_year_new/ and the talk figure to assets/talk/.
+  --dry-run   coverage and tile / group counts per pair; reads n_pixels only (no cosine distance,
+              no NDVI difference, no metric), writes nothing
+  --check     the five fires with difference (iv), compared with results/fire_year_a480/
+              → results/fire_year_new/check/ (gives 021's five-fire record for expectation (b))
+
 Usage (from the project root):
   python src/analysis/fire_year_a480.py                 # every table and figure (~5 min)
   python src/analysis/fire_year_a480.py --fire marshall_fire --no-figures
+  python src/analysis/fire_year_a480.py --check                      # five-fire check for 021 (~6 min)
+  python src/analysis/fire_year_a480.py --fire-set new --dry-run     # 021 inputs: counts only
+  python src/analysis/fire_year_a480.py --fire-set new               # THE 021 run: once
 """
 
 import argparse
+import datetime as dt
 import logging
 import os
+import re
+import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -45,7 +64,15 @@ from sklearn.metrics import roc_auc_score
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from constants import FIRE_YEAR_CONFIG, FIRES  # noqa: E402
+from constants import (  # noqa: E402
+    FIRE_EVENT_IDS,
+    FIRE_YEAR_CONFIG,
+    FIRES,
+    GRID_COVERAGE_MIN,
+    HELD_OUT_FIRES,
+    PROCESSED_DIR,
+    STRESS_FIRES,
+)
 from utils import PAIR_NAMES, fire_year_pairs  # noqa: E402
 
 import extent_a480 as ext  # noqa: E402
@@ -66,14 +93,98 @@ EXPECT_GAIN = ["creek_fire", "dixie_fire", "hermits_peak_fire"]
 EXPECT_NO_GAIN = ["camp_fire"]                  # Marshall: reported, cannot decide (< 10 blocks)
 OUT_DIR = Path("results/fire_year_a480")
 
+# Decision 021 (#123): the new fires, run once
+REPO = Path(__file__).resolve().parents[2]
+DECISION_021 = REPO / "docs" / "decisions" / "021-fire-year-new-fires.md"
+NEW_FIRES = ["woolsey_fire", "cameron_peak_fire", "schneider_springs_fire", "moose_fire", "shovel_creek_fire"]
+NEW_OUT_DIR = Path("results/fire_year_new")
+STRESS_RUN_LOG = Path("results/stress_fires/run_log.csv")   # #113's one run must come first (019, 021)
+TALK_FIG = REPO / "assets" / "talk" / "fire_year_e0_share.png"
+DROP_DATE = dt.date(2026, 12, 7)          # 021 drop rule: run with what exists from Mon 7 Dec
+LARGE_FIRES = ["camp_fire", "creek_fire", "dixie_fire", "hermits_peak_fire"]   # the five-fire points (002)
+PRE_POST = "E0 pre − E0 post"             # 021 difference (iv): r(E0→E+1) − r(E−1→E0) = Δr(E0→E+1) − Δr(E−1→E0)
+B_MAX_SHARE = 0.50                        # 021 (b): fires with ≤ 50% of E0 after ignition
+C_SHARE = (0.30, 0.50)                    # 021 (c): mid-season fires
+WATER_MAX = 0.5                           # 019 water rule (as #113): water share ≥ this leaves every extent group
+SCORED_GROUPS = ("burned", "control", "other_fire", "edge")
+CHECK_TOL = 1e-9
+
+
+# ---------------------------------------------------------------------------
+# 019 water rule (stress fires; mirrors held_out.apply_water on #113)
+# ---------------------------------------------------------------------------
+def apply_water(df: pd.DataFrame, fire_key: str) -> pd.DataFrame:
+    """A copy with tiles of water share ≥ WATER_MAX out of every extent group (and tests A, B)."""
+    w = pd.read_parquet(PROCESSED_DIR / "water" / f"{fire_key}_a480.parquet", columns=["tile_id", "water_frac"])
+    if not np.array_equal(w["tile_id"].to_numpy(), df["tile_id"].to_numpy()):
+        raise ValueError(f"water {fire_key}: tiles differ from the grid file")
+    out = df.copy()
+    out.attrs = dict(df.attrs)
+    out["water_frac"] = w["water_frac"].to_numpy(float)
+    out["group_pre_water"] = out["group"]
+    wet = (out["water_frac"].to_numpy() >= WATER_MAX) & out["group"].isin(SCORED_GROUPS).to_numpy()
+    out.loc[wet, "group"] = "water"
+    out.loc[wet, ["burned_low", "partial"]] = False
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Inputs without features: coverage from n_pixels only (021 dry run; NDVI missing after the drop date)
+# ---------------------------------------------------------------------------
+def _n_pixels(product: str, fire_key: str, year: int, tile_ids: np.ndarray, cols=()) -> pd.DataFrame:
+    d = pd.read_parquet(sev.product_path(product, fire_key, year), columns=["tile_id", "n_pixels", *cols])
+    if not np.array_equal(d["tile_id"].to_numpy(), tile_ids):
+        raise ValueError(f"{product} {fire_key} {year}: tiles differ from the grid file")
+    return d
+
+
+@contextmanager
+def coverage_only():
+    """
+    Swap severity_a480.tile_cosine and extent_a480.ndvi_loss for loaders that read n_pixels (and whether NDVI is
+    present) but compute no distance or difference. The ok_ flags come out as in a real run; cos_ columns hold a
+    placeholder 0 and must not be read.
+    """
+    real = sev.tile_cosine, ext.ndvi_loss
+
+    def cos_stub(product, fire_key, pre, post, tile_ids):
+        n = [_n_pixels(product, fire_key, y, tile_ids)["n_pixels"].to_numpy() for y in sev.pair_keys(product, pre, post)]
+        n_min = np.minimum(*n)
+        return np.where(n_min > 0, 0.0, np.nan), n_min
+
+    def ndvi_stub(fire_key, pre, post, tile_ids):
+        ok = np.ones(len(tile_ids), bool)
+        for y in (pre, post):
+            d = _n_pixels(REFERENCE, fire_key, y, tile_ids, ["ndvi"])
+            ok &= (d["n_pixels"].to_numpy() >= GRID_COVERAGE_MIN * sev.EXPECTED[REFERENCE]) & d["ndvi"].notna().to_numpy()
+        return np.zeros(len(tile_ids)), ok
+
+    sev.tile_cosine, ext.ndvi_loss = cos_stub, ndvi_stub
+    try:
+        yield
+    finally:
+        sev.tile_cosine, ext.ndvi_loss = real
+
+
+@contextmanager
+def without_ndvi():
+    """021 drop rule: NDVI missing after the drop date leaves only the extent reference row out."""
+    real = ext.ndvi_loss
+    ext.ndvi_loss = lambda fire_key, pre, post, tile_ids: (np.full(len(tile_ids), np.nan), np.zeros(len(tile_ids), bool))
+    try:
+        yield
+    finally:
+        ext.ndvi_loss = real
+
 
 # ---------------------------------------------------------------------------
 # Per-tile tables
 # ---------------------------------------------------------------------------
-def fire_tables(fire_key: str) -> dict:
+def fire_tables(fire_key: str, write: bool = True, water: bool = False) -> dict:
     """
     Per pair: the severity_a480 per-tile table with extent groups on the union window
     ("union") and on the pair's own window ("own"); plus the cross-pair coverage masks.
+    write=False builds every pair in memory (021, --check). water: 019's water rule on the extent groups.
     """
     pairs = fire_year_pairs(FIRE_YEAR_CONFIG[fire_key])
     years = sorted({y for p in pairs.values() for y in p})
@@ -81,9 +192,11 @@ def fire_tables(fire_key: str) -> dict:
     union, own = {}, {}
     for name, pair in pairs.items():
         # the primary table is built in memory: {fire}_primary.parquet belongs to #29 and stays untouched
-        df = sev.build_tiles(fire_key, pair, products=PRODUCTS, write=name != "primary")
+        df = sev.build_tiles(fire_key, pair, products=PRODUCTS, write=write and name != "primary")
         union[name] = ext.add_groups(df.copy(), fire_key, window)
         own[name] = ext.add_groups(df.copy(), fire_key)
+        if water:
+            union[name], own[name] = apply_water(union[name], fire_key), apply_water(own[name], fire_key)
     first = union["primary"]
     for name, d in union.items():
         if not d["tile_id"].equals(first["tile_id"]):
@@ -108,9 +221,13 @@ def own_cov(df: pd.DataFrame, products: list[str]) -> np.ndarray:
 # point estimates and on every bootstrap resample alike, so each difference has
 # a paired interval.
 # ---------------------------------------------------------------------------
-def comparisons(pairs: list[str], products: list[str]) -> list[tuple[str, str, str, dict]]:
-    """(comparison, pair, product, {(pair, product): coefficient}) for differences (a), (b), (c) of decision 002."""
+def comparisons(pairs: list[str], products: list[str], pre_post: bool = False) -> list[tuple[str, str, str, dict]]:
+    """(comparison, pair, product, {(pair, product): coefficient}) for differences (a), (b), (c) of decision 002;
+    pre_post adds 021's difference (iv), E0 as "pre" − E0 as "post", per product (filed under pair e0_e_plus1)."""
     out = []
+    if pre_post and {"e_minus1_e0", "e0_e_plus1"} <= set(pairs):
+        for p in products:
+            out.append((PRE_POST, "e0_e_plus1", p, {("e0_e_plus1", p): 1, ("e_minus1_e0", p): -1}))
     for pair in pairs:
         if pair != "primary":
             for p in products:
@@ -139,7 +256,7 @@ def _n_blocks(blocks: np.ndarray) -> int:
 # Severity (009 rules)
 # ---------------------------------------------------------------------------
 def severity(fire_key: str, tabs: dict[str, pd.DataFrame], cov: np.ndarray, tile_set: str,
-             products: list[str] = PRODUCTS) -> tuple[list[dict], list[dict]]:
+             products: list[str] = PRODUCTS, pre_post: bool = False) -> tuple[list[dict], list[dict]]:
     """r per pair × product × subset × target on the tiles `cov`; differences when more than one pair is given."""
     rows, drows = [], []
     base = tabs[next(iter(tabs))]
@@ -163,7 +280,7 @@ def severity(fire_key: str, tabs: dict[str, pd.DataFrame], cov: np.ndarray, tile
                 rows.append(row)
             if len(tabs) < 2:
                 continue
-            for comp, pair, p, coef in comparisons(list(tabs), products):
+            for comp, pair, p, coef in comparisons(list(tabs), products, pre_post):
                 row = {**head, "comparison": comp, "pair": pair, "years": _years(tabs, pair), "product": p}
                 for k in fns:
                     row[f"{k}_delta"] = _combine(est[k], coef)
@@ -181,7 +298,7 @@ def _years(tabs: dict[str, pd.DataFrame], pair: str) -> str:
 # Extent (013 rules)
 # ---------------------------------------------------------------------------
 def extent(fire_key: str, tabs: dict[str, pd.DataFrame], cov: np.ndarray, cov_ref: np.ndarray,
-           tile_set: str) -> tuple[list[dict], list[dict]]:
+           tile_set: str, pre_post: bool = False) -> tuple[list[dict], list[dict]]:
     """AUC per pair × product (+ ΔNDVI) × test; differences when more than one pair is given."""
     rows, drows = [], []
     base = tabs[next(iter(tabs))]
@@ -205,7 +322,7 @@ def extent(fire_key: str, tabs: dict[str, pd.DataFrame], cov: np.ndarray, cov_re
                              "auc": est[(pair, p)], "auc_lo": lo, "auc_hi": hi})
             if len(tabs) < 2:
                 continue
-            for comp, pair, p, coef in comparisons(list(tabs), products):
+            for comp, pair, p, coef in comparisons(list(tabs), products, pre_post):
                 lo, hi = ci(_combine(boots, coef)) if boots else (np.nan, np.nan)
                 drows.append({**head, "comparison": comp, "pair": pair, "years": _years(tabs, pair),
                               "product": p, "auc_delta": _combine(est, coef), "delta_lo": lo, "delta_hi": hi})
@@ -233,6 +350,11 @@ def counts(fire_key: str, ft: dict) -> list[dict]:
                          "control": int((cov & (g == "control")).sum()),
                          "other_fire": int((cov & (g == "other_fire")).sum()),
                          "other_fires": "; ".join(d.attrs["other_fires"])})
+            if "group_pre_water" in d:  # 019 water rule (stress fires): counts without it too
+                g0 = d["group_pre_water"].to_numpy()
+                rows[-1].update({"water_removed": int((cov & (g == "water")).sum()),
+                                 "burned_no_water_rule": int((cov & (g0 == "burned")).sum()),
+                                 "control_no_water_rule": int((cov & (g0 == "control")).sum())})
     return rows
 
 
@@ -460,24 +582,18 @@ def fig_delta(sd: pd.DataFrame, ed: pd.DataFrame, fires: list[str], path: Path) 
 
 
 # ---------------------------------------------------------------------------
-# CLI
+# One pass over fires: every table (shared by the five-fire run, --check and 021)
 # ---------------------------------------------------------------------------
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Fire-year (E0) pairs vs primary pairs (#32, decision 002).")
-    parser.add_argument("--fire", nargs="+", choices=list(FIRES), default=list(FIRES))
-    parser.add_argument("--out-dir", type=Path, default=OUT_DIR)
-    parser.add_argument("--no-figures", action="store_true")
-    args = parser.parse_args()
-    args.out_dir.mkdir(parents=True, exist_ok=True)
-    ext.check_auc()
-
+def compute(fires: list[str], write: bool = True, pre_post: bool = False, no_ndvi: tuple = ()) -> tuple:
+    """(ft_all, severity_r, severity_delta, extent_auc, extent_delta, counts) for the given fires."""
     ft_all, sr, sd, ea, ed, cnt = {}, [], [], [], [], []
-    for f in args.fire:
-        ft = ft_all[f] = fire_tables(f)
-        r, d = severity(f, ft["union"], ft["cross"], CROSS)
+    for f in fires:
+        with without_ndvi() if f in no_ndvi else _nothing():
+            ft = ft_all[f] = fire_tables(f, write=write, water=f in STRESS_FIRES)
+        r, d = severity(f, ft["union"], ft["cross"], CROSS, pre_post=pre_post)
         sr += r
         sd += d
-        r, d = extent(f, ft["union"], ft["cross"], ft["cross_ref"], CROSS)
+        r, d = extent(f, ft["union"], ft["cross"], ft["cross_ref"], CROSS, pre_post=pre_post)
         ea += r
         ed += d
         for pair, df in ft["own"].items():
@@ -485,26 +601,533 @@ def main() -> None:
             ea += extent(f, {pair: df}, own_cov(df, PRODUCTS), own_cov(df, PRODUCTS + [REFERENCE]), OWN)[0]
         cnt += counts(f, ft)
         logger.info(f"{f}: done")
-    sr, sd, ea, ed, cnt = map(pd.DataFrame, (sr, sd, ea, ed, cnt))
-    verdict = verdicts(sd, args.fire)
+    return (ft_all, *map(pd.DataFrame, (sr, sd, ea, ed, cnt)))
 
-    sr.to_csv(args.out_dir / "severity_r.csv", index=False)
-    sd.to_csv(args.out_dir / "severity_delta.csv", index=False)
-    ea.to_csv(args.out_dir / "extent_auc.csv", index=False)
-    ed.to_csv(args.out_dir / "extent_delta.csv", index=False)
-    cnt.to_csv(args.out_dir / "counts.csv", index=False)
-    verdict.to_csv(args.out_dir / "verdict.csv", index=False)
-    headline_md(sr, sd, ea, ed, cnt, verdict, ft_all, args.out_dir / "headline.md")
-    print((args.out_dir / "headline.md").read_text())
+
+@contextmanager
+def _nothing():
+    yield
+
+
+def write_tables(out_dir: Path, sr, sd, ea, ed, cnt) -> None:
+    sr.to_csv(out_dir / "severity_r.csv", index=False)
+    sd.to_csv(out_dir / "severity_delta.csv", index=False)
+    ea.to_csv(out_dir / "extent_auc.csv", index=False)
+    ed.to_csv(out_dir / "extent_delta.csv", index=False)
+    cnt.to_csv(out_dir / "counts.csv", index=False)
+
+
+# ---------------------------------------------------------------------------
+# Decision 021: fires, shares, expectations and reading
+# ---------------------------------------------------------------------------
+def share_after_ignition(fire_key: str) -> float:
+    """Share of the fire year from the MTBS ignition date to 31 Dec, inclusive (002's method)."""
+    d = dt.datetime.strptime(FIRE_EVENT_IDS[fire_key][-8:], "%Y%m%d").date()
+    if d.year != FIRE_YEAR_CONFIG[fire_key]["fire_year"]:
+        raise ValueError(f"{fire_key}: ignition {d} is not in fire_year {FIRE_YEAR_CONFIG[fire_key]['fire_year']}")
+    days = (dt.date(d.year, 12, 31) - dt.date(d.year, 1, 1)).days + 1
+    return ((dt.date(d.year, 12, 31) - d).days + 1) / days
+
+
+def group_of(fire_key: str) -> str:
+    return "stress" if fire_key in STRESS_FIRES else "held out" if fire_key in HELD_OUT_FIRES else "five"
+
+
+# row → (what it says, comparison, pair, product, expected sign)
+EXPECT_021 = {
+    "a": ("E0 as \"post\" costs TESSERA: Δr(E−1→E0)", "pair − primary", "e_minus1_e0", "tessera", "-"),
+    "b": ("E0 as \"pre\" costs TESSERA less than as \"post\": r(E0→E+1) − r(E−1→E0)", PRE_POST, "e0_e_plus1",
+          "tessera", "+"),
+    "c": ("E0 as \"post\" hurts TESSERA more than AlphaEarth: difference in differences, E−1→E0",
+          "difference in differences", "e_minus1_e0", "tessera − alphaearth", "-"),
+}
+
+
+def applies(fire_key: str, row: str) -> bool:
+    s, pairs = share_after_ignition(fire_key), fire_year_pairs(FIRE_YEAR_CONFIG[fire_key])
+    if row == "a":
+        return "e_minus1_e0" in pairs
+    if row == "b":
+        return {"e_minus1_e0", "e0_e_plus1"} <= set(pairs) and s <= B_MAX_SHARE
+    return "e_minus1_e0" in pairs and C_SHARE[0] <= s <= C_SHARE[1]
+
+
+def reading_021(fire_key: str, row: str, v: float, lo: float, hi: float) -> str:
+    """017's rule at the held-out (and five) fires; one-way at the stress fires; (c) not read at a stress fire."""
+    if pd.isna(v):
+        return "–"
+    stress = fire_key in STRESS_FIRES
+    if stress and row == "c":
+        return "reported, not read"
+    if pd.isna(lo):
+        return "no CI"
+    below = EXPECT_021[row][4] == "-"
+    on, off = (hi < 0, lo > 0) if below else (lo > 0, hi < 0)
+    if stress:
+        return "agrees" if on else "did not test (label timing, 021)"
+    return "agrees" if on else "disagrees" if off else "not shown"
+
+
+def _head(sd: pd.DataFrame) -> pd.DataFrame:
+    return sd[(sd["tile_set"] == CROSS) & (sd["subset"] == sev.HEADLINE_SUBSET) & (sd["target"] == sev.HEADLINE_TARGET)]
+
+
+def readout_021(sd: pd.DataFrame, fires: list[str]) -> pd.DataFrame:
+    """One row per fire × expectation (a), (b), (c), with the 021 reading."""
+    H, rows = _head(sd), []
+    for f in fires:
+        for row, (text, comp, pair, product, sign) in EXPECT_021.items():
+            base = {"fire": f, "group": group_of(f), "share_after_ignition": share_after_ignition(f), "row": row,
+                    "expectation": text, "expected": "below 0" if sign == "-" else "above 0"}
+            if not applies(f, row):
+                rows.append({**base, "reading": "does not apply"})
+                continue
+            r = H[(H["fire"] == f) & (H["comparison"] == comp) & (H["pair"] == pair) & (H["product"] == product)]
+            if not len(r):
+                rows.append({**base, "reading": "–"})
+                continue
+            r = r.iloc[0]
+            rows.append({**base, "delta": r["pearson_delta"], "lo": r["pearson_lo"], "hi": r["pearson_hi"],
+                         "n": int(r["n"]), "n_blocks": int(r["n_blocks"]),
+                         "reading": reading_021(f, row, r["pearson_delta"], r["pearson_lo"], r["pearson_hi"])})
+    return pd.DataFrame(rows)
+
+
+def five_fire_deltas() -> pd.DataFrame:
+    """The four large fires' severity deltas, read (not recomputed) from results/fire_year_a480/, plus difference
+    (iv) from the five-fire check (results/fire_year_new/check/) when it exists."""
+    sd = pd.read_csv(OUT_DIR / "severity_delta.csv")
+    chk = NEW_OUT_DIR / "check" / "severity_delta.csv"
+    if chk.exists():
+        c = pd.read_csv(chk)
+        sd = pd.concat([sd, c[c["comparison"] == PRE_POST]], ignore_index=True)
+    return sd[sd["fire"].isin(LARGE_FIRES)]
+
+
+# ---------------------------------------------------------------------------
+# Decision 021: run guards, run log, data availability
+# ---------------------------------------------------------------------------
+def status_021() -> str:
+    m = re.search(r"^\*\*Status:\*\*\s*(.+)$", DECISION_021.read_text(), re.M)
+    return m.group(1).strip() if m else "unknown"
+
+
+def _git() -> str:
+    try:
+        return subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
+                              cwd=REPO).stdout.strip()
+    except OSError:
+        return ""
+
+
+def missing_inputs(fire_key: str) -> dict[str, list[int]]:
+    """Product → years missing on disk for the fire's pairs (AlphaEarth, TESSERA, NDVI)."""
+    years = sorted({y for p in fire_year_pairs(FIRE_YEAR_CONFIG[fire_key]).values() for y in p})
+    out = {}
+    for p in PRODUCTS + [REFERENCE]:
+        miss = [y for y in years if not sev.product_path(p, fire_key, y).exists()]
+        if miss:
+            out[p] = miss
+    return out
+
+
+def plan_new_run(today: dt.date) -> tuple[list[str], tuple, dict[str, str]]:
+    """(fires to run, fires run without NDVI, {dropped fire: reason}) under 021's drop rule."""
+    missing = {f: missing_inputs(f) for f in NEW_FIRES}
+    gaps = {f: m for f, m in missing.items() if m}
+    if gaps and today < DROP_DATE:
+        raise SystemExit(f"021: inputs missing {gaps}. The run waits for every fire's data or {DROP_DATE} (drop rule).")
+    dropped = {f: f"missing {', '.join(f'{p} {ys}' for p, ys in m.items() if p != REFERENCE)}"
+               for f, m in gaps.items() if set(m) - {REFERENCE}}
+    no_ndvi = tuple(f for f, m in gaps.items() if f not in dropped and REFERENCE in m)
+    return [f for f in NEW_FIRES if f not in dropped], no_ndvi, dropped
+
+
+# ---------------------------------------------------------------------------
+# Decision 021: dry run and five-fire check
+# ---------------------------------------------------------------------------
+def dry_run_new() -> None:
+    """Coverage and tile / group counts per pair for the new fires. n_pixels only: no feature, nothing written."""
+    pd.set_option("display.width", 220)
+    for f in NEW_FIRES:
+        logger.info(f"{f}: group {group_of(f)}, share of E0 after ignition {share_after_ignition(f):.1%}, "
+                    f"pairs {fire_year_pairs(FIRE_YEAR_CONFIG[f])}, missing {missing_inputs(f) or 'nothing'}")
+    rows = []
+    with coverage_only():
+        for f in NEW_FIRES:
+            if set(missing_inputs(f)) - {REFERENCE}:
+                logger.info(f"{f}: skipped (inputs missing)")
+                continue
+            with without_ndvi() if REFERENCE in missing_inputs(f) else _nothing():
+                rows += counts(f, fire_tables(f, write=False, water=f in STRESS_FIRES))
+    if rows:
+        logger.info("Tiles per pair (cross_pair = the 021 comparison set):\n%s",
+                    pd.DataFrame(rows).drop(columns="other_fires").to_string(index=False))
+    logger.info("Dry run done; nothing written, no cosine distance or NDVI difference computed")
+
+
+def check_five(out_dir: Path) -> None:
+    """The five fires with 021's difference (iv), in memory (write=False); every shared number compared with
+    results/fire_year_a480/. Gives 021's five-fire record for expectation (b)."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    _, sr, sd, ea, ed, cnt = compute(list(FIRES), write=False, pre_post=True)
+    write_tables(out_dir, sr, sd, ea, ed, cnt)
+    keys = {"severity_r.csv": ["fire", "tile_set", "subset", "target", "pair", "product"],
+            "severity_delta.csv": ["fire", "tile_set", "subset", "target", "comparison", "pair", "product"],
+            "extent_auc.csv": ["fire", "tile_set", "test", "pair", "product"],
+            "extent_delta.csv": ["fire", "tile_set", "test", "comparison", "pair", "product"]}
+    rows, ok = [], True
+    for name, key in keys.items():
+        old, new = pd.read_csv(OUT_DIR / name), pd.read_csv(out_dir / name)
+        if "comparison" in new:
+            new = new[new["comparison"] != PRE_POST]
+        j = old.merge(new, on=key, how="outer", suffixes=("_old", "_new"), indicator=True)
+        num = [c[:-4] for c in j.columns if c.endswith("_old") and pd.api.types.is_numeric_dtype(j[c])]
+        diff = max((j[f"{c}_old"] - j[f"{c}_new"]).abs().max() for c in num)
+        unmatched = int((j["_merge"] != "both").sum())
+        ok &= unmatched == 0 and not diff > CHECK_TOL
+        rows.append({"file": name, "rows": len(old), "unmatched": unmatched, "max_abs_diff": diff})
+    report = pd.DataFrame(rows)
+    report.to_csv(out_dir / "compare.csv", index=False)
+    logger.info("Five-fire check against %s:\n%s", OUT_DIR, report.to_string(index=False))
+    H = _head(sd)
+    rec = H[(H["comparison"] == PRE_POST) & (H["product"] == "tessera")]
+    logger.info("Difference (iv), TESSERA, five fires:\n%s",
+                rec[["fire", "pearson_delta", "pearson_lo", "pearson_hi", "n", "n_blocks"]].to_string(index=False))
+    if not ok:
+        raise SystemExit("Five-fire check FAILED: see compare.csv")
+    logger.info("Five-fire check passed")
+
+
+# ---------------------------------------------------------------------------
+# Decision 021: headline.md
+# ---------------------------------------------------------------------------
+STRESS_NOTE = ("Stress fires (Woolsey, Shovel Creek) are read **one-way** (021): their initial MTBS labels sit close "
+               "to the fire year, which is expected to favour E0 as \"post\", so (a) and (b) read *agrees* or *did not "
+               "test (label timing)*, never *disagrees*; (c) is reported, not read. They can confirm the pattern but "
+               "cannot refute it.")
+CAVEATS_021 = [
+    "Ignition share is a proxy for when the fire burned: Cameron Peak burned into December 2020, much of it in "
+    "September and October.",
+    "The early-season side rests on Hermits Peak alone (74%); every new fire is at 15–49%.",
+    "Woolsey and Shovel Creek have initial MTBS assessments; Shovel Creek is 78% grass; Woolsey is urban-edge "
+    "chaparral and coastal sage (~1,600 structures lost).",
+    "Cameron Peak's NDVI rests on 2–3 clear Landsat observations per pixel (extent reference row only).",
+    "Moose's grid spans UTM zones 11 and 12; both products read each pixel from its own zone (#83).",
+    "No line is fitted across fires and no count across fires is read (014 rule 4, 019, 021): per-fire points only.",
+]
+
+
+def _pair_years(ft: dict, pair: str) -> str:
+    p = ft["pairs"].get(pair)
+    return f"{p[0]}→{p[1]}" if p else "= primary"
+
+
+def headline_021(ro, rec, sr, sd, ea, ed, cnt, ft_all, run: dict, dropped: dict, path: Path) -> None:
+    fires = list(ft_all)
+    S = sr[(sr["tile_set"] == CROSS) & (sr["subset"] == sev.HEADLINE_SUBSET) & (sr["target"] == sev.HEADLINE_TARGET)]
+    SD, E = _head(sd), ea[ea["tile_set"] == CROSS]
+    ED = ed[ed["tile_set"] == CROSS]
+
+    def get(df, **kw):
+        m = np.ones(len(df), bool)
+        for k, v in kw.items():
+            m &= (df[k] == v).to_numpy()
+        return df[m].iloc[0] if m.any() else None
+
+    def cell(r):
+        if r is None or r.get("reading") in ("does not apply",):
+            return "–"
+        if pd.isna(r.get("delta", np.nan)):
+            return r["reading"]
+        return f"{_cell(r['delta'], r['lo'], r['hi'], True)} **{r['reading']}**"
+
+    L = ["# Fire-year (E0) pairs on the held-out and stress fires (decision 021)", "",
+         f"Run {run['time']} · commit {run['commit']}" + (f" · rerun: {run['rerun_reason']}" if run["rerun_reason"]
+                                                          else " · first and only run"), "",
+         "AlphaEarth and TESSERA v1.1 (no Clay: it has primary-pair years only). Every number is on 002's **cross-pair",
+         "tile set** per fire (both products ≥ 90% covered in every year of all the fire's pairs), with extent controls",
+         "on the union of the pairs' windows; 019's water rule on every extent group at the stress fires. 95% spatial",
+         "block bootstrap (5.76 km blocks, 2,000 resamples, seed 29); differences on the same resamples. Pearson r of",
+         "cosine distance vs dNBR (tile mean), inside the perimeter.", ""]
+    if dropped:
+        L += ["**Dropped (021 drop rule):** " + "; ".join(f"{_fire_label(f)}: {why}" for f, why in dropped.items()), ""]
+
+    L += ["## Readout (021, fixed before running)", "", STRESS_NOTE, "",
+          "| Fire | Group | Share of E0 after ignition | (a) E0 as \"post\" costs TESSERA: Δr(E−1→E0), below 0 "
+          "| (b) E0 as \"pre\" costs less: r(E0→E+1) − r(E−1→E0), above 0 "
+          "| (c) TESSERA hurt more than AlphaEarth (E−1→E0), below 0 |", "|---|---|---|---|---|---|"]
+    for f in fires:
+        cells = [cell(get(ro, fire=f, row=k)) for k in EXPECT_021]
+        L.append(f"| {FIRE_YEAR_CONFIG[f]['label']} | {group_of(f)} | {share_after_ignition(f):.0%} | "
+                 + " | ".join(cells) + " |")
+    L += ["", "(b) applies where ≤ 50% of E0 lies after ignition and both shifted pairs exist (Woolsey's E0→E+1 is "
+          "its primary); (c) at 30–50%. 017's rule: CI on the expected side **agrees**, spanning 0 **not shown**, on "
+          "the other side **disagrees**.", "",
+          "**Record at the four large five-fire fires** (where the expectations came from; read from "
+          "`results/fire_year_a480/` and the five-fire check, not part of the test):", "",
+          "| Fire | Share | (a) | (b) | (c) |", "|---|---|---|---|---|"]
+    for f in LARGE_FIRES:
+        cells = [cell(get(rec, fire=f, row=k)) for k in EXPECT_021]
+        L.append(f"| {FIRE_YEAR_CONFIG[f]['label']} | {share_after_ignition(f):.0%} | " + " | ".join(cells) + " |")
+
+    L += ["", "## Severity r per pair (cross-pair set)", "",
+          "| Fire | Years (primary / E−1→E0 / E0→E+1) | n | Product | Primary | E−1→E0 | E0→E+1 |",
+          "|---|---|---|---|---|---|---|"]
+    for f in fires:
+        yrs = " / ".join(_pair_years(ft_all[f], p) for p in PAIR_NAMES)
+        for p in PRODUCTS:
+            cells = []
+            for pair in PAIR_NAMES:
+                r = get(S, fire=f, pair=pair, product=p)
+                cells.append("= primary" if r is None else _cell(r["pearson_r"], r["pearson_lo"], r["pearson_hi"]))
+            n = get(S, fire=f, pair="primary", product=p)["n"]
+            L.append(f"| {FIRE_YEAR_CONFIG[f]['label']} | {yrs} | {n:,} | {LABELS[p]} | " + " | ".join(cells) + " |")
+
+    L += ["", "## Change against the primary pair (reported beside the readout)", "",
+          "| Fire | Pair | AlphaEarth Δr | TESSERA Δr | TESSERA − AlphaEarth (difference in differences) |",
+          "|---|---|---|---|---|"]
+    for f in fires:
+        for pair in ("e_minus1_e0", "e0_e_plus1"):
+            if pair not in ft_all[f]["pairs"]:
+                L.append(f"| {FIRE_YEAR_CONFIG[f]['label']} | {PAIR_NAMES[pair]} | = primary | = primary | – |")
+                continue
+            a = get(SD, fire=f, pair=pair, comparison="pair − primary", product="alphaearth")
+            t = get(SD, fire=f, pair=pair, comparison="pair − primary", product="tessera")
+            dd = get(SD, fire=f, pair=pair, comparison="difference in differences")
+            L.append(f"| {FIRE_YEAR_CONFIG[f]['label']} | {PAIR_NAMES[pair]} ({_pair_years(ft_all[f], pair)}) "
+                     f"| {_cell(a['pearson_delta'], a['pearson_lo'], a['pearson_hi'], True)} "
+                     f"| {_cell(t['pearson_delta'], t['pearson_lo'], t['pearson_hi'], True)} "
+                     f"| {_cell(dd['pearson_delta'], dd['pearson_lo'], dd['pearson_hi'], True)} |")
+
+    L += ["", "## Extent: AUC, burned vs control (reported, not read)", "",
+          "ΔNDVI: Landsat Jun–Sep, NDVI(pre) − NDVI(post). The primary pair's ΔNDVI is the reference; on a shifted pair",
+          "it is labelled with its years and is not a fair test of the index (002, concepts).", "",
+          "| Fire | n (burned / control) | Product | Primary | E−1→E0 | E0→E+1 |", "|---|---|---|---|---|---|"]
+    for f in fires:
+        for p in PRODUCTS + [REFERENCE]:
+            cells = []
+            for pair in PAIR_NAMES:
+                r = get(E, fire=f, pair=pair, product=p, test="burned")
+                if r is None:
+                    cells.append("= primary" if pair not in ft_all[f]["pairs"] else "–")
+                else:
+                    cells.append(_cell(r["auc"], r["auc_lo"], r["auc_hi"])
+                                 + ("" if pair == "primary" or p != REFERENCE else f" ({_pair_years(ft_all[f], pair)})"))
+            r0 = get(E, fire=f, pair="primary", product=p, test="burned")
+            n = f"{r0['n_pos']:,} / {r0['n_neg']:,}" if r0 is not None else "–"
+            L.append(f"| {FIRE_YEAR_CONFIG[f]['label']} | {n} | {LABELS.get(p, 'Landsat ΔNDVI (reference)')} | "
+                     + " | ".join(cells) + " |")
+    L += ["", "Tests A and B, and every ΔAUC with its paired CI: `extent_auc.csv`, `extent_delta.csv`."]
+
+    L += ["", "## Tiles (cross-pair set)", "",
+          "| Fire | Inside perimeter (severity n) | Burned | Control | Water removed (019) | Burned / control without "
+          "the water rule | Other MTBS fires (union window) |", "|---|---|---|---|---|---|---|"]
+    C = cnt[(cnt["tile_set"] == CROSS) & (cnt["pair"] == "primary")]
+    for f in fires:
+        c = C[C["fire"] == f].iloc[0]
+        wet = "–" if pd.isna(c.get("water_removed", np.nan)) else f"{int(c['water_removed']):,}"
+        nowr = ("–" if pd.isna(c.get("burned_no_water_rule", np.nan))
+                else f"{int(c['burned_no_water_rule']):,} / {int(c['control_no_water_rule']):,}")
+        L.append(f"| {FIRE_YEAR_CONFIG[f]['label']} | {c['inside_perimeter']:,} | {c['burned']:,} | {c['control']:,} "
+                 f"| {wet} | {nowr} | {c['other_fires'] or '–'} |")
+
+    L += ["", "## Check: cross-pair set vs each pair's own tiles and control window", "",
+          "| Fire | Pair | Severity n (cross / own) | max abs Δr |", "|---|---|---|---|"]
+    m = sr[(sr["subset"] == sev.HEADLINE_SUBSET) & (sr["target"] == sev.HEADLINE_TARGET)]
+    j = m[m["tile_set"] == CROSS].merge(m[m["tile_set"] == OWN], on=["fire", "pair", "product"], suffixes=("", "_own"))
+    for f in fires:
+        for pair in ft_all[f]["pairs"]:
+            a = j[(j["fire"] == f) & (j["pair"] == pair)]
+            L.append(f"| {FIRE_YEAR_CONFIG[f]['label']} | {PAIR_NAMES[pair]} | {a['n'].iat[0]:,} / {a['n_own'].iat[0]:,} "
+                     f"| {(a['pearson_r'] - a['pearson_r_own']).abs().max():.3f} |")
+
+    L += ["", "## Caveats", ""] + [f"- {c}" for c in CAVEATS_021]
+    path.write_text("\n".join(L) + "\n")
+
+
+# ---------------------------------------------------------------------------
+# Decision 021: talk figure, Δr against the share of E0 after ignition
+# ---------------------------------------------------------------------------
+GROUP_MARKERS = {"five": "o", "held out": "s", "stress": "D"}
+GROUP_LABELS = {"five": "Five-fire set (002)", "held out": "Held-out fire (014)",
+                "stress": "Stress fire (019): one-way reading"}
+
+
+def fig_share(sd_new: pd.DataFrame, sd_five: pd.DataFrame, path: Path) -> None:
+    """Two panels (E0 as "post", E0 as "pre"): Δr vs primary against the share of E0 after ignition, per fire and
+    product, 95% paired CIs. Five-fire points from results/fire_year_a480/. No line fitted (021)."""
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+
+    from matplotlib.transforms import blended_transform_factory
+
+    D = pd.concat([_head(sd_five), _head(sd_new)], ignore_index=True)
+    D = D[D["comparison"] == "pair − primary"]
+    fires = [f for f in LARGE_FIRES + NEW_FIRES if f in set(D["fire"])]
+    vals = D.loc[D["fire"].isin(fires), ["pearson_delta", "pearson_lo", "pearson_hi"]].to_numpy(float)
+    y_lo, y_hi = np.nanmin(vals), max(np.nanmax(vals), 0)
+    span = y_hi - y_lo
+    fig, axes = plt.subplots(1, 2, figsize=(11, 5.2), sharey=True, facecolor=SURFACE)
+    panels = [("e_minus1_e0", "E0 as \"post\": E−1 → E0"), ("e0_e_plus1", "E0 as \"pre\": E0 → E+1")]
+    dx = {"alphaearth": -0.7, "tessera": 0.7}
+    X_LIM, LANE_TOP, MIN_GAP = (5, 85), 0.235, 2.6     # x range (%), label lane height (axes), label spacing (%)
+    for ax, (pair, title) in zip(axes, panels):
+        _style(ax)
+        ax.grid(axis="x", visible=False)
+        ax.axhline(0, color=INK_2, linewidth=1)
+        absent, shown = [], []
+        for f in fires:
+            x0 = 100 * share_after_ignition(f)
+            g = group_of(f)
+            rows = D[(D["fire"] == f) & (D["pair"] == pair)]
+            if not len(rows):
+                absent.append(_fire_label(f))
+                continue
+            shown.append((x0, _fire_label(f)))
+            for p in PRODUCTS:
+                r = rows[rows["product"] == p]
+                if not len(r):
+                    continue
+                v, lo, hi = r[["pearson_delta", "pearson_lo", "pearson_hi"]].iloc[0]
+                x = x0 + dx[p]
+                if not pd.isna(lo):
+                    ax.plot([x, x], [lo, hi], color=COLOURS[p], linewidth=2, solid_capstyle="round", zorder=2)
+                hollow = g == "stress"
+                ax.scatter([x], [v], s=46, marker=GROUP_MARKERS[g], zorder=3, linewidths=1.6,
+                           facecolors=SURFACE if hollow else COLOURS[p], edgecolors=COLOURS[p] if hollow else SURFACE)
+        # label lane at the bottom: names spread to MIN_GAP apart, a leader line back to the fire's share
+        shown.sort()
+        xs = [x for x, _ in shown]
+        lab = list(xs)
+        for _ in range(50):
+            for i in range(1, len(lab)):
+                if lab[i] - lab[i - 1] < MIN_GAP:
+                    push = (MIN_GAP - (lab[i] - lab[i - 1])) / 2
+                    lab[i - 1] -= push
+                    lab[i] += push
+        tr = blended_transform_factory(ax.transData, ax.transAxes)
+        for (x0, name), xl in zip(shown, lab):
+            ax.text(xl, 0.015, name, transform=tr, rotation=90, ha="center", va="bottom", fontsize=7, color=INK_2)
+            ax.plot([xl, x0], [LANE_TOP - 0.02, LANE_TOP + 0.02], transform=tr, color=INK_2, linewidth=0.6)
+        if absent:
+            ax.text(0.99, 0.97, "= primary pair, not shown: " + ", ".join(absent), transform=ax.transAxes,
+                    ha="right", va="top", fontsize=7, color=INK_2)
+        ax.set_xlim(*X_LIM)
+        # the lane takes the bottom LANE_TOP of the axes, below every point
+        bottom = y_lo - span * (LANE_TOP + 0.04) / (1 - LANE_TOP - 0.1)
+        ax.set_ylim(bottom, y_hi + 0.06 * span)
+        ax.set_xlabel("Share of the fire year (E0) after ignition (%)", fontsize=8, color=INK)
+        ax.set_title(title, fontsize=9, color=INK, loc="left")
+    axes[0].set_ylabel("Δr = r(pair) − r(primary)\n(Pearson, cosine distance vs dNBR, inside perimeter)",
+                       fontsize=8, color=INK)
+    handles = [Line2D([], [], color=COLOURS[p], marker="o", linestyle="-", linewidth=2, label=LABELS[p])
+               for p in PRODUCTS]
+    handles += [Line2D([], [], color=INK_2, marker=m, linestyle="", markerfacecolor=SURFACE if g == "stress" else INK_2,
+                       label=GROUP_LABELS[g]) for g, m in GROUP_MARKERS.items()]
+    fig.legend(handles=handles, fontsize=8, frameon=False, loc="lower center", ncol=5, bbox_to_anchor=(0.5, 0.0))
+    fig.suptitle("Fire year in a change pair: severity r against the primary pair, by when in the year the fire "
+                 "started\n95% paired spatial block bootstrap · one point per fire and product · no line fitted "
+                 "(decisions 002, 021)", fontsize=9, color=INK, x=0.01, ha="left")
+    fig.subplots_adjust(left=0.08, right=0.99, top=0.86, bottom=0.17, wspace=0.06)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=200, facecolor=SURFACE)
+    plt.close(fig)
+
+
+# ---------------------------------------------------------------------------
+# Decision 021: the run
+# ---------------------------------------------------------------------------
+def run_new(out_dir: Path, rerun_reason: str | None, no_figures: bool) -> None:
+    if not status_021().startswith("Accepted"):
+        raise SystemExit(f"021 is '{status_021()}': no metric on the new fires until it is Accepted (`accept 021` "
+                         "on the PR). Use --dry-run for counts.")
+    if not STRESS_RUN_LOG.exists():
+        raise SystemExit(f"{STRESS_RUN_LOG} missing: #113's stress run must be the first metric on Woolsey and "
+                         "Shovel Creek (019, 021).")
+    if (out_dir / "headline.md").exists() and not rerun_reason:
+        raise SystemExit(f"{out_dir / 'headline.md'} exists: the 021 run happens once. A rerun is allowed only to fix "
+                         "a bug; pass --rerun-reason and record it on #123.")
+    fires, no_ndvi, dropped = plan_new_run(dt.date.today())
+    run = {"time": dt.datetime.now().isoformat(timespec="seconds"), "commit": _git(),
+           "rerun_reason": rerun_reason or "", "fires": " ".join(fires),
+           "dropped": "; ".join(f"{f}: {w}" for f, w in dropped.items()), "no_ndvi": " ".join(no_ndvi)}
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ext.check_auc()
+    ft_all, sr, sd, ea, ed, cnt = compute(fires, write=False, pre_post=True, no_ndvi=no_ndvi)
+    ro = readout_021(sd, fires)
+    five = five_fire_deltas()
+    rec = readout_021(five, LARGE_FIRES)
+    write_tables(out_dir, sr, sd, ea, ed, cnt)
+    ro.to_csv(out_dir / "readout.csv", index=False)
+    rec.to_csv(out_dir / "five_fire_record.csv", index=False)
+    headline_021(ro, rec, sr, sd, ea, ed, cnt, ft_all, run, dropped, out_dir / "headline.md")
+    log = out_dir / "run_log.csv"
+    pd.DataFrame([run]).to_csv(log, mode="a", header=not log.exists(), index=False)
+    print((out_dir / "headline.md").read_text())
+    if not no_figures:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        (out_dir / "figures").mkdir(exist_ok=True)
+        fig_delta(sd, ed, fires, out_dir / "figures" / "fire_year_delta.png")
+        fig_share(sd, five, out_dir / "figures" / "fire_year_e0_share.png")
+        fig_share(sd, five, TALK_FIG)
+    logger.info(f"Wrote {out_dir}/ and {TALK_FIG}")
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Fire-year (E0) pairs vs primary pairs (#32, decision 002; "
+                                                 "new fires: #123, decision 021).")
+    parser.add_argument("--fire-set", choices=["five", "new"], default="five",
+                        help="five: decision 002 (default). new: the held-out and stress fires, run once (021).")
+    parser.add_argument("--fire", nargs="+", choices=list(FIRES), default=list(FIRES))
+    parser.add_argument("--out-dir", type=Path, default=None)
+    parser.add_argument("--no-figures", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true",
+                      help="Five fires with 021's difference (iv), compared with results/fire_year_a480/.")
+    mode.add_argument("--dry-run", action="store_true", help="--fire-set new: counts only, nothing written.")
+    mode.add_argument("--rerun-reason", help="--fire-set new: allow a rerun (bug fix recorded on #123).")
+    args = parser.parse_args()
+
+    if args.fire_set == "new" or args.dry_run or args.rerun_reason:
+        if args.fire_set != "new":
+            parser.error("--dry-run and --rerun-reason belong to --fire-set new")
+        if args.check or args.fire != list(FIRES):
+            parser.error("--fire-set new runs the five 021 fires; --fire and --check do not apply")
+        if args.out_dir not in (None, NEW_OUT_DIR):
+            parser.error(f"--fire-set new writes only {NEW_OUT_DIR} (021)")
+        if args.dry_run:
+            dry_run_new()
+        else:
+            run_new(NEW_OUT_DIR, args.rerun_reason, args.no_figures)
+        return
+    if args.check:
+        check_five(NEW_OUT_DIR / "check")
+        return
+
+    out_dir = args.out_dir or OUT_DIR
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ext.check_auc()
+    ft_all, sr, sd, ea, ed, cnt = compute(args.fire)
+    verdict = verdicts(sd, args.fire)
+    write_tables(out_dir, sr, sd, ea, ed, cnt)
+    verdict.to_csv(out_dir / "verdict.csv", index=False)
+    headline_md(sr, sd, ea, ed, cnt, verdict, ft_all, out_dir / "headline.md")
+    print((out_dir / "headline.md").read_text())
 
     if not args.no_figures:
         import matplotlib
 
         matplotlib.use("Agg")
-        fig_dir = args.out_dir / "figures"
+        fig_dir = out_dir / "figures"
         fig_dir.mkdir(parents=True, exist_ok=True)
         fig_delta(sd, ed, args.fire, fig_dir / "fire_year_delta.png")
-    logger.info(f"Wrote {args.out_dir}/")
+    logger.info(f"Wrote {out_dir}/")
 
 
 if __name__ == "__main__":
