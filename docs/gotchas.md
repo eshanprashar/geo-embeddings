@@ -59,6 +59,9 @@ Clay is short at the shoreline in 2019 only (#114). The 2 Aug 2019 scene has 377
 ### Dixie's "clean controls" include other fires
 367 of Dixie's 4,513 clean control tiles overlap other MTBS fires from 2020–2021 (Sugar, Sheep, North Complex, Hog), and 420 have `dnbr_mean >= 200`. Embeddings see real change there. Before scoring extent, drop controls that overlap other MTBS perimeters in the pre-to-post window (`MTBS_PERIMETERS`). Camp, Creek, Marshall and Hermits Peak have ≤ 18 such tiles each (decision 007).
 
+### Camp's ring reburned in 2020: any multi-year Camp analysis must drop it
+North Complex (Sep 2020) overlaps 585 of Camp's ring tiles and Dixie (2021) 36. **150 of them are inside Camp's perimeter**, so their curves after 2020 show a second fire, not recovery. The primary-pair window (2018–2019) never sees this, which is why 013 found no other-fire tiles at Camp. `block_cv.tile_table(fire, first, last)` takes the window: pass the whole span (e.g. 2018–2024) and drop tiles that are on another fire and touch the perimeter, not only controls (decision 022, #102). Clean controls fall from 968 to 675 over that window.
+
 ### Camp and Dixie grids share ground
 Dixie started next to the Camp scar, so their 2 km rings share 127 tiles (same `tile_id`, same ground; Creek is 270–290 km from both). Their year pairs differ (Camp 2018→2019, Dixie 2020→2022), but any analysis that pools fires must keep the same ground out of both train and test. `block_cv.py` drops training tiles on the test fire's grid in leave-one-fire-out (#30).
 
