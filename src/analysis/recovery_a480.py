@@ -367,7 +367,7 @@ def write_summary(t: pd.DataFrame, cnt: pd.DataFrame, cur: pd.DataFrame, con: pd
           "(RAP tree cover) would test the path as well as the end point."]
     L += ["", "## Next step", "",
           "An independent structure reference (RAP tree cover, Annual NLCD land-cover change) to judge where "
-          "embeddings and NDVI disagree. AlphaEarth was trained with NLCD as a target, so tree cover is the "
+          "embeddings and NDVI disagree. AlphaEarth was trained with NLCD land cover among its targets (arXiv 2507.22291), so tree cover is the "
           "cleaner reference.", ""]
     path.write_text("\n".join(L))
 

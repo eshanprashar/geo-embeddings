@@ -1,6 +1,6 @@
 # 022: Camp recovery teaser: baseline, tile set, groups, reburn and developed tiles
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-04)
 **Date:** 2026-12-03 · **Issue:** #102 · **Builds on:** 001 (grid, coverage), 004 (other-fire rule), 006 (NDVI window), 007 (labels, `dnbr6_mode`), 008 (TESSERA v1.1), 009 (block bootstrap), 013 (clean controls)
 
 These rules are fixed before any recovery curve exists on the a480 grid. What has been looked at so far (2026-12-03):
@@ -92,7 +92,7 @@ AlphaEarth and TESSERA are described separately, and their disagreement, where t
 
 ## Consequences
 
-- The panel describes; it never ranks products on recovery. The next step is an independent structure reference: Annual NLCD land-cover change or RAP tree cover. AlphaEarth was trained with NLCD as a target, so tree cover is the cleaner reference.
+- The panel describes; it never ranks products on recovery. The next step is an independent structure reference: Annual NLCD land-cover change or RAP tree cover. AlphaEarth was trained with NLCD land cover among its targets (Brown et al. 2025, arXiv 2507.22291), so tree cover is the cleaner reference.
 - Paradise's rebuilding and salvage logging both change tiles after 2019 for reasons other than regrowth. The developed split handles only the first. Both go beside the figure, not in a footnote.
 - Cosine distance cannot tell further loss (delayed mortality, logging) from regrowth into a different state. A distance that stays high is consistent with type conversion **or** with continued disturbance.
 - Where the result goes (poster, talk slide or neither) is decided after the PR (#102 orchestrator note).
