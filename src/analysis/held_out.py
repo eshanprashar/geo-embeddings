@@ -1827,11 +1827,10 @@ def prediction_figure(pred: pd.DataFrame, slopes: pd.DataFrame, fire_key: str, p
         s = slopes[(slopes["fire"] == fire_key) & (slopes["product"] == p)].iloc[0]
         ax.scatter(g["observed_dnbr"], g["predicted_dnbr"], s=8, alpha=0.35, color=PRED_COLORS["points"],
                    linewidths=0, rasterized=True)
-        ax.plot(lim, lim, color=PRED_COLORS["one_to_one"], lw=1.5, ls=(0, (4, 3)))
+        ax.plot(lim, lim, color=PRED_COLORS["one_to_one"], lw=1.5, ls=(0, (4, 3)), label="1 : 1")
         xs = np.array(lim)
-        ax.plot(xs, s["intercept"] + s["slope"] * xs, color=PRED_COLORS["fit"], lw=2)
-        ax.annotate("1 : 1", xy=(lim[1], lim[1]), xytext=(-4, -14), textcoords="offset points", ha="right",
-                    color=PRED_COLORS["one_to_one"], fontsize=9)
+        ax.plot(xs, s["intercept"] + s["slope"] * xs, color=PRED_COLORS["fit"], lw=2, label="OLS fit")
+        ax.legend(loc="lower right", frameon=False, fontsize=9)
         ax.text(0.03, 0.97, f"fit: slope {s['slope']:.2f}\nR² {s['r2']:.2f} · r {s['r']:.2f} · n {int(s['n']):,}",
                 transform=ax.transAxes, va="top", fontsize=9, color=PRED_COLORS["text"])
         ax.set_title(LABEL[p] if p != REFERENCE else "Landsat ΔNDVI", fontsize=11, color=PRED_COLORS["text"])
