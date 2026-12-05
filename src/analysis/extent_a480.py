@@ -45,6 +45,16 @@ Usage (from the project root):
 --pair scores a fire-year pair (decision 002, #32) with the same rules, controls on that
 pair's own window, no trained rows (block_cv.py is primary-pair only). The cross-pair
 comparison is fire_year_a480.py.
+
+Same-scene S2 reference (#133, talk only; decision 015's indices): `--reference s2a_nbr` or
+`s2a_ndvi` makes the reference row S2 ΔNBR or ΔNDVI loss (pre − post) from Clay's recipe A
+scenes (processed/s2a/), scored exactly as the ΔNDVI row. Such a run, or `--also-cover s2a`
+with the Landsat reference, scores every row on 015's reduced set: the three embeddings,
+Landsat NDVI and both s2a indices cover the tile in both years. So the embedding rows are the
+same in all three runs. No trained or sensitivity rows; the out-dir must be extent_a480_s2a*:
+  python src/analysis/extent_a480.py --reference s2a_nbr --out-dir results/extent_a480_s2a_nbr
+  python src/analysis/extent_a480.py --reference s2a_ndvi --out-dir results/extent_a480_s2a_ndvi
+  python src/analysis/extent_a480.py --also-cover s2a --out-dir results/extent_a480_s2a_landsat
 """
 
 import argparse
@@ -95,22 +105,48 @@ OUT_DIR = Path("results/extent_a480")
 BLOCK_CV_DIR = Path("results/block_cv")
 TRAINED_PRODUCTS = HEADLINE_PRODUCTS + [REFERENCE]
 
+# Same-scene S2 reference (#133; decision 015's indices). Set once in main() by use_reference().
+S2A_INDICES = ("nbr", "ndvi")                  # s2a value columns
+REFERENCES = {"ndvi": "ΔNDVI (reference)", "s2a_nbr": "S2 ΔNBR (same scene, reference)",
+              "s2a_ndvi": "S2 ΔNDVI (same scene, reference)"}
+S2A_COVER = False      # add s2a loss columns and require ndvi + s2a coverage in the shared set
+EXTRA_COVER: list[str] = []   # products the shared set needs beyond the headline products
+
+
+def use_reference(reference: str, also_cover_s2a: bool = False) -> None:
+    """Switch the reference row to `reference`; an s2a reference (or also_cover_s2a) scores on 015's reduced set."""
+    global REFERENCE, S2A_COVER, EXTRA_COVER
+    REFERENCE = reference
+    S2A_COVER = also_cover_s2a or reference.startswith("s2a_")
+    EXTRA_COVER = ["ndvi", "s2a"] if S2A_COVER else []
+
+
+def ref_label() -> str:
+    return REFERENCES[REFERENCE]
+
 
 # ---------------------------------------------------------------------------
 # Per-tile table: #29's cosine distances + #30's extent groups + ΔNDVI
 # ---------------------------------------------------------------------------
-def ndvi_loss(fire_key: str, pre: int, post: int, tile_ids: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """NDVI(pre) − NDVI(post) per tile (grid order), and whether both years pass the coverage filter."""
+def index_loss(product: str, column: str, fire_key: str, pre: int, post: int,
+               tile_ids: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """index(pre) − index(post) per tile (grid order), and whether both years pass the coverage filter."""
     vals, ok = [], np.ones(len(tile_ids), bool)
     for year in (pre, post):
-        d = pd.read_parquet(sev.product_path(REFERENCE, fire_key, year), columns=["tile_id", "n_pixels", "ndvi"])
+        d = pd.read_parquet(sev.product_path(product, fire_key, year), columns=["tile_id", "n_pixels", column])
         if not np.array_equal(d["tile_id"].to_numpy(), tile_ids):
-            raise ValueError(f"ndvi {fire_key} {year}: tiles differ from the grid file")
-        vals.append(d["ndvi"].to_numpy(float))
-        ok &= (d["n_pixels"].to_numpy() >= GRID_COVERAGE_MIN * sev.EXPECTED[REFERENCE]) & d["ndvi"].notna().to_numpy()
+            raise ValueError(f"{product} {fire_key} {year}: tiles differ from the grid file")
+        vals.append(d[column].to_numpy(float))
+        ok &= (d["n_pixels"].to_numpy() >= GRID_COVERAGE_MIN * sev.EXPECTED[product]) & d[column].notna().to_numpy()
+    return vals[0] - vals[1], ok
+
+
+def ndvi_loss(fire_key: str, pre: int, post: int, tile_ids: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Landsat NDVI(pre) − NDVI(post) per tile (grid order), and whether both years pass the coverage filter."""
+    loss, ok = index_loss("ndvi", "ndvi", fire_key, pre, post, tile_ids)
     if block_cv.NDVI_RANGE_SCREEN:  # #95 sensitivity check, opt in (--ndvi-range-screen)
         ok &= ~block_cv.ndvi_out_of_range(fire_key, pre, post)
-    return vals[0] - vals[1], ok
+    return loss, ok
 
 
 def clay_clear(fire_key: str, pre: int, post: int, tile_ids: np.ndarray) -> np.ndarray | None:
@@ -167,7 +203,13 @@ def add_groups(df: pd.DataFrame, fire_key: str, window: tuple[int, int] | None =
                      & (bf >= PARTIAL_RANGE[0]) & (bf < PARTIAL_RANGE[1]))
 
     tile_ids = df["tile_id"].to_numpy()
-    df[f"cos_{REFERENCE}"], df[f"ok_{REFERENCE}"] = ndvi_loss(fire_key, pre, post, tile_ids)
+    df["cos_ndvi"], df["ok_ndvi"] = ndvi_loss(fire_key, pre, post, tile_ids)
+    if S2A_COVER:  # #133: same-scene S2 indices (decision 015), loss = pre − post
+        ok_s2a = np.ones(len(df), bool)
+        for col in S2A_INDICES:
+            df[f"cos_s2a_{col}"], df[f"ok_s2a_{col}"] = index_loss("s2a", col, fire_key, pre, post, tile_ids)
+            ok_s2a = ok_s2a & df[f"ok_s2a_{col}"].to_numpy(bool)
+        df["ok_s2a"] = ok_s2a
     clear = clay_clear(fire_key, pre, post, tile_ids)
     if clear is not None:
         df["clay_clear_min"] = clear
@@ -196,6 +238,11 @@ def coverage(df: pd.DataFrame, products: list[str]) -> np.ndarray:
     for p in products:
         m &= df[f"ok_{p}"].to_numpy(bool)
     return m
+
+
+def shared_set(df: pd.DataFrame) -> np.ndarray:
+    """The shared tile set: every headline product (009), plus EXTRA_COVER (#133's reduced set; empty by default)."""
+    return coverage(df, sev.headline_products(df) + EXTRA_COVER)
 
 
 # ---------------------------------------------------------------------------
@@ -240,7 +287,7 @@ def extent_auc(tiles: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, pd.DataFra
     for fire_key, df in tiles.items():
         products = sev.headline_products(df)
         pair = f"{df['pre_year'].iat[0]}→{df['post_year'].iat[0]}"
-        shared = coverage(df, products)
+        shared = shared_set(df)
         for test in TESTS:
             pos, neg = test_masks(df, test)
             sets = {("shared", tuple(products)): (shared, products),
@@ -322,7 +369,7 @@ def counts(tiles: dict[str, pd.DataFrame]) -> pd.DataFrame:
     rows = []
     for fire_key, df in tiles.items():
         products = sev.headline_products(df)
-        sets = {"labels only": np.ones(len(df), bool), "shared": coverage(df, products),
+        sets = {"labels only": np.ones(len(df), bool), "shared": shared_set(df),
                 **{p: coverage(df, [p]) for p in products + [REFERENCE]}}
         for name, cov in sets.items():
             g = df.loc[cov, "group"]
@@ -351,7 +398,7 @@ def group_summary(tiles: dict[str, pd.DataFrame]) -> pd.DataFrame:
     rows = []
     for fire_key, df in tiles.items():
         products = sev.headline_products(df)
-        shared = coverage(df, products)
+        shared = shared_set(df)
         for p in products + [REFERENCE]:
             cov = shared & (coverage(df, [p]) if p == REFERENCE else True)
             v = df[f"cos_{p}"].to_numpy(float)
@@ -371,7 +418,7 @@ def clay_cloud(tiles: dict[str, pd.DataFrame]) -> pd.DataFrame:
     for fire_key, df in tiles.items():
         if "clay_clear_min" not in df.columns:
             continue
-        shared = coverage(df, sev.headline_products(df))
+        shared = shared_set(df)
         pos, neg = test_masks(df, HEADLINE_TEST)
         cloudy = df["clay_clear_min"].to_numpy(float) < CLEAR_MIN
         for name, keep in (("as is", np.ones(len(df), bool)), ("cloudy controls dropped", ~(neg & cloudy))):
@@ -423,7 +470,7 @@ def headline_md(auc: pd.DataFrame, tr: pd.DataFrame, path: Path) -> None:
             lofo = f"{t['auc_lofo'].iat[0]:.3f}" if len(t) else "–"
             blk = f"{t['auc_block'].iat[0]:.3f}" if len(t) else "–"
             n = got[HEADLINE_TEST]
-            label = LABELS.get(p, "ΔNDVI (reference)")
+            label = LABELS.get(p, ref_label())
             lines.append(f"| {FIRE_YEAR_CONFIG[fire_key]['label']} | {label} | {cell(got[HEADLINE_TEST])}"
                          f"{'' if n is None else f' (n = {n.n_pos:,} / {n.n_neg:,})'} | {cell(got[HARD_TEST])} "
                          f"| {lofo} | {blk} |")
@@ -431,6 +478,11 @@ def headline_md(auc: pd.DataFrame, tr: pd.DataFrame, path: Path) -> None:
               "Training-free: ROC AUC of primary-pair cosine distance (ΔNDVI: NDVI loss), shared tile set, 95% spatial",
               "block bootstrap (5.76 km blocks; none below 10 blocks). n = burned / control tiles. Trained: logistic",
               "on the difference vector (k = all), mean of per-fold AUCs, from block_cv.py (decision 004)."]
+    if S2A_COVER:
+        lines += ["",
+                  f"#133 (talk only): reference row = {ref_label()}, loss = pre − post. Every row on decision 015's",
+                  "reduced set: the three embeddings, Landsat NDVI and both s2a indices (S2 NBR, NDVI on Clay's",
+                  "recipe A scenes) cover the tile in both years. No trained rows in this run."]
     path.write_text("\n".join(lines) + "\n")
 
 
@@ -479,7 +531,7 @@ def fig_auc(auc: pd.DataFrame, tr: pd.DataFrame, path: Path) -> None:
                 ref = p == REFERENCE
                 ax.scatter([val], [yy], s=38, zorder=3, linewidths=1.6 if ref else 2,
                            color=SURFACE if ref else colour, edgecolors=colour if ref else SURFACE,
-                           label=(LABELS.get(p, "ΔNDVI (reference)") if i == 0 else None))
+                           label=(LABELS.get(p, ref_label()) if i == 0 else None))
         ax.set_xlim(xmin, 1.0)
         ax.set_title(title, fontsize=9, color=INK, loc="left")
         ax.set_xlabel("ROC AUC", fontsize=8, color=INK_2)
@@ -512,7 +564,7 @@ def fig_groups(tiles: dict[str, pd.DataFrame], path: Path) -> None:
                              squeeze=False, facecolor=SURFACE)
     for j, fire_key in enumerate(fires):
         df = tiles[fire_key]
-        shared = coverage(df, sev.headline_products(df))
+        shared = shared_set(df)
         groups = _summary_groups(df)
         shown = [(k, name) for k, name in GROUP_ORDER if int((groups[k] & shared).sum()) >= MIN_GROUP_N]
         for i, p in enumerate(products):
@@ -555,10 +607,22 @@ def main() -> None:
     parser.add_argument("--ndvi-range-screen", action="store_true",
                         help="#95 sensitivity check: drop tiles whose NDVI tile mean is outside [−1, 1] in either "
                              "year from the ΔNDVI reference; needs its own --out-dir")
+    parser.add_argument("--reference", choices=list(REFERENCES), default=REFERENCE,
+                        help="#133: the reference row's index; s2a_nbr / s2a_ndvi = same-scene S2 (decision 015), "
+                             "scored on 015's reduced set; needs --out-dir extent_a480_s2a*")
+    parser.add_argument("--also-cover", nargs="+", choices=["s2a"], default=[],
+                        help="#133: score every row on 015's reduced set (embeddings + Landsat NDVI + s2a) with "
+                             "the Landsat reference; needs --out-dir extent_a480_s2a*")
     args = parser.parse_args()
     primary = args.pair == "primary"
     if not primary and args.out_dir.resolve() == OUT_DIR.resolve():
         parser.error(f"--pair {args.pair}: {OUT_DIR} holds the primary-pair headline; pass another --out-dir")
+    use_reference(args.reference, "s2a" in args.also_cover)
+    if S2A_COVER:  # #133: talk only, never a headline folder
+        if not args.out_dir.name.startswith("extent_a480_s2a"):
+            parser.error("--reference s2a_* / --also-cover s2a: --out-dir must be a folder named extent_a480_s2a* (#133)")
+        if not primary or args.ndvi_range_screen:
+            parser.error("--reference s2a_* / --also-cover s2a: primary pair only, without --ndvi-range-screen (#133)")
     if args.ndvi_range_screen:
         if "ndvi_screen" not in args.out_dir.name:  # never a headline folder
             parser.error("--ndvi-range-screen: --out-dir must be a folder named *ndvi_screen* (#95)")
@@ -574,8 +638,9 @@ def main() -> None:
     cnt = counts(tiles)
     groups = group_summary(tiles)
     cloud = clay_cloud(tiles)
-    sens = sensitivity_auc(tiles) if primary else pd.DataFrame()  # sensitivity products: primary pair only
-    tr = trained(args.block_cv_dir, fires) if primary else pd.DataFrame()  # block_cv.py: primary pairs only
+    full = primary and not S2A_COVER  # #133 runs: training-free rows on the reduced set only
+    sens = sensitivity_auc(tiles) if full else pd.DataFrame()  # sensitivity products: primary pair only
+    tr = trained(args.block_cv_dir, fires) if full else pd.DataFrame()  # block_cv.py: primary pairs only
 
     auc.to_csv(args.out_dir / "auc.csv", index=False)
     delta.to_csv(args.out_dir / "auc_delta.csv", index=False)
