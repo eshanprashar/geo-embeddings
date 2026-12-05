@@ -144,7 +144,7 @@ geo-embeddings/
 │       ├── clay_event_responders.py # Both Camp Clay pairs vs BAER SBS, RAVG CBI, RAVG dNBR and MTBS on one tile set, by cover; expectation (a)–(c) read by 017's rule, (d)–(e) reported (decision 020, talk only)
 │       ├── scale_240.py             # 240 m vs 480 m product ranking (decision 018): coverage counts, training-free r / AUC at both levels, paired change in product − AlphaEarth → results/scale_240/
 │       ├── results_table.py         # One poster results table (block × fire × product × metric) read from results/, with a self-check (#101); seven-fire medians, stress and fire-year-new blocks (023) → results/poster_table/
-│       ├── check_a480.py            # a480 AE/NDVI/TESSERA/Clay/s2a coverage, n_pixels, Camp maps + go/no-go panel, r vs dNBR
+│       ├── check_a480.py            # a480 AE/NDVI/TESSERA/Clay/s2a coverage, n_pixels, Camp maps + go/no-go panel, r vs dNBR; --ndvi-range / --ndvi-range-report: NDVI out-of-range sensitivity (#95)
 │       └── plot_extraction_paths.py # How AE / TESSERA / Clay pixels reach the grid
 │
 ├── notebooks/                       # Exploration only
@@ -229,6 +229,9 @@ python src/analysis/beyond_ndvi.py --baseline s2a_nbr --features mean --out-dir 
 python src/analysis/beyond_ndvi.py --baseline s2a_ndvi --features mean --out-dir results/beyond_ndvi_s2a_ndvi
 python src/analysis/beyond_ndvi.py --baseline ndvi --also-cover s2a --features mean --out-dir results/beyond_ndvi_s2a_landsat   # Landsat reference on the reduced set
 python src/analysis/extent_a480.py                                    # extent AUC tables and figures → results/extent_a480/ (~1 min; needs block_cv results in results/block_cv/)
+python src/analysis/check_a480.py --ndvi-range                        # #95: tiles with an NDVI tile mean outside [−1, 1] (primary pair), counted per analysis set, five + held-out fires → results/ndvi_range/{counts,tiles}.csv
+python src/analysis/beyond_ndvi.py --ndvi-range-screen --features mean --out-dir results/beyond_ndvi_ndvi_screen   # #95 sensitivity: those tiles out of NDVI coverage (out-dir must be *ndvi_screen*; also extent_a480.py)
+python src/analysis/check_a480.py --ndvi-range-report                 # #95: every *_ndvi_screen run vs its headline folder, ΔNDVI medians, Q2 flips → results/ndvi_range/report.md
 python src/analysis/fire_year_a480.py                                 # fire-year (E0) pairs vs primary, severity + extent → results/fire_year_a480/ (~5 min)
 python src/analysis/fire_year_a480.py --check                         # five fires + 021's difference (iv), compared with results/fire_year_a480/ → results/fire_year_new/check/ (~6 min)
 python src/analysis/fire_year_a480.py --fire-set new --dry-run       # 021 inputs: tile and group counts per pair, n_pixels only, writes nothing
