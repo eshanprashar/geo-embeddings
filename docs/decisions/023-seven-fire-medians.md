@@ -1,6 +1,6 @@
 # 023: Seven-fire medians (4 large + 3 held out), a training-free ΔNDVI severity r, and the new fires on the poster
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-04)
 **Date:** 2026-12-04 · **Issue:** #124 · **Amends:** 014 (rule 4; rule 3 for the ΔNDVI severity r only), 019 ("Reporting"), 021 ("Reporting") · **Builds on:** 007 (labels), 009 (severity r, shared set, block bootstrap), 011 (Q1), 013 (extent AUC, ΔNDVI reference), 017 (held-out run, tile sets, reading)
 
 These rules are fixed before any seven-fire median, and before any ΔNDVI severity r on a held-out fire, has been computed. What has been looked at so far (2026-12-04): the per-fire numbers already published by 009, 013, 011 and 017; a coverage-only count of NDVI on the severity tiles (below; `n_pixels` and NDVI presence, no feature compared with a label); and `Asmnt_Type` in the MTBS perimeters.
@@ -131,3 +131,45 @@ Nothing else changes for the held-out fires: 017's trained results, readout and 
 - CLAUDE.md: the held-out note says 014 rule 4 is amended by 023 (seven-fire medians of training-free metrics) and rule 3 for the ΔNDVI severity r.
 - The poster (#34) and talk (#35) get a Handoff section: which numbers are seven-fire medians, the label, the caveats, and that the ranking is read per fire.
 - Whatever the medians show, all 16 are reported.
+
+## Results (2026-12-04, #124)
+
+Run order, as fixed above:
+1. `held_out.py --fire-set ndvi_severity --check` reproduced 011's Q1 at the five fires: 40 of 40 cells.
+2. The one held-out run (`results/ndvi_severity/run_log.csv`, commit 3c464a0, no rerun).
+3. `results_table.py --baseline`: all 679 earlier rows were byte-identical, including the 128 existing medians, and the self-check passed. The table now has 790 rows.
+
+**Training-free ΔNDVI severity r on the held-out fires.** Pearson r of NDVI loss vs dnbr_mean inside the perimeter, on shared ∩ NDVI tiles, with 95% block-bootstrap CIs:
+
+| Fire | Shared tiles | With NDVI (n) | Dropped | Blocks | Pearson r | Spearman ρ |
+|---|---|---|---|---|---|---|
+| Cameron Peak | 3,607 | 3,356 | 251 (7%) | 47 | 0.954 [0.941, 0.964] | 0.958 [0.946, 0.969] |
+| Moose | 2,427 | 2,427 | 0 | 29 | 0.971 [0.960, 0.977] | 0.963 [0.929, 0.978] |
+| Schneider Springs | 1,898 | 1,898 | 0 | 26 | 0.991 [0.989, 0.993] | 0.993 [0.991, 0.995] |
+
+**Seven-fire medians, all 16.** The label is "Median over 7 large forest fires (4 development + 3 held out)". There is no CI, and each median is shown beside the four-fire median:
+
+| Metric | Product | Median of 7 | Median of 4 large |
+|---|---|---|---|
+| Severity r (Pearson) | AlphaEarth | 0.840 | 0.828 |
+| | TESSERA v1.1 | 0.878 | 0.887 |
+| | Clay | 0.868 | 0.852 |
+| | Landsat ΔNDVI | 0.971 | 0.972 |
+| Severity ρ (Spearman) | AlphaEarth | 0.836 | 0.833 |
+| | TESSERA v1.1 | 0.893 | 0.907 |
+| | Clay | 0.911 | 0.910 |
+| | Landsat ΔNDVI | 0.973 | 0.977 |
+| Extent AUC, burned | AlphaEarth | 0.981 | 0.973 |
+| | TESSERA v1.1 | 0.962 | 0.959 |
+| | Clay | 0.945 | 0.943 |
+| | Landsat ΔNDVI | 0.992 | 0.989 |
+| Extent AUC, low-severity test A | AlphaEarth | 0.958 | 0.948 |
+| | TESSERA v1.1 | 0.933 | 0.924 |
+| | Clay | 0.911 | 0.903 |
+| | Landsat ΔNDVI | 0.985 | 0.985 |
+
+**What the medians show:**
+- Every seven-fire median is within 0.015 of its four-fire median.
+- Landsat ΔNDVI has the highest median for every metric, as it does in the four-fire median.
+- The order of the embedding products is not read from these medians, by the rule above; 017's per-fire reading stands.
+- The caveats above apply as written.

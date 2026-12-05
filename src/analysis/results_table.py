@@ -504,7 +504,7 @@ def self_check(t: pd.DataFrame) -> list[str]:
 MEDIAN_LABEL = {"median_5_fires": "Median, 5 fires", "median_4_large": "Median, 4 large",
                 "median_7_large": "**Median, 7 large forest fires (4 development + 3 held out)**"}
 METRIC_NOTE = {"severity_r": "Landsat ΔNDVI column: training-free r of NDVI loss vs dNBR on the shared set ∩ "
-                             "NDVI-covered tiles (five fires: 011 Q1; held out: 023's run)",
+                             "NDVI-covered tiles (five fires: 011 Q1; held out: 023's run; stress fires: #113's run, 019)",
                "severity_spearman": "Landsat ΔNDVI column as for severity_r",
                "lofo_severity_r": "trained, leave-one-fire-out; the Landsat ΔNDVI column is the one-predictor "
                                   "model dNBR ~ ΔNDVI, not the training-free ΔNDVI r (`severity_r`, 023)"}
