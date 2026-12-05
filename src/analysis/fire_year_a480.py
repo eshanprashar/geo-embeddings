@@ -44,6 +44,8 @@ Usage (from the project root):
   python src/analysis/fire_year_a480.py --check                      # five-fire check for 021 (~6 min)
   python src/analysis/fire_year_a480.py --fire-set new --dry-run     # 021 inputs: counts only
   python src/analysis/fire_year_a480.py --fire-set new               # THE 021 run: once
+  python src/analysis/fire_year_a480.py --fire-set new --figures-only  # redraw figures from the saved CSVs
+  python src/analysis/fire_year_a480.py --fire-set new --buckets     # 021 addendum: bucket medians, Spearman ρ
 """
 
 import argparse
@@ -956,23 +958,24 @@ GROUP_LABELS = {"five": "Five-fire set (002)", "held out": "Held-out fire (014)"
 
 def fig_share(sd_new: pd.DataFrame, sd_five: pd.DataFrame, path: Path) -> None:
     """Two panels (E0 as "post", E0 as "pre"): Δr vs primary against the share of E0 after ignition, per fire and
-    product, 95% paired CIs. Five-fire points from results/fire_year_a480/. No line fitted (021)."""
+    product, 95% paired CIs. Five-fire points from results/fire_year_a480/. No line fitted (021). Fire names sit in a
+    strip under each panel, with a leader line back to the fire's share, so the y-range fits the data."""
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
-
-    from matplotlib.transforms import blended_transform_factory
 
     D = pd.concat([_head(sd_five), _head(sd_new)], ignore_index=True)
     D = D[D["comparison"] == "pair − primary"]
     fires = [f for f in LARGE_FIRES + NEW_FIRES if f in set(D["fire"])]
     vals = D.loc[D["fire"].isin(fires), ["pearson_delta", "pearson_lo", "pearson_hi"]].to_numpy(float)
-    y_lo, y_hi = np.nanmin(vals), max(np.nanmax(vals), 0)
-    span = y_hi - y_lo
-    fig, axes = plt.subplots(1, 2, figsize=(11, 5.2), sharey=True, facecolor=SURFACE)
+    y_lo, y_hi = min(np.nanmin(vals), 0), max(np.nanmax(vals), 0)
+    pad = 0.05 * (y_hi - y_lo)
+    fig, axes = plt.subplots(2, 2, figsize=(11, 5.9), sharex="col", facecolor=SURFACE,
+                             gridspec_kw={"height_ratios": [4, 1.1], "hspace": 0.09})
     panels = [("e_minus1_e0", "E0 as \"post\": E−1 → E0"), ("e0_e_plus1", "E0 as \"pre\": E0 → E+1")]
     dx = {"alphaearth": -0.7, "tessera": 0.7}
-    X_LIM, LANE_TOP, MIN_GAP = (5, 85), 0.30, 2.6      # x range (%), label lane height (axes), label spacing (%)
-    for ax, (pair, title) in zip(axes, panels):
+    X_LIM, MIN_GAP = (5, 85), 2.6      # x range (%), label spacing in the strip (%)
+    for col, (pair, title) in enumerate(panels):
+        ax, strip = axes[0, col], axes[1, col]
         _style(ax)
         ax.grid(axis="x", visible=False)
         ax.axhline(0, color=INK_2, linewidth=1)
@@ -996,40 +999,42 @@ def fig_share(sd_new: pd.DataFrame, sd_five: pd.DataFrame, path: Path) -> None:
                 hollow = g == "stress"
                 ax.scatter([x], [v], s=46, marker=GROUP_MARKERS[g], zorder=3, linewidths=1.6,
                            facecolors=SURFACE if hollow else COLOURS[p], edgecolors=COLOURS[p] if hollow else SURFACE)
-        # label lane at the bottom: names spread to MIN_GAP apart, a leader line back to the fire's share
+        # name strip: names spread to MIN_GAP apart, a leader line back to the fire's share
         shown.sort()
-        xs = [x for x, _ in shown]
-        lab = list(xs)
+        lab = [x for x, _ in shown]
         for _ in range(50):
             for i in range(1, len(lab)):
                 if lab[i] - lab[i - 1] < MIN_GAP:
                     push = (MIN_GAP - (lab[i] - lab[i - 1])) / 2
                     lab[i - 1] -= push
                     lab[i] += push
-        tr = blended_transform_factory(ax.transData, ax.transAxes)
+        strip.set_axis_off()
+        strip.set_ylim(0, 1)
         for (x0, name), xl in zip(shown, lab):
-            ax.text(xl, 0.015, name, transform=tr, rotation=90, ha="center", va="bottom", fontsize=7, color=INK_2)
-            ax.plot([xl, x0], [LANE_TOP - 0.02, LANE_TOP + 0.02], transform=tr, color=INK_2, linewidth=0.6)
+            strip.plot([x0, xl], [1.0, 0.84], color=INK_2, linewidth=0.6, clip_on=False)
+            strip.text(xl, 0.80, name, rotation=90, ha="center", va="top", fontsize=7, color=INK_2)
         if absent:
             ax.text(0.99, 0.97, "= primary pair, not shown: " + ", ".join(absent), transform=ax.transAxes,
                     ha="right", va="top", fontsize=7, color=INK_2)
         ax.set_xlim(*X_LIM)
-        # the lane takes the bottom LANE_TOP of the axes, below every point
-        bottom = y_lo - span * (LANE_TOP + 0.04) / (1 - LANE_TOP - 0.1)
-        ax.set_ylim(bottom, y_hi + 0.06 * span)
-        ax.set_xlabel("Share of the fire year (E0) after ignition (%)", fontsize=8, color=INK)
+        ax.set_ylim(y_lo - pad, y_hi + pad)
+        ax.tick_params(labelbottom=True)
         ax.set_title(title, fontsize=9, color=INK, loc="left")
-    axes[0].set_ylabel("Δr = r(pair) − r(primary)\n(Pearson, cosine distance vs dNBR, inside perimeter)",
-                       fontsize=8, color=INK)
+        if col:
+            ax.sharey(axes[0, 0])
+            ax.tick_params(labelleft=False)
+    axes[0, 0].set_ylabel("Δr = r(pair) − r(primary)\n(Pearson, cosine distance vs dNBR, inside perimeter)",
+                          fontsize=8, color=INK)
     handles = [Line2D([], [], color=COLOURS[p], marker="o", linestyle="-", linewidth=2, label=LABELS[p])
                for p in PRODUCTS]
     handles += [Line2D([], [], color=INK_2, marker=m, linestyle="", markerfacecolor=SURFACE if g == "stress" else INK_2,
                        label=GROUP_LABELS[g]) for g, m in GROUP_MARKERS.items()]
+    fig.supxlabel("Share of the fire year (E0) after ignition (%)", fontsize=8, color=INK, y=0.055)
     fig.legend(handles=handles, fontsize=8, frameon=False, loc="lower center", ncol=5, bbox_to_anchor=(0.5, 0.0))
     fig.suptitle("Fire year in a change pair: severity r against the primary pair, by when in the year the fire "
                  "started\n95% paired spatial block bootstrap · one point per fire and product · no line fitted "
                  "(decisions 002, 021)", fontsize=9, color=INK, x=0.01, ha="left")
-    fig.subplots_adjust(left=0.08, right=0.99, top=0.86, bottom=0.17, wspace=0.06)
+    fig.subplots_adjust(left=0.08, right=0.99, top=0.87, bottom=0.10, wspace=0.06)
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=200, facecolor=SURFACE)
     plt.close(fig)
@@ -1091,6 +1096,45 @@ def figures_new(out_dir: Path) -> None:
     fig_share(sd, five, TALK_FIG)
     logger.info(f"Redrew {out_dir}/figures/ and {TALK_FIG} from saved CSVs")
 
+# ---------------------------------------------------------------------------
+# Decision 021 addendum (2026-12-04, after the run): bucket medians and Spearman ρ
+# ---------------------------------------------------------------------------
+# Cutoffs and fire lists from the orchestrator comment on #123 (posted 18:12 CST on 3 Dec, before the 18:44 run):
+# thirds of the year by share after ignition, fixed from timing alone. Marshall stays out (002's table).
+BUCKETS = [("late", 0.0, 100 / 3), ("mid", 100 / 3, 200 / 3), ("early", 200 / 3, 100.0)]
+
+
+def buckets_021(out_dir: Path) -> None:
+    """Median Δr (pair − primary) per bucket, pair and product with n, and Spearman ρ of Δr with the share after
+    ignition (Fisher z CI, Bonett–Wright SE). Reads only the saved severity_delta.csv tables; recomputes no metric."""
+    if not (out_dir / "run_log.csv").exists():
+        raise SystemExit(f"No 021 run in {out_dir}: nothing to summarise")
+    H = _head(pd.concat([five_fire_deltas(), pd.read_csv(out_dir / "severity_delta.csv")], ignore_index=True))
+    H = H[(H["comparison"] == "pair − primary") & H["fire"].isin(LARGE_FIRES + NEW_FIRES)].copy()
+    if H.duplicated(["fire", "pair", "product"]).any():
+        raise SystemExit("duplicate fire × pair × product rows in the saved tables")
+    H["share_pct"] = [100 * share_after_ignition(f) for f in H["fire"]]
+    H["bucket"] = [next(b for b, lo, hi in BUCKETS if lo <= s < hi) for s in H["share_pct"]]
+    rows, rhos = [], []
+    for (pair, product), g in H.groupby(["pair", "product"]):
+        for b, _, _ in BUCKETS:
+            s = g[g["bucket"] == b].sort_values("share_pct")
+            if len(s):
+                rows.append({"bucket": b, "pair": pair, "product": product, "n": len(s),
+                             "median_delta_r": s["pearson_delta"].median(), "min": s["pearson_delta"].min(),
+                             "max": s["pearson_delta"].max(), "fires": " ".join(s["fire"])})
+        n = len(g)
+        rho = stats.spearmanr(g["share_pct"], g["pearson_delta"]).statistic
+        se, z = np.sqrt((1 + rho ** 2 / 2) / (n - 3)), np.arctanh(rho)
+        rhos.append({"pair": pair, "product": product, "n": n, "spearman_rho": rho,
+                     "lo": np.tanh(z - 1.96 * se), "hi": np.tanh(z + 1.96 * se)})
+    pd.DataFrame(rows).to_csv(out_dir / "addendum_buckets.csv", index=False)
+    pd.DataFrame(rhos).to_csv(out_dir / "addendum_spearman.csv", index=False)
+    print(pd.DataFrame(rows).round(3).to_string(index=False))
+    print(pd.DataFrame(rhos).round(3).to_string(index=False))
+    logger.info(f"Wrote {out_dir}/addendum_buckets.csv and addendum_spearman.csv")
+
+
 
 # ---------------------------------------------------------------------------
 # CLI
@@ -1110,11 +1154,13 @@ def main() -> None:
     mode.add_argument("--rerun-reason", help="--fire-set new: allow a rerun (bug fix recorded on #123).")
     mode.add_argument("--figures-only", action="store_true",
                       help="--fire-set new: redraw the figures from the saved CSVs (no metric is recomputed).")
+    mode.add_argument("--buckets", action="store_true",
+                      help="--fire-set new: 021 addendum, bucket medians and Spearman rho from the saved CSVs.")
     args = parser.parse_args()
 
-    if args.fire_set == "new" or args.dry_run or args.rerun_reason or args.figures_only:
+    if args.fire_set == "new" or args.dry_run or args.rerun_reason or args.figures_only or args.buckets:
         if args.fire_set != "new":
-            parser.error("--dry-run, --rerun-reason and --figures-only belong to --fire-set new")
+            parser.error("--dry-run, --rerun-reason, --figures-only and --buckets belong to --fire-set new")
         if args.check or args.fire != list(FIRES):
             parser.error("--fire-set new runs the five 021 fires; --fire and --check do not apply")
         if args.out_dir not in (None, NEW_OUT_DIR):
@@ -1123,6 +1169,8 @@ def main() -> None:
             dry_run_new()
         elif args.figures_only:
             figures_new(NEW_OUT_DIR)
+        elif args.buckets:
+            buckets_021(NEW_OUT_DIR)
         else:
             run_new(NEW_OUT_DIR, args.rerun_reason, args.no_figures)
         return

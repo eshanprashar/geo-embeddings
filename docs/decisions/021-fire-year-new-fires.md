@@ -1,7 +1,7 @@
 # 021: Fire-year (E0) pairs on the held-out and stress fires, pre-registered and run once
 
 **Status:** Accepted (2026-12-03)
-**Date:** 2026-12-03 · **Issue:** #123 · **Amends:** 014 (rule 3, and "Fire-year pairs (#32) are not run for these fires"), 019 ("No fire-year pairs"; severity r "reported, not read"), for this run only · **Builds on:** 002 (fire-year condition), 004 (other-fire rule), 007 (labels), 008 (TESSERA v1.1), 009 (severity r, block bootstrap), 013 (extent), 017 (reading rule)
+**Date:** 2026-12-03 · **Issue:** #123 · **Amends:** 014 (rule 3, and "Fire-year pairs (#32) are not run for these fires"), 019 ("No fire-year pairs"; severity r "reported, not read"), for this run only · **Builds on:** 002 (fire-year condition), 004 (other-fire rule), 007 (labels), 008 (TESSERA v1.1), 009 (severity r, block bootstrap), 013 (extent), 017 (reading rule) · **Amended by:** 023 (#124; poster reporting)
 
 These rules are fixed before any fire-year number exists for the five fires below. What has been looked at so far (2026-12-03): TESSERA v1.1 pixel coverage of the new years, read from the store's `scales` array only (no embedding values), and the ignition dates. The primary-pair numbers at these fires are already public (017, #113); the shifted pairs have never been computed.
 
@@ -69,7 +69,7 @@ At both fires the E−1→E0 pair's "post" year is closer in time to the label's
 | Intervals | 95% spatial block bootstrap, 5.76 km blocks, 2,000 resamples, seed 29; no interval below 10 blocks (009) |
 | Differences | On the same resampled blocks, as 002: (i) pair − primary per product; (ii) TESSERA − AlphaEarth per pair; (iii) difference in differences. **New:** (iv) Δr(E0→E+1) − Δr(E−1→E0) per product, which is r(E0→E+1) − r(E−1→E0) |
 | Run | Once, after this record is Accepted and after #113's run log exists. A rerun only to fix a bug, with `--rerun-reason`, recorded on #123. Output: `results/fire_year_new/` only; talk figure in `assets/talk/` |
-| Reporting | Its own table, for the talk. Never in medians, `results_table.py`, the held-out table, the stress table or the poster (unless the user adds it as a caption, with this table's labels) |
+| Reporting | Its own table, for the talk. Never in medians, `results_table.py`, the held-out table, the stress table or the poster (unless the user adds it as a caption, with this table's labels). *Amended by 023 (#124, 2026-12-04): the poster shows it fire by fire, with the stress fires marked one-way; never in five-fire medians or `results_table.py`.* |
 
 ### Expectations (fixed before running)
 
@@ -182,6 +182,54 @@ TESSERA, Pearson r vs dNBR inside the perimeter, cross-pair set, 95% paired bloc
 ### For the talk
 
 Suggested line: "Should a change pair use the fire year? On three fires we had never used for this, putting the fire year in as the 'after' year cost TESSERA 0.20–0.36 of severity r, as at Creek and Dixie; as the 'before' year it cost almost nothing. Our earlier finding that TESSERA pays more than AlphaEarth did not hold: on the new fires AlphaEarth paid as much or more. Skip the fire year, for both."
+
+## Addendum (2026-12-04, after the run): bucket medians
+
+**When this was specified and when it was added.** The summary was specified before the run, in the orchestrator's comment on #123 (posted 18:12 CST on 3 Dec). That was after this record was written (17:59) and before the run (18:44). It was not added to this record before the run. It is added now, after the results were seen, at the orchestrator's request (PR #125 review, 4 Dec). The "Not in scope" row ("any median or pooled number across fires") and the rank-correlation alternative above still describe the rules the run was read under. These numbers are descriptive: none of them is read as agrees or disagrees, and none of them changes the readout above.
+
+**What was computed.** The numbers come from the saved per-fire Δr (pair − primary) in `results/fire_year_a480/severity_delta.csv` and `results/fire_year_new/severity_delta.csv`: Pearson r of cosine distance against dNBR inside the perimeter, on the cross-pair set. Nothing was recomputed on any fire. The command is `python src/analysis/fire_year_a480.py --fire-set new --buckets`, which writes `results/fire_year_new/addendum_{buckets,spearman}.csv`. The buckets are thirds of the year by share after ignition, as the comment set them, with cutoffs fixed from timing alone. Marshall is left out, as in 002's table.
+
+- **Late (< 33%):** Camp 14.8%, Woolsey 14.8%, Creek 32.2%. Creek sits at the boundary, and the cutoff was not moved to place it.
+- **Mid (33–67%):** Cameron Peak 38.5%, Schneider Springs 41.1%, Moose 46.0%, Dixie 46.8%, Shovel Creek 48.8%.
+- **Early (> 67%):** Hermits Peak 74.0%. It is one fire, so its value is given, not a median.
+
+Camp and Woolsey have no "E0 as pre" row, because their E0 → E+1 pair is their primary pair. The late bucket's "E0 as pre" row is therefore Creek alone.
+
+| Bucket | Pair | AlphaEarth median Δr (n; range) | TESSERA median Δr (n; range) |
+|---|---|---|---|
+| Late | E0 as "post" (E−1 → E0) | −0.290 (3; −0.491 to +0.045) | −0.200 (3; −0.450 to −0.198) |
+| Mid | E0 as "post" | −0.343 (5; −0.402 to +0.172) | −0.287 (5; −0.358 to +0.326) |
+| Early | E0 as "post" | −0.103 (Hermits Peak) | −0.061 (Hermits Peak) |
+| Late | E0 as "pre" (E0 → E+1) | +0.092 (Creek) | −0.025 (Creek) |
+| Mid | E0 as "pre" | −0.061 (5; −0.204 to +0.171) | −0.006 (5; −0.050 to +0.242) |
+| Early | E0 as "pre" | −0.169 (Hermits Peak) | −0.171 (Hermits Peak) |
+
+The mid bucket includes Shovel Creek, which this record reads as "did not test" (label timing). It is the top of every mid range. The mid medians without it were added by this session; the 18:12 comment did not specify them:
+
+| Mid bucket, without Shovel Creek (n = 4) | AlphaEarth | TESSERA |
+|---|---|---|
+| E0 as "post" | −0.359 | −0.299 |
+| E0 as "pre" | −0.080 | −0.022 |
+
+**Spearman ρ**, share after ignition against Δr, across fires. The 95% CIs use a Fisher z interval with the Bonett–Wright standard error. With n = 7 to 9 fires from three groups, this is weak: one fire moves ρ a lot, and every interval spans 0.
+
+| Pair | AlphaEarth ρ [95% CI] | TESSERA ρ [95% CI] | n |
+|---|---|---|---|
+| E0 as "post" | +0.50 [−0.29, +0.89] | +0.41 [−0.38, +0.85] | 9 |
+| E0 as "pre" | +0.04 [−0.74, +0.77] | −0.32 [−0.87, +0.59] | 7 |
+
+**What the summary shows.** It agrees with the readout and adds no new claim:
+
+- With E0 as "post", both products pay in the late and mid buckets, and AlphaEarth's median cost is as large as TESSERA's or larger. This is (c) not replicating, seen across buckets.
+- With E0 as "pre", the mid-bucket cost is small for both products.
+- Hermits Peak, the only early fire, pays a little in both pairs. It pays more with E0 as "pre" (−0.17) than as "post" (−0.06 to −0.10), as in 002.
+- The ρ values give no evidence of a trend with ignition share in either direction.
+- The message stays "skip the fire year, for both products". It is not "TESSERA pays more than AlphaEarth".
+
+**Figure.** `assets/talk/fire_year_e0_share.png` was redrawn on 2026-12-04 from the saved CSVs (`--figures-only`), and no number changed:
+
+- the fire names moved to a strip under each panel;
+- the y-axis now fits the data (about −0.79 to +0.60), where it used to run to −1.25 to leave room for the names.
 
 ## Alternatives considered
 
