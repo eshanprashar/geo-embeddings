@@ -170,8 +170,8 @@ FIRES = {
 # once to each of these; results go in their own table, never in the headline.
 # They live in a separate dict so that every `list(FIRES)` default stays the
 # five by construction. Scripts that take a fire key look it up in ALL_FIRES.
-# Primary-pair years only (014): all_years is the pair, so extractor defaults
-# pull nothing else.
+# Primary-pair years plus the fire year E0 (decision 021, #123: fire-year pairs,
+# run once). Analysis code reads FIRE_YEAR_CONFIG's pairs, never all_years.
 # ---------------------------------------------------------------------------
 HELD_OUT_FIRES = {
     'cameron_peak_fire': {
@@ -182,7 +182,7 @@ HELD_OUT_FIRES = {
         'burn_bnd_ac_min': None,
         'event_id': None,
         'fire_year': 2020,
-        'all_years': [2019, 2021],
+        'all_years': [2019, 2020, 2021],  # + E0 for 021's fire-year pairs (#123)
     },
     'moose_fire': {
         'incid_name': 'MOOSE',
@@ -192,7 +192,7 @@ HELD_OUT_FIRES = {
         'burn_bnd_ac_min': None,
         'event_id': None,
         'fire_year': 2022,
-        'all_years': [2021, 2023],
+        'all_years': [2021, 2022, 2023],  # + E0 (021, #123)
     },
     'schneider_springs_fire': {
         'incid_name': 'SCHNEIDER SPRINGS',
@@ -202,7 +202,7 @@ HELD_OUT_FIRES = {
         'burn_bnd_ac_min': None,
         'event_id': None,
         'fire_year': 2021,
-        'all_years': [2020, 2022],
+        'all_years': [2020, 2021, 2022],  # + E0 (021, #123)
     },
 }
 
@@ -213,7 +213,7 @@ HELD_OUT_FIRES = {
 # at the urban edge, grass regrowth before the post year). Training-free extent
 # test only, reported in its own table (talk only), never in medians, the poster
 # or the held-out table. Same schema and the same separation as HELD_OUT_FIRES:
-# every `list(FIRES)` default stays the five. Primary-pair years only.
+# every `list(FIRES)` default stays the five. Primary-pair years plus E0 or E−1 (021).
 # ---------------------------------------------------------------------------
 STRESS_FIRES = {
     'woolsey_fire': {
@@ -224,7 +224,7 @@ STRESS_FIRES = {
         'burn_bnd_ac_min': None,
         'event_id': None,
         'fire_year': 2018,
-        'all_years': [2018, 2019],
+        'all_years': [2017, 2018, 2019],  # + E−1 = 2017 (021, #123)
     },
     'shovel_creek_fire': {
         'incid_name': 'SHOVEL CREEK',
@@ -234,7 +234,7 @@ STRESS_FIRES = {
         'burn_bnd_ac_min': None,
         'event_id': None,
         'fire_year': 2021,
-        'all_years': [2020, 2022],
+        'all_years': [2020, 2021, 2022],  # + E0 (021, #123)
     },
 }
 # Fire groups outside the five, by name (output paths and script guards).

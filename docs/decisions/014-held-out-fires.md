@@ -1,6 +1,6 @@
 # 014: Held-out fires: selection criteria, choice and evaluation rules
 
-**Status:** Accepted (2026-11-21) · **Amended by:** [017](017-held-out-run-and-reading.md) (one held-out run, training and test tile sets, how agreement is read)
+**Status:** Accepted (2026-11-21) · **Amended by:** [017](017-held-out-run-and-reading.md) (one held-out run, training and test tile sets, how agreement is read); [021](021-fire-year-new-fires.md) (fire-year pairs on these fires, run once)
 **Date:** 2026-11-21 · **Issue:** #80 · **Builds on:** 001 (grid), 003 (Clay input), 004 (trained readouts), 007 (labels), 009 (severity metrics), 011 (beyond-NDVI test), 013 (extent metrics) · **Evidence:** [`docs/research/2026-11-held-out-fires/survey.md`](../research/2026-11-held-out-fires/survey.md)
 
 ## Context
@@ -37,7 +37,7 @@ Every candidate is judged on all seven:
 | **Moose** | ID4537511409120220717 | ID, Northern Rockies: Douglas-fir / lodgepole | 17 Jul 2022 | 142,291 | 2021-07-17 / 2023-08-01 | 2021 → 2023 |
 | **Schneider Springs** | WA4684012114620210804 | WA, Eastern Cascades: dry mixed conifer | 4 Aug 2021 | 114,703 | 2021-07-25 / 2022-07-28 | 2020 → 2022 |
 
-All three pass every criterion. Between them they add three regions with no fire in our set: the Southern Rockies subalpine, the Northern Rockies and the Pacific Northwest east of the Cascades. Cameron Peak burned into December 2020, which does not affect its 2019 → 2021 pair. Fire-year pairs (#32) are not run for these fires.
+All three pass every criterion. Between them they add three regions with no fire in our set: the Southern Rockies subalpine, the Northern Rockies and the Pacific Northwest east of the Cascades. Cameron Peak burned into December 2020, which does not affect its 2019 → 2021 pair. Fire-year pairs (#32) are not run for these fires. *(Amended by [021](021-fire-year-new-fires.md): run once, as a talk-only sensitivity result.)*
 
 ### Data rules
 
@@ -64,7 +64,7 @@ These are the same as for the five, with no changes:
    - Training-free severity r (009) and extent AUC, including harder test A (013).
    - Trained severity R² and r, and extent AUC.
    - Beyond NDVI (011): ΔNDVI alone vs ΔNDVI + embedding, trained on the five. **Δr is the transfer gain.** If #78's same-scene S2 baseline exists by then, report it beside this.
-3. **No tuning on held-out fires.** No rule, k, penalty grid, feature set, mask or tile filter changes after any held-out number has been seen. A rerun is allowed only to fix a bug, and is recorded on the issue.
+3. *(Amended by [021](021-fire-year-new-fires.md) for one fire-year run.)* **No tuning on held-out fires.** No rule, k, penalty grid, feature set, mask or tile filter changes after any held-out number has been seen. A rerun is allowed only to fix a bug, and is recorded on the issue.
 4. **Reported separately and in full.**
    - Held-out results get their own table. They never enter the five-fire medians or the headline LOFO.
    - All three fires are reported whatever the result.
