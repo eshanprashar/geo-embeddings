@@ -56,6 +56,11 @@ Stress-test fires (decision 019, #113): `--fire-set stress`
   Outputs go to results/stress_fires/ only; the talk figure also to assets/talk/stress_fires_auc.png.
   Talk only: never in medians, results_table.py, held-out tables or the poster.
 
+ΔNDVI severity r (decision 023, #124): `--fire-set ndvi_severity`
+  Pearson r (Spearman beside) of Landsat NDVI loss vs dnbr_mean inside the perimeter on each held-out fire's
+  009 shared set ∩ NDVI-covered tiles, 009's block bootstrap. The five fires' values are 011's Q1 row, which
+  --check reproduces. Refuses before 023 is Accepted; runs once; writes only results/ndvi_severity/.
+
 Usage (from the project root):
   python src/analysis/held_out.py --check     # five-fire self-check (~5 min); reads no held-out data
   python src/analysis/held_out.py --dry-run   # load every held-out input; tile and class counts only, no metric
@@ -64,6 +69,9 @@ Usage (from the project root):
   python src/analysis/held_out.py --fire-set stress --check     # Marshall + Hermits Peak check and rehearsal; no stress data
   python src/analysis/held_out.py --fire-set stress --dry-run   # stress inputs: counts with and without the water rule
   python src/analysis/held_out.py --fire-set stress             # THE stress run (019): once, after every product or 5 Dec
+  python src/analysis/held_out.py --fire-set ndvi_severity --check     # 023: reproduce 011's Q1 ΔNDVI r at the five fires
+  python src/analysis/held_out.py --fire-set ndvi_severity --dry-run   # 023: shared / ΔNDVI tile counts, no metric
+  python src/analysis/held_out.py --fire-set ndvi_severity             # THE 023 run: held-out ΔNDVI severity r, once, after `accept 023`
 """
 import argparse
 import datetime as dt
@@ -1595,11 +1603,118 @@ def stress_main(args) -> None:
                     [out_dir / STRESS_FIG.name, STRESS_FIG])
 
 
+# ---------------------------------------------------------------------------
+# ΔNDVI severity r (decision 023, #124): training-free, the held-out fires, run once
+#
+# Pearson r (Spearman beside it) of Landsat NDVI loss against dnbr_mean inside the perimeter, primary
+# pair, on each fire's 009 shared set (the tiles its embedding severity r uses) ∩ NDVI-covered tiles,
+# with 009's block bootstrap. At the five fires this is 011's Q1 row, which --check must reproduce.
+# Amends 014 rule 3 for this one metric; nothing else on the held-out fires changes.
+# ---------------------------------------------------------------------------
+NDVI_SEV_DIR = Path("results/ndvi_severity")
+DECISION_023 = Path(__file__).resolve().parents[2] / "docs" / "decisions" / "023-seven-fire-medians.md"
+Q1_PATH = Path("results/beyond_ndvi/q1.csv")
+NDVI_SEV_SET = "shared ∩ ndvi"
+
+
+def status_023() -> str:
+    import re
+    m = re.search(r"^\*\*Status:\*\*\s*(.+)$", DECISION_023.read_text(), re.M)
+    return m.group(1).strip() if m else "unknown"
+
+
+def ndvi_severity_tiles(fire_key: str) -> tuple[pd.DataFrame, np.ndarray, np.ndarray, list[str]]:
+    """Per-tile table, the 009 shared inside mask, and that mask ∩ NDVI coverage (023). No metric."""
+    prods = products_at(fire_key, PRODUCTS)
+    df = tf_tiles(fire_key, prods)
+    shared = sev.tile_mask(df, sev.headline_products(df), sev.HEADLINE_SUBSET, sev.HEADLINE_TARGET)
+    return df, shared, shared & df[f"ok_{REFERENCE}"].to_numpy(bool), sev.headline_products(df)
+
+
+def ndvi_severity(fire_key: str) -> list[dict]:
+    df, shared, m, prods = ndvi_severity_tiles(fire_key)
+    d = df[m]
+    y = d[sev.HEADLINE_TARGET].to_numpy(float)
+    x = {REFERENCE: d[f"cos_{REFERENCE}"].to_numpy(float)}   # NDVI loss, pre − post (013)
+    blocks, w = sev._boot_setup(d)
+    row = {"fire": fire_key, "pair": "→".join(map(str, FIRE_YEAR_CONFIG[fire_key]["primary"])),
+           "subset": sev.HEADLINE_SUBSET, "target": sev.HEADLINE_TARGET, "tile_set": NDVI_SEV_SET,
+           "shared_products": "+".join(prods), "n_shared": int(shared.sum()), "n": int(m.sum()),
+           "n_dropped_no_ndvi": int((shared & ~m).sum()),
+           "n_blocks": int(blocks.max()) + 1 if len(blocks) else 0, "product": REFERENCE}
+    for kind, fn in (("pearson", stats.pearsonr), ("spearman", stats.spearmanr)):
+        boots = sev.boot_r(x, y, blocks, w, kind == "spearman") if w is not None else None
+        row[f"{kind}_r"] = float(fn(x[REFERENCE], y)[0])
+        row[f"{kind}_lo"], row[f"{kind}_hi"] = sev.ci(boots[REFERENCE]) if boots else (np.nan, np.nan)
+    return [row]
+
+
+def ndvi_severity_check(out_dir: Path) -> pd.DataFrame:
+    """023's check: the same code at the five fires reproduces 011's Q1 r(NDVI loss, dnbr_mean). Public numbers only."""
+    q1 = pd.read_csv(Q1_PATH)
+    q1 = q1[(q1["x"] == "ndvi_loss") & (q1["y"] == "dnbr_mean") & (q1["subset"] == sev.HEADLINE_SUBSET)]
+    rows = []
+    for f in TRAIN_FIRES:
+        got = ndvi_severity(f)[0]
+        for kind in ("pearson", "spearman"):
+            ref = q1[(q1["fire"] == f) & (q1["method"] == kind)].iloc[0]
+            for col, want in [("r", ref["r"]), ("lo", ref["lo"]), ("hi", ref["hi"]), ("n", ref["n"])]:
+                g = got["n"] if col == "n" else got[f"{kind}_{col}"]
+                ok = (pd.isna(g) and pd.isna(want)) or (not pd.isna(g) and not pd.isna(want)
+                                                         and abs(float(g) - float(want)) <= 1e-12)
+                rows.append({"fire": f, "method": kind, "what": col, "got": g, "q1": want, "ok": bool(ok)})
+    chk = pd.DataFrame(rows)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    chk.to_csv(out_dir / "check.csv", index=False)
+    bad = chk[~chk["ok"]]
+    if len(bad):
+        raise SystemExit(f"023 check FAILED: {len(bad)} of {len(chk)} cells differ from 011's Q1\n{bad.to_string()}")
+    logger.info("023 check passed: %d cells at the five fires equal 011's Q1 (r, CI, n; Pearson and Spearman)",
+                len(chk))
+    return chk
+
+
+def ndvi_severity_main(args) -> None:
+    out_dir = args.out_dir or NDVI_SEV_DIR
+    check_out_dir(out_dir, NDVI_SEV_DIR, "023")
+    fires = args.fires or list(HELD_OUT_FIRES)
+    if bad := [f for f in fires if f not in HELD_OUT_FIRES]:
+        raise SystemExit(f"--fire-set ndvi_severity computes the held-out fires only (023; the five are 011's Q1); "
+                         f"got {bad}")
+    if args.check:
+        ndvi_severity_check(out_dir / "check")
+        return
+    if args.dry_run:   # coverage only: tile counts, no feature compared with a label
+        for f in fires:
+            _, shared, m, prods = ndvi_severity_tiles(f)
+            logger.info("%s: shared inside %d (%s), with ΔNDVI %d, dropped %d", f, shared.sum(), "+".join(prods),
+                        m.sum(), (shared & ~m).sum())
+        return
+    if not status_023().startswith("Accepted"):
+        raise SystemExit(f"023 is '{status_023()}': no ΔNDVI severity r on a held-out fire until `accept 023`.")
+    log = out_dir / "run_log.csv"
+    if log.exists() and not args.rerun_reason:
+        raise SystemExit(f"{log} exists: the 023 run happens once. A rerun is allowed only to fix a bug; pass "
+                         "--rerun-reason and record it on #124.")
+    for f in fires:
+        if not has_files(REFERENCE, f):
+            raise SystemExit(f"{f}: NDVI missing")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    r = pd.DataFrame([row for f in fires for row in ndvi_severity(f)])
+    r.to_csv(out_dir / "severity_r.csv", index=False)
+    run = {"time": dt.datetime.now().isoformat(timespec="seconds"), "commit": _git(), "fires": "+".join(fires),
+           "decision": "023", "rerun_reason": args.rerun_reason or ""}
+    pd.DataFrame([run]).to_csv(log, mode="a", header=not log.exists(), index=False)
+    logger.info("Wrote %s\n%s", out_dir, r[["fire", "n", "n_dropped_no_ndvi", "pearson_r", "pearson_lo",
+                                             "pearson_hi"]].to_string(index=False))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Held-out fires (decision 014): train on the five, test once.")
-    parser.add_argument("--fire-set", choices=["held_out", "stress"], default="held_out",
+    parser.add_argument("--fire-set", choices=["held_out", "stress", "ndvi_severity"], default="held_out",
                         help="held_out: decision 014/017 (default). stress: decision 019, training-free only, "
-                             "results/stress_fires/.")
+                             "results/stress_fires/. ndvi_severity: decision 023, training-free ΔNDVI severity r "
+                             "on the held-out fires, results/ndvi_severity/.")
     parser.add_argument("--fires", nargs="+", choices=list(HELD_OUT_FIRES) + list(STRESS_FIRES), default=None)
     parser.add_argument("--products", nargs="+", choices=PRODUCTS, default=PRODUCTS)
     parser.add_argument("--out-dir", type=Path, default=None)
@@ -1614,6 +1729,9 @@ def main() -> None:
     args = parser.parse_args()
     if args.fire_set == "stress":
         stress_main(args)
+        return
+    if args.fire_set == "ndvi_severity":
+        ndvi_severity_main(args)
         return
     args.fires = args.fires or list(HELD_OUT_FIRES)
     if bad := [f for f in args.fires if f not in HELD_OUT_FIRES]:

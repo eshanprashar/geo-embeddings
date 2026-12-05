@@ -16,20 +16,36 @@ fires, and it changes no result file.
     015  Δr over same-scene S2 ΔNBR and S2 ΔNDVI (LOFO), S2 ΔNBR alone  beyond_ndvi_s2a_{nbr,ndvi}/q2_gain.csv
     002  fire-year pairs: severity r, r − primary, extent AUC, verdict  fire_year_a480/*.csv
     016  Clay event pair at Camp: severity r, extent AUC, by cover, unscored share   clay_event/*.csv
+    009/023 training-free severity Spearman ρ; ΔNDVI severity r and ρ = 011's Q1 cells (023)
     Medians over the five fires and over the four large fires (Marshall out), computed from the rows.
 
   Held-out block (HELD_OUT_FIRES; 014 rule 4: never in five-fire rows or medians):
     014  training-free severity r and extent AUC; trained on the five: R², r, AUC; Δr over
          Landsat ΔNDVI and S2 ΔNBR                      held_out/{severity_r,auc,trained,beyond_ndvi}.csv
     017  replication readout with its reading           held_out/readout.csv
+    023  training-free ΔNDVI severity r and ρ          ndvi_severity/severity_r.csv (once 023's run exists)
+
+  Seven-fire block (decision 023, amends 014 rule 4): median over the 7 extended-assessment forest fires
+    (Camp, Creek, Dixie, Hermits Peak + the three held out) of the training-free metrics only: severity r
+    and ρ, extent AUC burned and test A, per product and ΔNDVI. Built only once 023 is Accepted and its
+    ΔNDVI run has a run log. Never Marshall or a stress fire; no medians of differences or trained metrics.
+
+  Stress block (019, as amended by 023): per fire only, no medians. AUC, severity r (reported, not read),
+    D(p) = AUC(p) − AUC(ΔNDVI) with its band and reading.  stress_fires/{auc,severity_r,readout}.csv
+  Fire-year-new block (021, as amended by 023): per fire only, no medians. (a)–(c) with 021's readings.
+                                                        fire_year_new/readout.csv
 
 Self-check (runs after every write, or alone with --check): every value, lo, hi, n and note is
 re-read from its source cell; the medians match the medians the source scripts saved; the
-plan's five-fire LOFO numbers reproduce to 3 decimals; no held-out fire is in the five-fire block.
+plan's five-fire LOFO numbers reproduce to 3 decimals; no held-out fire is in the five-fire block;
+every median recomputes from its own fire list (no Marshall in a 4- or 7-fire median, no stress fire in
+any); the seven-fire block has exactly 023's 16 medians; with --baseline, every row of an earlier table
+is still present, byte for byte.
 
 Usage (from the project root, with the shared results/ in place):
   python src/analysis/results_table.py            # → results/poster_table/results_long.csv, results_wide.md
   python src/analysis/results_table.py --check    # re-check an existing results_long.csv
+  python src/analysis/results_table.py --baseline old/results_long.csv   # also: every earlier row unchanged
 """
 
 import argparse
@@ -43,11 +59,22 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from constants import FIRES, HELD_OUT_FIRES  # noqa: E402
+from constants import FIRES, HELD_OUT_FIRES, STRESS_FIRES  # noqa: E402
 
 OUT_DIR = Path("results/poster_table")
-FIVE, HELD = "five-fire", "held-out"
+FIVE, HELD, STRESS, FYNEW, SEVEN = "five-fire", "held-out", "stress", "fire-year-new", "seven-fire"
 LARGE_FIRES = [f for f in FIRES if f != "marshall_fire"]   # 009 keeps Marshall out of averages
+BLOCK_FIRES = {FIVE: list(FIRES), HELD: list(HELD_OUT_FIRES), STRESS: list(STRESS_FIRES),
+               FYNEW: list(HELD_OUT_FIRES) + list(STRESS_FIRES)}
+# Decision 023: the seven extended-assessment forest fires and the training-free metrics that get their median
+SEVEN_FIRES = LARGE_FIRES + list(HELD_OUT_FIRES)
+SEVEN_METRICS = ["severity_r", "severity_spearman", "extent_auc_burned", "extent_auc_low_severity_test_A"]
+SEVEN_PRODUCTS = ["alphaearth", "tessera", "clay", "ndvi"]
+MEDIAN_FIRES = {"median_5_fires": list(FIRES), "median_4_large": LARGE_FIRES, "median_7_large": SEVEN_FIRES}
+DECISION_023 = Path(__file__).resolve().parents[2] / "docs" / "decisions" / "023-seven-fire-medians.md"
+NDVI_SEV = "results/ndvi_severity/severity_r.csv"          # held_out.py --fire-set ndvi_severity (023)
+NDVI_SEV_LOG = Path("results/ndvi_severity/run_log.csv")
+NDVI_SEV_SET = "shared ∩ ndvi"
 PRODUCTS = ["alphaearth", "tessera", "clay"]
 COLUMNS = ["block", "fire", "product", "metric", "value", "lo", "hi", "n", "pair", "note",
            "source", "source_key", "source_cols", "decision"]
@@ -103,7 +130,7 @@ def num(row: pd.Series, col: str | None) -> float:
 def take(spec: Spec, cache: dict) -> list[dict]:
     df = cache.setdefault(spec.source, read_source(spec.source))
     sub = select(df, spec.filters)
-    fires = FIRES if spec.block == FIVE else HELD_OUT_FIRES
+    fires = BLOCK_FIRES[spec.block]
     if spec.fire is None:
         sub = sub[sub["fire"].isin(fires)]
     if sub.empty:
@@ -118,7 +145,7 @@ def take(spec: Spec, cache: dict) -> list[dict]:
             "block": spec.block, "fire": fire, "product": _get(r, spec.product),
             "metric": spec.metric(r) if callable(spec.metric) else spec.metric, "value": num(r, spec.value),
             "lo": num(r, spec.lo), "hi": num(r, spec.hi),
-            "n": int(sum(r[c] for c in spec.n)) if spec.n else pd.NA,
+            "n": int(sum(r[c] for c in spec.n)) if spec.n and not any(pd.isna(r[c]) for c in spec.n) else pd.NA,
             "pair": str(r[spec.pair]) if spec.pair else "",
             "note": spec.note(r) if spec.note else (MARSHALL_NOTE if fire == "marshall_fire" else ""),
             "source": spec.source,
@@ -144,6 +171,16 @@ def specs() -> list[Spec]:
                     filters={**inside, "tile_set": "shared"}, **pearson))
     out.append(Spec(R + "severity_a480/severity_delta_r.csv", "009", "severity_r_minus_alphaearth",
                     filters=inside, **delta))
+    spearman = dict(value="spearman_r", lo="spearman_lo", hi="spearman_hi", n=("n",), pair="pair")
+    out.append(Spec(R + "severity_a480/severity_r.csv", "009", "severity_spearman",
+                    filters={**inside, "tile_set": "shared"}, **spearman))
+    # 023: training-free ΔNDVI severity r and ρ at the five fires = 011's Q1 cells (shared ∩ NDVI tiles)
+    for method, metric in [("pearson", "severity_r"), ("spearman", "severity_spearman")]:
+        out.append(Spec(R + "beyond_ndvi/q1.csv", "023", metric,
+                        filters={"subset": "inside_perimeter", "x": "ndvi_loss", "y": "dnbr_mean", "method": method},
+                        value="r", lo="lo", hi="hi", n=("n",), product=lambda r: "ndvi", id_cols=("fire",),
+                        note=lambda r: MARSHALL_NOTE if r["fire"] == "marshall_fire"
+                        else "ΔNDVI: 011 Q1 cell, shared ∩ NDVI tiles (023)"))
     for test, metric in tests.items():
         out.append(Spec(R + "extent_a480/auc.csv", "013", metric,
                         filters={"test": test, "tile_set": "shared"}, **auc))
@@ -236,6 +273,14 @@ def specs() -> list[Spec]:
     h = dict(block=HELD, median=False)
     out.append(Spec(R + "held_out/severity_r.csv", "014", "severity_r",
                     filters={**inside, "tile_set": "shared"}, **pearson, **h))
+    out.append(Spec(R + "held_out/severity_r.csv", "014", "severity_spearman",
+                    filters={**inside, "tile_set": "shared"}, **spearman, **h))
+    if Path(NDVI_SEV).exists():      # 023's one run
+        for kind, metric in [("pearson", "severity_r"), ("spearman", "severity_spearman")]:
+            out.append(Spec(NDVI_SEV, "023", metric, filters={**inside, "tile_set": NDVI_SEV_SET},
+                            value=f"{kind}_r", lo=f"{kind}_lo", hi=f"{kind}_hi", n=("n",), pair="pair",
+                            note=lambda r: f"ΔNDVI: shared ∩ NDVI tiles; {r['n_dropped_no_ndvi']} of "
+                                           f"{r['n_shared']} shared tiles without ΔNDVI (023)", **h))
     for test, metric in tests.items():
         out.append(Spec(R + "held_out/auc.csv", "014", metric,
                         filters={"test": test, "tile_set": "shared"}, **auc, **h))
@@ -253,7 +298,70 @@ def specs() -> list[Spec]:
                     lambda r: f"readout_{r['readout']}: {r['comparison']}", value="d", lo="lo", hi="hi",
                     id_cols=("fire", "readout", "product", "baseline"),
                     note=lambda r: f"{r['reading']} (expected {r['expected']})", **h))
+
+    # 019 stress fires, per fire only (023: on the poster fire by fire; never in a median)
+    st = dict(block=STRESS, median=False)
+    st_note = "reported, not read (019); 019's shared set includes NDVI"
+    out.append(Spec(R + "stress_fires/severity_r.csv", "019", "severity_r",
+                    filters={**inside, "tile_set": "shared"}, value="pearson_r", lo="pearson_lo", hi="pearson_hi",
+                    n=("n",), note=lambda r: st_note, **st))
+    for test, metric in tests.items():
+        out.append(Spec(R + "stress_fires/auc.csv", "019", metric, filters={"test": test, "tile_set": "shared"},
+                        **auc, note=lambda r: "019's shared set, after the water rule", **st))
+    out.append(Spec(R + "stress_fires/readout.csv", "019", "stress_readout_auc_minus_ndvi_auc",
+                    value="d", lo="lo", hi="hi", n=("n_pos", "n_neg"), id_cols=("fire", "product"),
+                    note=lambda r: f"{r['reading']}; band {r['band']}: {r['reported_as']} (expected {r['expected']})",
+                    **st))
+
+    # 021 fire-year pairs on the new fires, per fire only (023: on the poster fire by fire; never in a median)
+    out.append(Spec(R + "fire_year_new/readout.csv", "021", lambda r: f"fire_year_readout_{r['row']}",
+                    value="delta", lo="lo", hi="hi", n=("n",), id_cols=("fire", "row"),
+                    product=lambda r: "tessera − alphaearth" if r["row"] == "c" else "tessera",
+                    note=lambda r: f"{r['reading']} (expected {r['expected']}: {r['expectation']})",
+                    block=FYNEW, median=False))
     return out
+
+
+def status_023() -> str:
+    import re
+    m = re.search(r"^\*\*Status:\*\*\s*(.+)$", DECISION_023.read_text(), re.M)
+    return m.group(1).strip() if m else "unknown"
+
+
+def seven_allowed() -> tuple[bool, str]:
+    if not status_023().startswith("Accepted"):
+        return False, f"023 is '{status_023()}': no seven-fire median until `accept 023`"
+    if not NDVI_SEV_LOG.exists():
+        return False, f"{NDVI_SEV_LOG} missing: 023's ΔNDVI severity run comes first"
+    return True, ""
+
+
+def median_row(block: str, name: str, metric: str, product: str, vals: np.ndarray, decision: str,
+               note: str) -> dict:
+    return {"block": block, "fire": name, "product": product, "metric": metric,
+            "value": float(np.median(vals)), "lo": np.nan, "hi": np.nan, "n": pd.NA, "pair": "", "note": note,
+            "source": "computed from this table", "source_key": "", "source_cols": "", "decision": decision,
+            "_median": False}
+
+
+def add_seven(t: pd.DataFrame) -> pd.DataFrame:
+    """023: median over the seven extended-assessment forest fires, training-free metrics only."""
+    ok, why = seven_allowed()
+    if not ok:
+        print(f"seven-fire block not built: {why}")
+        return t
+    rows = []
+    per_fire = t[((t["block"] == FIVE) & t["fire"].isin(LARGE_FIRES)) | ((t["block"] == HELD) & t["fire"].isin(HELD_OUT_FIRES))]
+    for metric in SEVEN_METRICS:
+        for product in SEVEN_PRODUCTS:
+            g = per_fire[(per_fire["metric"] == metric) & (per_fire["product"] == product)]
+            vals = g.set_index("fire").reindex(SEVEN_FIRES)["value"]
+            if vals.isna().any():
+                raise SystemExit(f"023: {metric} {product} lacks {list(vals[vals.isna()].index)}; no median is formed "
+                                 "without all seven fires")
+            rows.append(median_row(SEVEN, "median_7_large", metric, product, vals.to_numpy(), "023",
+                                   "median of 7 large forest fires (4 development + 3 held out), 023"))
+    return pd.concat([t, pd.DataFrame(rows)], ignore_index=True)
 
 
 def add_medians(t: pd.DataFrame) -> pd.DataFrame:
@@ -277,6 +385,7 @@ def build() -> pd.DataFrame:
     cache: dict = {}
     t = pd.DataFrame([row for s in specs() for row in take(s, cache)])
     t = add_medians(t)
+    t = add_seven(t)
     dup = t.duplicated(["block", "fire", "product", "metric"], keep=False)
     if dup.any():
         raise SystemExit(f"duplicate rows:\n{t[dup][['fire', 'product', 'metric']]}")
@@ -307,7 +416,10 @@ def self_check(t: pd.DataFrame) -> list[str]:
         for col, got in [(v, r["value"]), (lo, r["lo"]), (hi, r["hi"])]:
             if col and not same(s[col], got):
                 errors.append(f"{r['source']} [{r['source_key']}] {col}: {got} != {s[col]}")
-        if n and int(sum(s[c] for c in n.split("+"))) != int(r["n"]):
+        if n and any(pd.isna(s[c]) for c in n.split("+")):
+            if not pd.isna(r["n"]):
+                errors.append(f"{r['source']} [{r['source_key']}] n: {r['n']} for an empty source cell")
+        elif n and int(sum(s[c] for c in n.split("+"))) != int(r["n"]):
             errors.append(f"{r['source']} [{r['source_key']}] n: {r['n']}")
         # text read from the source: the 017 reading and the 002 verdict
         if r["metric"].startswith("readout_") and not r["note"].startswith(f"{s['reading']} (expected {s['expected']})"):
@@ -325,6 +437,38 @@ def self_check(t: pd.DataFrame) -> list[str]:
         errors.append("a five-fire key is in the held-out block")
     if set(held["fire"]) != set(HELD_OUT_FIRES):
         errors.append(f"held-out block fires {sorted(set(held['fire']))} != {sorted(HELD_OUT_FIRES)}")
+
+    for block in (STRESS, FYNEW):
+        b = t[t["block"] == block]
+        if not b["fire"].isin(BLOCK_FIRES[block]).all():
+            errors.append(f"{block} block has fires outside {BLOCK_FIRES[block]}")
+    for _, r in t[t["metric"].str.startswith("fire_year_readout_")].iterrows():
+        s = select(cache.setdefault(r["source"], read_source(r["source"])),
+                   dict(kv.split("=", 1) for kv in r["source_key"].split(";"))).iloc[0]
+        if not r["note"].startswith(f"{s['reading']} (expected {s['expected']}"):
+            errors.append(f"{r['source']} [{r['source_key']}] reading: {r['note']!r} != {s['reading']!r}")
+
+    # every median recomputes from exactly its own fires (023: no Marshall in 4 or 7, no stress fire in any)
+    meds = t[t["fire"].isin(MEDIAN_FIRES)]
+    if not meds["block"].isin([FIVE, SEVEN]).all():
+        errors.append("a median row outside the five-fire and seven-fire blocks")
+    for _, m in meds.iterrows():
+        fires = MEDIAN_FIRES[m["fire"]]
+        if any(f in STRESS_FIRES for f in fires) or (m["fire"] != "median_5_fires" and "marshall_fire" in fires):
+            errors.append(f"{m['fire']}: fire list breaks 023")
+        rows_ = t[t["fire"].isin(fires) & t["block"].isin([FIVE, HELD]) & (t["metric"] == m["metric"])
+                  & (t["product"] == m["product"])]
+        if len(rows_) != len(fires) or rows_["fire"].nunique() != len(fires):
+            errors.append(f"{m['fire']} {m['metric']} {m['product']}: {len(rows_)} fire rows for {len(fires)} fires")
+        elif not np.isclose(float(np.median(rows_["value"].to_numpy(float))), float(m["value"]), rtol=0, atol=1e-12):
+            errors.append(f"{m['fire']} {m['metric']} {m['product']}: median does not recompute")
+    seven = t[t["block"] == SEVEN]
+    want = {(m, p) for m in SEVEN_METRICS for p in SEVEN_PRODUCTS}
+    if len(seven) and (set(zip(seven["metric"], seven["product"])) != want or len(seven) != len(want)
+                       or set(seven["fire"]) != {"median_7_large"}):
+        errors.append(f"seven-fire block is not exactly 023's {len(want)} medians")
+    if seven_allowed()[0] and seven.empty:
+        errors.append("023 is Accepted and its run exists, but the seven-fire block is missing")
 
     def med(metric: str, product: str, over: str) -> float:
         m = t[(t["fire"] == over) & (t["metric"] == metric) & (t["product"] == product)]
@@ -357,10 +501,20 @@ def self_check(t: pd.DataFrame) -> list[str]:
 
 # ---------------------------------------------------------------- wide markdown
 
+MEDIAN_LABEL = {"median_5_fires": "Median, 5 fires", "median_4_large": "Median, 4 large",
+                "median_7_large": "**Median, 7 large forest fires (4 development + 3 held out)**"}
+METRIC_NOTE = {"severity_r": "Landsat ΔNDVI column: training-free r of NDVI loss vs dNBR on the shared set ∩ "
+                             "NDVI-covered tiles (five fires: 011 Q1; held out: 023's run)",
+               "severity_spearman": "Landsat ΔNDVI column as for severity_r",
+               "lofo_severity_r": "trained, leave-one-fire-out; the Landsat ΔNDVI column is the one-predictor "
+                                  "model dNBR ~ ΔNDVI, not the training-free ΔNDVI r (`severity_r`, 023)"}
+
+
 def fire_label(key: str) -> str:
-    if key in ("median_5_fires", "median_4_large"):
-        return {"median_5_fires": "Median, 5 fires", "median_4_large": "Median, 4 large"}[key]
-    return key.removesuffix("_fire").replace("_", " ").title()
+    if key in MEDIAN_LABEL:
+        return MEDIAN_LABEL[key]
+    name = key.removesuffix("_fire").replace("_", " ").title()
+    return name + (" (held out)" if key in HELD_OUT_FIRES else "")
 
 
 PRODUCT_LABEL = {"alphaearth": "AlphaEarth", "tessera": "TESSERA v1.1", "clay": "Clay", "ndvi": "Landsat ΔNDVI",
@@ -373,12 +527,12 @@ def product_label(p: str) -> str:
 
 def cell(r: pd.Series, signed: bool) -> str:
     if pd.isna(r["value"]):
-        return r["note"]
+        return r["note"].split(" (expected")[0]
     fmt = "{:+.3f}" if signed else "{:.3f}"
     s = fmt.format(r["value"])
     if not pd.isna(r["lo"]):
         s += " [" + fmt.format(r["lo"]) + ", " + fmt.format(r["hi"]) + "]"
-    if r["block"] == HELD and r["metric"].startswith("readout_"):
+    if r["metric"].startswith(("readout_", "fire_year_readout_", "stress_readout_")):
         s += f" {r['note'].split(' (expected')[0]}"
     return s
 
@@ -388,13 +542,26 @@ def wide_md(t: pd.DataFrame) -> str:
              "Written by `python src/analysis/results_table.py` from the result files under `results/`; "
              "every number is in `results_long.csv` with its source file and decision. "
              "95% spatial block-bootstrap CIs in brackets. Marshall: 4 blocks, no CI (009). "
-             "Held-out fires are a separate block and never enter five-fire medians (014 rule 4).", ""]
-    fire_order = list(FIRES) + ["median_5_fires", "median_4_large"] + list(HELD_OUT_FIRES)
+             "Held-out fires are a separate block and never enter five-fire medians (014 rule 4). "
+             "The seven-fire block (023) is the median over the 7 extended-assessment forest fires "
+             "(Camp, Creek, Dixie, Hermits Peak + Cameron Peak, Moose, Schneider Springs) of training-free metrics "
+             "only, shown with the per-fire values and the four-fire median; product ranking is read per fire "
+             "(017), never from a median. Stress fires (019) and fire-year pairs on the new fires (021) are per "
+             "fire only. Cameron Peak's ΔNDVI rests on 2–3 clear Landsat observations per pixel.", ""]
+    fire_order = (list(FIRES) + ["median_5_fires", "median_4_large"] + list(HELD_OUT_FIRES) + ["median_7_large"]
+                  + list(STRESS_FIRES))
     for (block, metric), g in t.groupby(["block", "metric"], sort=False):
         metric_signed = any(s in metric for s in ("minus", "_dr", "readout_"))
         dec = g["decision"].iloc[0]
-        lines += [f"## {block}: {metric} ({dec})", ""]
+        if block == SEVEN:   # the seven per-fire values, the seven-fire median and the four-fire median
+            g = pd.concat([t[(t["block"] == FIVE) & t["fire"].isin(LARGE_FIRES + ["median_4_large"])
+                             & (t["metric"] == metric) & t["product"].isin(SEVEN_PRODUCTS)],
+                           t[(t["block"] == HELD) & (t["metric"] == metric) & t["product"].isin(SEVEN_PRODUCTS)], g])
+        note = f" — {METRIC_NOTE[metric]}" if metric in METRIC_NOTE else ""
+        lines += [f"## {block}: {metric} ({dec}){note}", ""]
         prods = list(dict.fromkeys(g["product"]))
+        if block == SEVEN:
+            prods = [p for p in SEVEN_PRODUCTS if p in prods]
         lines.append("| Fire | " + " | ".join(product_label(p) for p in prods) + " |")
         lines.append("|---" * (len(prods) + 1) + "|")
         for f in [f for f in fire_order if f in set(g["fire"])]:
@@ -410,6 +577,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out-dir", type=Path, default=OUT_DIR)
     ap.add_argument("--check", action="store_true", help="only re-check an existing results_long.csv")
+    ap.add_argument("--baseline", type=Path, help="an earlier results_long.csv: every one of its rows must be "
+                                                  "present in the new table, byte for byte (023)")
     args = ap.parse_args()
     long_path = args.out_dir / "results_long.csv"
 
@@ -425,6 +594,17 @@ def main() -> None:
     t["source_key"] = t["source_key"].fillna("")
     t["source_cols"] = t["source_cols"].fillna("")
     errors = self_check(t)
+    if args.baseline:
+        old = pd.read_csv(args.baseline, dtype=str, keep_default_na=False)
+        new = pd.read_csv(long_path, dtype=str, keep_default_na=False)
+        missing = old.merge(new.drop_duplicates(), how="left", indicator=True)
+        missing = missing[missing["_merge"] == "left_only"]
+        if len(missing):
+            errors.append(f"{len(missing)} of {len(old)} rows of {args.baseline} changed or missing, e.g. "
+                          f"{missing.iloc[0][['block', 'fire', 'product', 'metric']].to_dict()}")
+        else:
+            print(f"baseline: all {len(old)} rows of {args.baseline} unchanged "
+                  f"({int(old['fire'].str.startswith('median_').sum())} of them medians)")
     if errors:
         print(f"self-check FAILED ({len(errors)}):")
         for e in errors[:50]:
