@@ -108,6 +108,8 @@ def ndvi_loss(fire_key: str, pre: int, post: int, tile_ids: np.ndarray) -> tuple
             raise ValueError(f"ndvi {fire_key} {year}: tiles differ from the grid file")
         vals.append(d["ndvi"].to_numpy(float))
         ok &= (d["n_pixels"].to_numpy() >= GRID_COVERAGE_MIN * sev.EXPECTED[REFERENCE]) & d["ndvi"].notna().to_numpy()
+    if block_cv.NDVI_RANGE_SCREEN:  # #95 sensitivity check, opt in (--ndvi-range-screen)
+        ok &= ~block_cv.ndvi_out_of_range(fire_key, pre, post)
     return vals[0] - vals[1], ok
 
 
@@ -550,10 +552,17 @@ def main() -> None:
     parser.add_argument("--block-cv-dir", type=Path, default=BLOCK_CV_DIR,
                         help="block_cv.py results (trained metric); from a worktree, point at the main checkout's")
     parser.add_argument("--no-figures", action="store_true")
+    parser.add_argument("--ndvi-range-screen", action="store_true",
+                        help="#95 sensitivity check: drop tiles whose NDVI tile mean is outside [−1, 1] in either "
+                             "year from the ΔNDVI reference; needs its own --out-dir")
     args = parser.parse_args()
     primary = args.pair == "primary"
     if not primary and args.out_dir.resolve() == OUT_DIR.resolve():
         parser.error(f"--pair {args.pair}: {OUT_DIR} holds the primary-pair headline; pass another --out-dir")
+    if args.ndvi_range_screen:
+        if "ndvi_screen" not in args.out_dir.name:  # never a headline folder
+            parser.error("--ndvi-range-screen: --out-dir must be a folder named *ndvi_screen* (#95)")
+        block_cv.use_ndvi_screen()
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
     check_auc()
