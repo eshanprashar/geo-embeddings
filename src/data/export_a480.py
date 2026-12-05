@@ -32,9 +32,10 @@ For each (product, fire, year):
                    clear pixels only (decision 003 mask), reduced at 10 m on the
                    recipe A frame lattice (the pixels Clay saw). Extra band `clear`
                    (unmasked) → clear_frac. Primary fire-years only.
-       s2_label    The same, NDVI only, on MTBS's own Sentinel-2 scene dates
-                   (constants.S2_LABEL_DATES; Woolsey only, decision 019): a
-                   label-date reference row, keyed by the scene's year.
+       s2_label    The same (NBR and NDVI) on MTBS's own Sentinel-2 scene dates
+                   (constants.S2_LABEL_DATES: Woolsey, decision 019; Marshall, #118):
+                   a label-date reference row, keyed by the scene's year. Woolsey's
+                   files predate NBR (NDVI only; its CSVs cannot be re-ingested).
   4. Each chunk is exported to Drive as CSV, without geometry:
        Drive folder {product}_a480/, file {fire}_{product}_{year}_a480_chunk{NNN}.csv
      Launched task IDs are appended to data/raw/gee_tasks/a480_tasks.jsonl.
@@ -48,6 +49,7 @@ Usage (from the project root):
     python src/data/export_a480.py --product s2a --verify --fire camp_fire --years 2019
     python src/data/export_a480.py --product s2a      # the 10 recipe A fire-years (decision 015)
     python src/data/export_a480.py --product s2_label --fire woolsey_fire   # MTBS scene dates (019)
+    python src/data/export_a480.py --product s2_label --fire marshall_fire --years 2019 2022   # (#118)
     python src/data/export_a480.py --water --fire woolsey_fire   # WorldCover water share (019), interactive
     python src/data/export_a480.py --developed --fire camp_fire  # NLCD 2016 developed share (#102), interactive
     python src/data/export_a480.py --level 240 --verify        # finer level (#104): one tile per fire and product
@@ -105,8 +107,8 @@ PRODUCTS = {
     "ndvi": {"scale": 30, "bands": ["NDVI"], "proj_band": "SR_B4", "expected_pixels": 256},
     # Decision 015: 10 m pixels of the recipe A frame; projection from export_s2_clay.frame()
     "s2a": {"scale": 10, "bands": ["nbr", "ndvi"], "proj_band": None, "expected_pixels": 2304},
-    # Decision 019: s2a's image and lattice on MTBS's own scene dates (S2_LABEL_DATES), NDVI only
-    "s2_label": {"scale": 10, "bands": ["ndvi"], "proj_band": None, "expected_pixels": 2304},
+    # Decision 019: s2a's image and lattice on MTBS's own scene dates (S2_LABEL_DATES); NBR added for #118
+    "s2_label": {"scale": 10, "bands": ["nbr", "ndvi"], "proj_band": None, "expected_pixels": 2304},
 }
 S2_PRODUCTS = ("s2a", "s2_label")  # single-date Sentinel-2 index products on the recipe A frame
 # Extra bands reduced with the product but not part of its value/std/count:
@@ -216,7 +218,7 @@ def s2a_image(fire_key: str, year: int, product: str = "s2a") -> ee.Image:
     Per-pixel NBR = (B8A − B12)/(B8A + B12) and NDVI = (B8 − B4)/(B8 + B4) on the exact
     recipe A image Clay embedded, masked to clear pixels (`clear` = 1, decision 003), plus
     the unmasked `clear` band (its tile mean is clear_frac). Decision 015. With
-    product="s2_label" the date is MTBS's scene date and only NDVI is kept (019).
+    product="s2_label" the date is MTBS's scene date (019, #118).
     """
     day = s2_dates(product)[(fire_key, year)]
     im = recipe_a_image(fire_key, day)
