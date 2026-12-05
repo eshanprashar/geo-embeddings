@@ -44,11 +44,26 @@ Outputs (results/held_out/ only; the script refuses any other directory):
   run_log.csv                one row per held-out run: time, commit, products, rerun reason
   check.csv                  --check only: five-fire numbers recomputed by this script vs the saved results
 
+Stress-test fires (decision 019, #113): `--fire-set stress`
+  Woolsey and Shovel Creek, training-free only, no model is fitted. The test is D(p) = AUC(p) − AUC(ΔNDVI)
+  for AlphaEarth, TESSERA and Clay on the headline extent test (burned vs clean control, 013), on 019's
+  shared set (every available product and NDVI cover the tile), after the water rule (WorldCover water
+  share ≥ 0.5 leaves every extent group), with paired block-bootstrap CIs, read with 017's rule against
+  "above 0". Each fire is placed in a band by its ΔNDVI headline AUC (the gate: ≤ 0.60 a test of the
+  claim, ≤ 0.90 a partial test, above that "did not test the claim"). Reported, not read: every AUC,
+  tests A and B, the other-fire check, own tiles, the Clay cloud check, severity r, Woolsey's label-date
+  S2 ΔNDVI, the NDVI mechanism table, and Marshall as a reference row from results/extent_a480/.
+  Outputs go to results/stress_fires/ only; the talk figure also to assets/talk/stress_fires_auc.png.
+  Talk only: never in medians, results_table.py, held-out tables or the poster.
+
 Usage (from the project root):
   python src/analysis/held_out.py --check     # five-fire self-check (~5 min); reads no held-out data
   python src/analysis/held_out.py --dry-run   # load every held-out input; tile and class counts only, no metric
   python src/analysis/held_out.py             # the held-out run: once (014 rule 3, 017)
   python src/analysis/held_out.py --rerun-reason "<bug and the #86 comment that records it>"
+  python src/analysis/held_out.py --fire-set stress --check     # Marshall + Hermits Peak check and rehearsal; no stress data
+  python src/analysis/held_out.py --fire-set stress --dry-run   # stress inputs: counts with and without the water rule
+  python src/analysis/held_out.py --fire-set stress             # THE stress run (019): once, after every product or 5 Dec
 """
 import argparse
 import datetime as dt
@@ -64,6 +79,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.lines
 import matplotlib.pyplot as plt
+import matplotlib.ticker
 import numpy as np
 import pandas as pd
 from scipy import stats
@@ -72,7 +88,10 @@ from sklearn.metrics import r2_score, roc_auc_score
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from constants import FIRE_YEAR_CONFIG, FIRES, HELD_OUT_FIRES  # noqa: E402
+from constants import (  # noqa: E402
+    EXPECTED_N_PIXELS, FIRE_YEAR_CONFIG, FIRES, GRID_COVERAGE_MIN, HELD_OUT_FIRES, PROCESSED_DIR, S2_LABEL_DATES,
+    STRESS_FIRES, fire_group,
+)
 from grid import load_grid  # noqa: E402
 
 import beyond_ndvi as bn  # noqa: E402
@@ -131,11 +150,11 @@ EXPECT_TEXT = {"+": "> 0", "-": "< 0", "none": "no gain (CI not above 0)"}
 # ---------------------------------------------------------------------------
 # Inputs
 # ---------------------------------------------------------------------------
-def check_out_dir(out_dir: Path) -> None:
-    root = OUT_DIR.resolve()
+def check_out_dir(out_dir: Path, root_dir: Path = OUT_DIR, rule: str = "014 rule 4") -> None:
+    root = root_dir.resolve()
     o = out_dir.resolve()
     if o != root and root not in o.parents:
-        raise SystemExit(f"held-out results go under {OUT_DIR} only (014 rule 4); got {out_dir}")
+        raise SystemExit(f"these results go under {root_dir} only ({rule}); got {out_dir}")
 
 
 def has_files(product: str, fire_key: str) -> bool:
@@ -881,19 +900,725 @@ def evaluate(test_fires: list[str], train_fires: list[str], products: list[str],
     logger.info("Wrote %s", out_dir)
 
 
+# ---------------------------------------------------------------------------
+# Stress-test fires (decision 019, #113): training-free extent against ΔNDVI, run once
+#
+# The test: D(p) = AUC(p) − AUC(ΔNDVI) per fire for p in AlphaEarth, TESSERA, Clay, on the headline
+# extent test (013), on 019's shared set (every available product AND NDVI cover the tile), after
+# the water rule, on the same block-bootstrap resamples. Read with 017's rule against "above 0",
+# labelled by the fire's ΔNDVI band (the gate). Everything else is reported, not read. No training.
+# ---------------------------------------------------------------------------
+STRESS_OUT_DIR = Path("results/stress_fires")
+STRESS_FIG = Path("assets/talk/stress_fires_auc.png")
+STRESS_CUTOFF = dt.date(2026, 12, 5)   # 019: the run waits for every product or this cut-off (Sat 5 Dec)
+WATER_MAX = 0.5                        # 019 water rule: WorldCover water share ≥ this leaves every extent group
+LABEL_DATE = "s2_label"                # Woolsey's label-date S2 ΔNDVI: reference row, no expectation (019)
+MARSHALL = "marshall_fire"             # the claim's fire: reference rows, never part of the test
+MARSHALL_NDVI = {"burned_pre": 0.37, "burned_post": 0.37, "control_pre": 0.37, "control_post": 0.40}  # 019 context
+STRESS_CHECK_FIRES = [MARSHALL, "hermits_peak_fire"]   # --check: Marshall (no CI) and a fire with CIs
+GATE = [(0.60, "Marshall-like", "a test of the claim"), (0.90, "Partial", "a partial test"),
+        (np.inf, "Forest-like", "did not test the claim")]
+SCORED_GROUPS = ("burned", "control", "other_fire", "edge")
+STRESS_LABEL = {**sev.LABELS, REFERENCE: "Landsat ΔNDVI", LABEL_DATE: "Label-date S2 ΔNDVI"}
+LABEL_DATE_SET = "shared ∩ label-date"
+STRESS_NOTES = [
+    "**Woolsey's label** is an initial assessment from two December Sentinel-2 scenes (15 Dec 2017 / 15 Dec 2018), "
+    "the post scene a month after the fire. Severity r there measures agreement with immediate winter effects; our "
+    "inputs compare summer 2018 with summer 2019 (or whole years).",
+    "**Shovel Creek's label** post scene is 7 weeks after ignition (30 Aug 2021); our post year is 2022. Severity r "
+    "measures how much of the immediate effect survives a year of regrowth.",
+    "At either fire a low severity r is not evidence that a product misses severity (019).",
+]
+
+
+def water_frac(fire_key: str, tile_ids: np.ndarray) -> np.ndarray:
+    d = pd.read_parquet(PROCESSED_DIR / "water" / f"{fire_key}_a480.parquet", columns=["tile_id", "water_frac"])
+    if not np.array_equal(d["tile_id"].to_numpy(), tile_ids):
+        raise ValueError(f"water {fire_key}: tiles differ from the grid file")
+    return d["water_frac"].to_numpy(float)
+
+
+def add_label_date(df: pd.DataFrame, fire_key: str) -> None:
+    """Label-date S2 NDVI(pre scene) − NDVI(post scene) as cos_/ok_s2_label (015's coverage rule), if on disk."""
+    years = sorted(S2_LABEL_DATES.get(fire_key, {}))
+    paths = [sev.product_path(LABEL_DATE, fire_key, y) for y in years]
+    if not paths or not all(p.exists() for p in paths):
+        return
+    vals, ok = [], np.ones(len(df), bool)
+    for path in paths:
+        d = pd.read_parquet(path, columns=["tile_id", "n_pixels", "ndvi"])
+        if not np.array_equal(d["tile_id"].to_numpy(), df["tile_id"].to_numpy()):
+            raise ValueError(f"{path}: tiles differ from the grid file")
+        vals.append(d["ndvi"].to_numpy(float))
+        ok &= d["n_pixels"].to_numpy() >= GRID_COVERAGE_MIN * EXPECTED_N_PIXELS[LABEL_DATE]
+    df[f"cos_{LABEL_DATE}"] = vals[0] - vals[1]
+    df[f"ok_{LABEL_DATE}"] = ok & np.isfinite(vals[0] - vals[1])
+    df.attrs["label_date_pair"] = "→".join(map(str, years))
+
+
+def apply_water(df: pd.DataFrame, fire_key: str) -> pd.DataFrame:
+    """019 water rule on a copy: tiles with water share ≥ WATER_MAX leave every extent group (and tests A, B)."""
+    out = df.copy()
+    out.attrs = dict(df.attrs)
+    w = water_frac(fire_key, out["tile_id"].to_numpy())
+    out["water_frac"] = w
+    if np.isnan(w).any():
+        logger.warning("%s: %d tiles have no water share; they are kept", fire_key, int(np.isnan(w).sum()))
+    wet = (w >= WATER_MAX) & out["group"].isin(SCORED_GROUPS).to_numpy()
+    out.loc[wet, "group"] = "water"
+    out.loc[wet, ["burned_low", "partial"]] = False
+    logger.info("%s water rule: %d labelled tiles leave their group", fire_key, int(wet.sum()))
+    return out
+
+
+def stress_tiles(fires: list[str], avail: dict[str, list[str]]) -> tuple[dict, dict]:
+    """({fire: table without the water rule}, {fire: with it}). The rule applies to stress fires only (019)."""
+    raw, ruled = {}, {}
+    for f in fires:
+        t = tf_tiles(f, avail[f])
+        add_label_date(t, f)
+        raw[f] = t
+        ruled[f] = apply_water(t, f) if fire_group(f) == "stress" else t
+    return raw, ruled
+
+
+def shared019(df: pd.DataFrame) -> np.ndarray:
+    """019's shared set: every headline product present AND Landsat NDVI cover the tile in both years."""
+    return ext.coverage(df, sev.headline_products(df) + [REFERENCE])
+
+
+def stress_counts(by_rule: dict[str, dict[str, pd.DataFrame]]) -> pd.DataFrame:
+    rows = []
+    for rule, tiles in by_rule.items():
+        for f, df in tiles.items():
+            prods = sev.headline_products(df)
+            shared = shared019(df)
+            sets = {"labels only": np.ones(len(df), bool), "shared (019)": shared,
+                    **{p: ext.coverage(df, [p]) for p in prods + [REFERENCE]}}
+            if f"ok_{LABEL_DATE}" in df:
+                sets[LABEL_DATE_SET] = shared & df[f"ok_{LABEL_DATE}"].to_numpy(bool)
+            for name, cov in sets.items():
+                g = df.loc[cov, "group"]
+                rows.append({"fire": f, "water_rule": rule, "coverage": name, "tiles": int(cov.sum()),
+                             **{k: int((g == k).sum()) for k in SCORED_GROUPS + ("water", "no_label")},
+                             "burned_low": int(df.loc[cov, "burned_low"].sum()),
+                             "partial": int(df.loc[cov, "partial"].sum())})
+    return pd.DataFrame(rows)
+
+
+def _auc_rows(base: dict, df: pd.DataFrame, m: np.ndarray, pos: np.ndarray, scores: list[str],
+              minus: str | None = None) -> tuple[list, list]:
+    """AUC per score on the tiles m (013: mid-rank block bootstrap), and score − `minus` on the same resamples."""
+    d = df[m]
+    y = pos[m].astype(int)
+    n_pos, n_neg = int(y.sum()), int((1 - y).sum())
+    blocks = sev.block_ids(d["ix"].to_numpy(), d["iy"].to_numpy())
+    n_blocks = int(blocks.max()) + 1 if len(blocks) else 0
+    enough = min(n_pos, n_neg) >= ext.MIN_GROUP_N
+    x = {p: d[f"cos_{p}"].to_numpy(float) for p in scores}
+    est = {p: roc_auc_score(y, v) if enough else np.nan for p, v in x.items()}
+    boots = (ext.boot_auc(x, y, blocks, sev.boot_weights(n_blocks))
+             if enough and n_blocks >= sev.MIN_BLOCKS else None)
+    base = {**base, "n_pos": n_pos, "n_neg": n_neg, "n_blocks": n_blocks}
+    rows = []
+    for p in scores:
+        lo, hi = sev.ci(boots[p]) if boots else (np.nan, np.nan)
+        rows.append({**base, "product": p, "auc": est[p], "auc_lo": lo, "auc_hi": hi})
+    deltas = []
+    for p in scores if minus else []:
+        if p == minus:
+            continue
+        lo, hi = sev.ci(boots[p] - boots[minus]) if boots else (np.nan, np.nan)
+        deltas.append({**base, "product": p, "minus": minus, "auc_delta": est[p] - est[minus],
+                       "delta_lo": lo, "delta_hi": hi})
+    return rows, deltas
+
+
+def stress_auc(tiles: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """
+    AUC per fire × test × tile set × score, and D(p) = AUC(p) − AUC(ΔNDVI) on the 019 shared set (every test;
+    only the headline is read). Own tiles are a check; the label-date row is scored on the shared tiles it covers.
+    """
+    rows, deltas = [], []
+    for f, df in tiles.items():
+        prods = sev.headline_products(df)
+        shared = shared019(df)
+        pair = f"{df['pre_year'].iat[0]}→{df['post_year'].iat[0]}"
+        for test in ext.TESTS:
+            pos, neg = ext.test_masks(df, test)
+            base = {"fire": f, "pair": pair, "test": test}
+            r, d = _auc_rows({**base, "tile_set": "shared"}, df, (pos | neg) & shared, pos, prods + [REFERENCE],
+                             minus=REFERENCE)
+            rows += r
+            deltas += d
+            for p in prods + [REFERENCE]:
+                rows += _auc_rows({**base, "tile_set": "own"}, df, (pos | neg) & ext.coverage(df, [p]), pos, [p])[0]
+            if f"ok_{LABEL_DATE}" in df:
+                m = (pos | neg) & shared & df[f"ok_{LABEL_DATE}"].to_numpy(bool)
+                r, _ = _auc_rows({**base, "tile_set": LABEL_DATE_SET}, df, m, pos, [LABEL_DATE, REFERENCE])
+                for x in r:
+                    if x["product"] == LABEL_DATE:
+                        x["pair"] = df.attrs["label_date_pair"] + " (scenes)"
+                rows += r
+    return pd.DataFrame(rows), pd.DataFrame(deltas)
+
+
+def gate(ndvi_auc: float) -> tuple[str, str]:
+    """019's band from the fire's ΔNDVI headline AUC (point estimate)."""
+    if not np.isfinite(ndvi_auc):
+        return "no ΔNDVI AUC", "did not test the claim"
+    for top, band, reported_as in GATE:
+        if ndvi_auc <= top:
+            return band, reported_as
+
+
+def stress_reading(d: float, lo: float, hi: float, n_pos: int, n_neg: int) -> str:
+    if min(n_pos, n_neg) < ext.MIN_GROUP_N:
+        return f"no AUC (a group has fewer than {ext.MIN_GROUP_N} tiles)"
+    if not np.isfinite(lo):
+        side = "above" if d > 0 else "below" if d < 0 else "at"
+        return f"no CI (fewer than {sev.MIN_BLOCKS} blocks); D {side} 0"
+    return reading(d, lo, hi, "+")
+
+
+def _headline(t: pd.DataFrame, f: str, p: str, tile_set: str = "shared") -> pd.DataFrame:
+    if not len(t):
+        return t
+    return t[(t["fire"] == f) & (t["product"] == p) & (t["test"] == ext.HEADLINE_TEST) & (t["tile_set"] == tile_set)]
+
+
+def stress_readout(fires: list[str], avail: dict[str, list[str]], auc: pd.DataFrame, dauc: pd.DataFrame) -> pd.DataFrame:
+    """019's six rows (3 products × 2 fires): D(p) with CI, 017 reading, and the fire's band."""
+    rows = []
+    for f in fires:
+        h = _headline(auc, f, REFERENCE)
+        nd = float(h["auc"].iat[0]) if len(h) else np.nan
+        band, reported_as = gate(nd)
+        for p in PRODUCTS:
+            row = {"fire": f, "product": p, "ndvi_auc": nd, "band": band, "reported_as": reported_as,
+                   "expected": "D > 0"}
+            hit = _headline(dauc, f, p)
+            if p not in avail[f] or hit.empty:
+                rows.append({**row, "reading": "not available"})
+                continue
+            x, a = hit.iloc[0], _headline(auc, f, p).iloc[0]
+            rows.append({**row, "auc": a["auc"], "auc_lo": a["auc_lo"], "auc_hi": a["auc_hi"], "d": x["auc_delta"],
+                         "lo": x["delta_lo"], "hi": x["delta_hi"], "n_pos": x["n_pos"], "n_neg": x["n_neg"],
+                         "n_blocks": x["n_blocks"],
+                         "reading": stress_reading(x["auc_delta"], x["delta_lo"], x["delta_hi"], x["n_pos"], x["n_neg"])})
+    return pd.DataFrame(rows)
+
+
+def stress_severity(tiles: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Pearson and Spearman r of each score with dnbr_mean inside the perimeter (009), reported, not read."""
+    rows = []
+    target, subset = sev.HEADLINE_TARGET, sev.HEADLINE_SUBSET
+    for f, df in tiles.items():
+        prods = sev.headline_products(df)
+        sets = [("shared", prods + [REFERENCE], prods + [REFERENCE])] + [("own", [p], [p]) for p in prods + [REFERENCE]]
+        if f"ok_{LABEL_DATE}" in df:
+            sets.append((LABEL_DATE_SET, prods + [REFERENCE, LABEL_DATE], [LABEL_DATE, REFERENCE]))
+        for tile_set, cover, scores in sets:
+            m = sev.tile_mask(df, cover, subset, target)
+            d = df[m]
+            y = d[target].to_numpy(float)
+            x = {p: d[f"cos_{p}"].to_numpy(float) for p in scores}
+            blocks, w = sev._boot_setup(d)
+            base = {"fire": f, "subset": subset, "target": target, "tile_set": tile_set, "n": int(m.sum()),
+                    "n_blocks": int(blocks.max()) + 1 if len(blocks) else 0}
+            out = {p: {**base, "product": p} for p in scores}
+            for kind, fn in (("pearson", stats.pearsonr), ("spearman", stats.spearmanr)):
+                boots = sev.boot_r(x, y, blocks, w, kind == "spearman") if w is not None else None
+                for p in scores:
+                    out[p][f"{kind}_r"] = float(fn(x[p], y)[0]) if len(y) > 2 else np.nan
+                    out[p][f"{kind}_lo"], out[p][f"{kind}_hi"] = sev.ci(boots[p]) if boots else (np.nan, np.nan)
+            rows += out.values()
+    return pd.DataFrame(rows)
+
+
+def stress_clay_cloud(tiles: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """013's Clay cloud check on the 019 shared set: Clay AUC and D(Clay) without controls whose clear_frac < 0.9."""
+    rows = []
+    for f, df in tiles.items():
+        if "clay" not in sev.headline_products(df) or "clay_clear_min" not in df:
+            continue
+        shared = shared019(df)
+        pos, neg = ext.test_masks(df, ext.HEADLINE_TEST)
+        cloudy = df["clay_clear_min"].to_numpy(float) < ext.CLEAR_MIN
+        for name, keep in (("as is", np.ones(len(df), bool)), ("cloudy controls dropped", ~(neg & cloudy))):
+            r, d = _auc_rows({"fire": f, "controls": name, "cloudy_controls": int((neg & cloudy & shared).sum())},
+                             df, (pos | neg) & shared & keep, pos, ["clay", REFERENCE], minus=REFERENCE)
+            c = r[0]
+            rows.append({**{k: v for k, v in c.items() if k != "product"}, "auc_clay": c["auc"],
+                         "auc_clay_lo": c["auc_lo"], "auc_clay_hi": c["auc_hi"], "d_clay": d[0]["auc_delta"],
+                         "d_clay_lo": d[0]["delta_lo"], "d_clay_hi": d[0]["delta_hi"]})
+    return pd.DataFrame(rows)
+
+
+MECH_TEST = "test tiles"          # burned group vs control on the 019 shared set: the tiles the test scores
+MECH_CONTEXT = "019 context"      # inside-perimeter tiles vs control, NDVI coverage: how Marshall's 0.37 → 0.37 was made
+
+
+def ndvi_mechanism(tiles: dict[str, pd.DataFrame], role: dict[str, str]) -> pd.DataFrame:
+    """
+    Median summer NDVI pre → post of burned tiles and clean controls; drop = pre − post, gap = burned − control drop.
+    Two definitions: MECH_TEST (the test's own tiles) and MECH_CONTEXT (019's context table, which reproduces
+    Marshall's 0.37 → 0.37 / 0.37 → 0.40; #113).
+    """
+    rows = []
+    for f, df in tiles.items():
+        pre, post = int(df["pre_year"].iat[0]), int(df["post_year"].iat[0])
+        ndvi = []
+        for year in (pre, post):
+            d = pd.read_parquet(sev.product_path(REFERENCE, f, year), columns=["tile_id", "ndvi"])
+            if not np.array_equal(d["tile_id"].to_numpy(), df["tile_id"].to_numpy()):
+                raise ValueError(f"ndvi {f} {year}: tiles differ from the grid file")
+            ndvi.append(d["ndvi"].to_numpy(float))
+        g = df["group"].to_numpy()
+        shared, ok_ndvi = shared019(df), df[f"ok_{REFERENCE}"].to_numpy(bool)
+        defs = {MECH_TEST: ((g == "burned") & shared, (g == "control") & shared),
+                MECH_CONTEXT: (df["inside_perimeter"].to_numpy(bool) & ok_ndvi, (g == "control") & ok_ndvi)}
+        for name, masks in defs.items():
+            row = {"fire": f, "role": role[f], "pair": f"{pre}→{post}", "definition": name}
+            for grp, m in zip(("burned", "control"), masks):
+                row[f"n_{grp}"] = int(m.sum())
+                row[f"{grp}_pre"] = float(np.median(ndvi[0][m])) if m.any() else np.nan
+                row[f"{grp}_post"] = float(np.median(ndvi[1][m])) if m.any() else np.nan
+                row[f"{grp}_drop"] = row[f"{grp}_pre"] - row[f"{grp}_post"]
+            row["gap"] = row["burned_drop"] - row["control_drop"]
+            rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def marshall_reference() -> pd.DataFrame:
+    """Marshall's headline extent AUCs from 013's results (shared tiles; ΔNDVI on shared ∩ NDVI). Not part of the test."""
+    t = _read_five("auc")
+    if t is None:
+        return pd.DataFrame()
+    h = _headline(t, MARSHALL, REFERENCE)
+    nd = float(h["auc"].iat[0]) if len(h) else np.nan
+    rows = []
+    for p in PRODUCTS + [REFERENCE]:
+        h = _headline(t, MARSHALL, p)
+        if h.empty:
+            continue
+        x = h.iloc[0]
+        rows.append({"fire": MARSHALL, "role": "reference (013; not part of the test)", "product": p,
+                     "auc": x["auc"], "auc_lo": x["auc_lo"], "auc_hi": x["auc_hi"], "n_pos": x["n_pos"],
+                     "n_neg": x["n_neg"], "n_blocks": x["n_blocks"],
+                     "d": x["auc"] - nd if p != REFERENCE else np.nan, "band": gate(nd)[0],
+                     "source": str(FIVE_FIRE["auc"])})
+    return pd.DataFrame(rows)
+
+
+# --- tables ---------------------------------------------------------------
+def _n(v) -> str:
+    return "–" if pd.isna(v) else f"{int(v):,}"
+
+
+def stress_headline_md(fires: list[str], prod: pd.DataFrame, ro: pd.DataFrame, auc: pd.DataFrame, dauc: pd.DataFrame,
+                       sr: pd.DataFrame, cc: pd.DataFrame, mech: pd.DataFrame, mref: pd.DataFrame,
+                       counts: pd.DataFrame, run: dict) -> str:
+    L = ["# Stress-test fires: the Marshall extent claim (decision 019)", "",
+         f"Run {run['time']} · commit {run['commit']}" + (f" · rerun: {run['rerun_reason']}" if run["rerun_reason"] else "")
+         + (f" · **{run['rehearsal']}, not a stress-test result**" if run.get("rehearsal") else ""), "",
+         "Talk only (10 Dec). Never in five-fire medians, `results_table.py`, the held-out tables or the poster. "
+         "Training-free only.", "",
+         "**The claim:** where summer greenness misses a fire, embedding change still separates burned from unburned "
+         "ground better than ΔNDVI. **The test:** D(p) = AUC(p) − AUC(Landsat ΔNDVI), burned (`burned_frac` ≥ 0.5) vs "
+         "clean control, cosine distance vs NDVI(pre) − NDVI(post), on the same tiles and the same block-bootstrap "
+         "resamples (5.76 km blocks, 2,000 resamples, seed 29). Expected above 0. Shared tiles: every available "
+         "product and NDVI cover the tile; water tiles (WorldCover share ≥ 0.5) excluded.", "",
+         "## Products", "", "| Fire | Pair | " + " | ".join(prod.columns[2:]) + " |",
+         "|---|---|" + "---|" * (len(prod.columns) - 2)]
+    for _, row in prod.iterrows():
+        L.append(f"| {_fire(row['fire'])} | {row['pair']} | " + " | ".join(map(str, row.iloc[2:])) + " |")
+
+    L += ["", "## Did the fire test the claim? (019 gate)", "",
+          "Band from the fire's ΔNDVI headline AUC (point estimate, shared tiles): ≤ 0.60 Marshall-like (a test), "
+          "≤ 0.90 Partial (a partial test), above 0.90 Forest-like (did not test the claim). The NDVI mechanism "
+          "columns are reported beside the band; they are not the gate.", "",
+          "| Fire | ΔNDVI AUC [95% CI] | Band | Rows reported as | Burned NDVI pre → post | Control NDVI pre → post "
+          "| Burned drop | Control drop | Gap |", "|---|---|---|---|---|---|---|---|---|"]
+
+    def mech_cells(f: str, definition: str = MECH_TEST) -> str:
+        m = mech[(mech["fire"] == f) & (mech["definition"] == definition)]
+        if m.empty:
+            return "– | – | – | – | –"
+        m = m.iloc[0]
+        return (f"{m['burned_pre']:.2f} → {m['burned_post']:.2f} (n = {_n(m['n_burned'])}) | "
+                f"{m['control_pre']:.2f} → {m['control_post']:.2f} (n = {_n(m['n_control'])}) | "
+                f"{m['burned_drop']:+.2f} | {m['control_drop']:+.2f} | {m['gap']:+.2f}")
+
+    for f in fires:
+        h = _headline(auc, f, REFERENCE)
+        x = ro[ro["fire"] == f].iloc[0]
+        nd = _ci(*h[["auc", "auc_lo", "auc_hi"]].iloc[0]) if len(h) else "–"
+        L.append(f"| {_fire(f)} | {nd} | {x['band']} | {x['reported_as']} | {mech_cells(f)} |")
+    if len(mref) and MARSHALL not in fires:
+        nd = mref[mref["product"] == REFERENCE].iloc[0]
+        L.append(f"| *Marshall (reference, 013; not part of the test)* | {nd['auc']:.3f} (no CI, {_n(nd['n_blocks'])} "
+                 f"blocks) | {nd['band']} | – | {mech_cells(MARSHALL)} |")
+    L += ["", "NDVI mechanism, both definitions. *Test tiles*: the burned group (`burned_frac` ≥ 0.5) and clean controls "
+          "on the shared set, the tiles the test scores (used above). *019 context*: tiles inside the perimeter and "
+          "clean controls with NDVI coverage, the definition behind 019's Marshall row (0.37 → 0.37 / 0.37 → 0.40).", "",
+          "| Fire | Definition | Burned NDVI pre → post | Control NDVI pre → post | Burned drop | Control drop | Gap |",
+          "|---|---|---|---|---|---|---|"]
+    for f in dict.fromkeys(mech["fire"]):
+        for definition in (MECH_TEST, MECH_CONTEXT):
+            name = _fire(f) + (" (reference)" if f == MARSHALL and MARSHALL not in fires else "")
+            L.append(f"| {name} | {definition} | {mech_cells(f, definition)} |")
+
+    L += ["", "## Readout (019): D(p) = AUC(p) − AUC(ΔNDVI), headline test", "",
+          "Read with 017's rule: CI above 0 **agrees**, spans 0 **not shown**, below 0 **disagrees**. Per fire and row; "
+          "no count across fires. A row at a Forest-like fire is reported but is not evidence about the claim.", "",
+          "| Fire | Band | Product | AUC(p) [95% CI] | AUC(ΔNDVI) | D(p) [95% CI] | n burned / control (blocks) | Reading |",
+          "|---|---|---|---|---|---|---|---|"]
+    for _, x in ro.iterrows():
+        if x["reading"] == "not available":
+            L.append(f"| {_fire(x['fire'])} | {x['band']} | {STRESS_LABEL[x['product']]} | not available | | | | – |")
+            continue
+        L.append(f"| {_fire(x['fire'])} | {x['band']} | {STRESS_LABEL[x['product']]} | "
+                 f"{_ci(x['auc'], x['auc_lo'], x['auc_hi'])} | {x['ndvi_auc']:.3f} | "
+                 f"{_ci(x['d'], x['lo'], x['hi'], signed=True)} | {_n(x['n_pos'])} / {_n(x['n_neg'])} "
+                 f"({_n(x['n_blocks'])}) | {x['reading']} · *{x['reported_as']}* |")
+    if len(mref) and MARSHALL not in fires:
+        L += ["", "*Marshall, for reference (013's shared set; ΔNDVI on shared ∩ NDVI; 8 blocks, so no CI). "
+              "The result this test was built around, not part of it:*", "",
+              "| Product | AUC | D vs ΔNDVI (point) | n burned / control |", "|---|---|---|---|"]
+        for _, x in mref.iterrows():
+            d_txt = "–" if pd.isna(x["d"]) else f"{x['d']:+.3f}"
+            L.append(f"| {STRESS_LABEL[x['product']]} | {x['auc']:.3f} | {d_txt} | {_n(x['n_pos'])} / {_n(x['n_neg'])} |")
+
+    L += ["", "## Reported, not read", "", "### AUC by test (shared tiles)", "",
+          "Tests: burned (headline), A = low-severity burned, B = partly burned, other-fire check = controls plus "
+          "tiles on other MTBS fires. D = AUC − AUC(ΔNDVI) on the same resamples.", "",
+          "| Fire | Test | Product | AUC [95% CI] | D [95% CI] | n pos / neg (blocks) |", "|---|---|---|---|---|---|"]
+    shared = auc[auc["tile_set"] == "shared"]
+    for f in fires:
+        for test in ext.TESTS:
+            for _, x in shared[(shared["fire"] == f) & (shared["test"] == test)].iterrows():
+                dd = dauc[(dauc["fire"] == f) & (dauc["test"] == test) & (dauc["product"] == x["product"])]
+                dtxt = _ci(*dd[["auc_delta", "delta_lo", "delta_hi"]].iloc[0], signed=True) if len(dd) else "–"
+                L.append(f"| {_fire(f)} | {test} | {STRESS_LABEL[x['product']]} | {_ci(x['auc'], x['auc_lo'], x['auc_hi'])} "
+                         f"| {dtxt} | {_n(x['n_pos'])} / {_n(x['n_neg'])} ({_n(x['n_blocks'])}) |")
+
+    L += ["", "### Own tiles (check), headline test", "", "| Fire | Product | AUC [95% CI] | n pos / neg |", "|---|---|---|---|"]
+    own = auc[(auc["tile_set"] == "own") & (auc["test"] == ext.HEADLINE_TEST)]
+    for _, x in own.iterrows():
+        L.append(f"| {_fire(x['fire'])} | {STRESS_LABEL[x['product']]} | {_ci(x['auc'], x['auc_lo'], x['auc_hi'])} "
+                 f"| {_n(x['n_pos'])} / {_n(x['n_neg'])} |")
+
+    lab = auc[auc["tile_set"] == LABEL_DATE_SET]
+    if len(lab):
+        L += ["", "### Label-date S2 ΔNDVI (Woolsey; no expectation, not the gate, never the test)", "",
+              "NDVI on MTBS's own two Sentinel-2 scenes (15 Dec 2017 / 15 Dec 2018), pre − post, on the shared tiles it "
+              "covers, beside Landsat ΔNDVI on the same tiles.", "",
+              "| Fire | Test | Score | AUC [95% CI] | n pos / neg (blocks) |", "|---|---|---|---|---|"]
+        for _, x in lab.iterrows():
+            L.append(f"| {_fire(x['fire'])} | {x['test']} | {STRESS_LABEL[x['product']]} | "
+                     f"{_ci(x['auc'], x['auc_lo'], x['auc_hi'])} | {_n(x['n_pos'])} / {_n(x['n_neg'])} ({_n(x['n_blocks'])}) |")
+
+    L += ["", "### Clay cloud check (013)", ""]
+    if len(cc):
+        L += ["| Fire | Controls | Cloudy controls | Clay AUC [95% CI] | D(Clay) [95% CI] | n pos / neg |",
+              "|---|---|---|---|---|---|"]
+        for _, x in cc.iterrows():
+            L.append(f"| {_fire(x['fire'])} | {x['controls']} | {x['cloudy_controls']} | "
+                     f"{_ci(x['auc_clay'], x['auc_clay_lo'], x['auc_clay_hi'])} | "
+                     f"{_ci(x['d_clay'], x['d_clay_lo'], x['d_clay_hi'], signed=True)} | {_n(x['n_pos'])} / {_n(x['n_neg'])} |")
+    else:
+        L.append("Clay not available.")
+
+    L += ["", "### Severity r (009): cosine distance (ΔNDVI: NDVI loss) vs `dnbr_mean` inside the perimeter", "",
+          "| Fire | Tile set | Score | Pearson r [95% CI] | Spearman [95% CI] | n (blocks) |", "|---|---|---|---|---|---|"]
+    for _, x in sr.iterrows():
+        L.append(f"| {_fire(x['fire'])} | {x['tile_set']} | {STRESS_LABEL[x['product']]} | "
+                 f"{_ci(x['pearson_r'], x['pearson_lo'], x['pearson_hi'])} | "
+                 f"{_ci(x['spearman_r'], x['spearman_lo'], x['spearman_hi'])} | {_n(x['n'])} ({_n(x['n_blocks'])}) |")
+    L += [""] + [f"- {n}" for n in STRESS_NOTES]
+
+    L += ["", "## Tile counts with and without the water rule", "",
+          "| Fire | Water rule | Coverage | Tiles | Burned | Control | Other fire | Water | Low burned | Partly burned |",
+          "|---|---|---|---|---|---|---|---|---|---|"]
+    for _, x in counts[counts["coverage"].isin(["labels only", "shared (019)", LABEL_DATE_SET])].iterrows():
+        L.append(f"| {_fire(x['fire'])} | {x['water_rule']} | {x['coverage']} | {x['tiles']:,} | {x['burned']:,} | "
+                 f"{x['control']:,} | {x['other_fire']:,} | {x['water']:,} | {x['burned_low']:,} | {x['partial']:,} |")
+    return "\n".join(L) + "\n"
+
+
+# --- figure ---------------------------------------------------------------
+def stress_figure(fires: list[str], ro: pd.DataFrame, auc: pd.DataFrame, dauc: pd.DataFrame, mref: pd.DataFrame,
+                  path: Path) -> None:
+    """Left: headline AUC per fire and score, ΔNDVI hollow with a rule through its fire. Right: D(p) with 95% CI."""
+    scores = PRODUCTS + [REFERENCE]
+    blocks = []   # (label, is_reference, {score: (auc, lo, hi)}, {product: (d, lo, hi)}, note per product)
+    for f in fires:
+        x = ro[ro["fire"] == f].iloc[0]
+        a = {p: tuple(_headline(auc, f, p)[["auc", "auc_lo", "auc_hi"]].iloc[0]) for p in scores
+             if len(_headline(auc, f, p))}
+        d = {p: tuple(_headline(dauc, f, p)[["auc_delta", "delta_lo", "delta_hi"]].iloc[0]) for p in PRODUCTS
+             if len(_headline(dauc, f, p))}
+        blocks.append((f"{_fire(f)}\n{x['band']}: {x['reported_as']}", False, a, d))
+    if len(mref) and MARSHALL not in fires:
+        a = {r.product: (r.auc, r.auc_lo, r.auc_hi) for r in mref.itertuples()}
+        d = {r.product: (r.d, np.nan, np.nan) for r in mref.itertuples() if r.product != REFERENCE}
+        blocks.append(("Marshall (reference, 013)\nnot part of the test", True, a, d))
+
+    per = len(scores) + 1
+    height = 1.7 + 0.3 * per * len(blocks)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, height), sharey=True,
+                                   gridspec_kw={"width_ratios": (3, 2)}, facecolor=sev.SURFACE)
+    yt, yl = [], []
+    vals = [v for _, _, a, _ in blocks for t in a.values() for v in t if np.isfinite(v)]
+    xmin = max(0.0, np.floor((min(vals + [0.5]) - 0.02) * 20) / 20)
+    for i, (label, is_ref, a, d) in enumerate(blocks):
+        top = -i * per
+        amount = 0.45 if is_ref else 1.0
+        if REFERENCE in a and np.isfinite(a[REFERENCE][0]):   # ΔNDVI: the rule every embedding is read against
+            ax1.plot([a[REFERENCE][0]] * 2, [top + 0.4, top - len(scores) + 0.6], color=sev.INK_2, lw=1, zorder=1)
+        for j, p in enumerate(scores):
+            yy = top - j
+            ref = p == REFERENCE
+            colour = sev._tint(sev.COLOURS.get(p, sev.INK_2), amount)
+            for ax, src in ((ax1, a), (ax2, d)):
+                if ax is ax2 and ref:
+                    continue
+                v = src.get(p)
+                if v is None or not np.isfinite(v[0]):
+                    ax.annotate(f"{STRESS_LABEL[p]}: not available", (0.01, yy), xycoords=("axes fraction", "data"),
+                                va="center", fontsize=7, color=sev.INK_2)
+                    continue
+                if np.isfinite(v[1]):
+                    ax.plot(v[1:], [yy, yy], color=colour, lw=2, solid_capstyle="round", zorder=2)
+                ax.scatter([v[0]], [yy], s=46, zorder=3, linewidths=1.6 if ref else 1.5,
+                           color=sev.SURFACE if ref else colour, edgecolors=colour if ref else sev.SURFACE)
+                if ref:   # beside the marker and its CI, clear of the ΔNDVI rule; left of it near AUC 1
+                    right = np.nanmax([v[0], v[2]])
+                    left_side = right > 0.9
+                    ax.annotate(f"ΔNDVI {v[0]:.3f}", (np.nanmin([v[0], v[1]]) if left_side else right, yy),
+                                xytext=(-7 if left_side else 7, 0), textcoords="offset points",
+                                ha="right" if left_side else "left", va="center", fontsize=7, color=sev.INK)
+                elif ax is ax2:
+                    ax.annotate(f"{v[0]:+.3f}".replace("-", "−"), (v[0], yy), xytext=(0, 6),
+                                textcoords="offset points", ha="center", fontsize=7, color=sev.INK_2)
+        yt.append(top - (len(scores) - 1) / 2)
+        yl.append(label)
+    ax2.axvline(0, color=sev.INK_2, lw=0.8)
+    ax2.margins(x=0.12)
+    ax2.xaxis.set_major_locator(matplotlib.ticker.MaxNLocator(5))
+    ax1.set_xlim(xmin, 1.0)
+    ax1.set_xlabel("Burned vs control ROC AUC (training-free)", fontsize=8, color=sev.INK_2)
+    ax2.set_xlabel("D = AUC(embedding) − AUC(ΔNDVI); expected > 0", fontsize=8, color=sev.INK_2)
+    ax1.set_yticks(yt, yl, fontsize=8, color=sev.INK)
+    for ax in (ax1, ax2):
+        sev._style(ax)
+        ax.grid(axis="y", visible=False)
+    ax1.set_ylim(-(len(blocks) - 1) * per - len(scores) + 0.4, 0.9)
+    for ax in (ax1, ax2):
+        ax.tick_params(axis="y", length=0)
+    handles = [matplotlib.lines.Line2D([], [], ls="", marker="o", ms=7, mew=1.6,
+                                       color=sev.SURFACE if p == REFERENCE else sev.COLOURS[p],
+                                       mec=sev.INK_2 if p == REFERENCE else sev.SURFACE) for p in scores]
+    labels = [STRESS_LABEL[p] for p in scores]
+    fig.suptitle("Stress-test fires (019): does embedding change beat ΔNDVI where greenness misses the fire?\n"
+                 "95% spatial block bootstrap (5.76 km blocks), paired with ΔNDVI on the same tiles; "
+                 "no interval below 10 blocks", fontsize=9, color=sev.INK, x=0.01, y=1 - 0.08 / height, ha="left",
+                 va="top")
+    fig.legend(handles, labels, fontsize=8, frameon=False, loc="upper left", ncol=len(labels),
+               bbox_to_anchor=(0.005, 1 - 0.5 / height))
+    fig.subplots_adjust(left=0.19, right=0.98, top=1 - 0.8 / height, bottom=0.6 / height, wspace=0.12)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=200, facecolor=sev.SURFACE)
+    plt.close(fig)
+
+
+# --- run, check, dry run ------------------------------------------------------
+def stress_products(fires: list[str], avail: dict[str, list[str]]) -> pd.DataFrame:
+    return pd.DataFrame([{"fire": f, "pair": "→".join(map(str, bcv.primary_pair(f))),
+                          **{STRESS_LABEL[p]: "yes" if p in avail[f] else "not available" for p in PRODUCTS},
+                          "Landsat ΔNDVI": "yes" if has_files(REFERENCE, f) else "not available",
+                          "Label-date S2 ΔNDVI": ("yes" if f in S2_LABEL_DATES and all(
+                              sev.product_path(LABEL_DATE, f, y).exists() for y in S2_LABEL_DATES[f])
+                              else "not available" if f in S2_LABEL_DATES else "–"),
+                          "Water rule": "yes" if fire_group(f) == "stress" else "not applied (five fire)"}
+                         for f in fires])
+
+
+def stress_evaluate(fires: list[str], products: list[str], out_dir: Path, run: dict, fig_paths: list[Path]) -> None:
+    avail = {f: products_at(f, products) for f in fires}
+    out_dir.mkdir(parents=True, exist_ok=True)
+    run |= {f"products_{f}": " ".join(avail[f]) for f in fires}
+    prod = stress_products(fires, avail)
+    prod.to_csv(out_dir / "products.csv", index=False)
+
+    raw, ruled = stress_tiles(fires, avail)
+    counts = stress_counts({"without": raw, "with (019)": ruled})
+    counts.to_csv(out_dir / "counts.csv", index=False)
+    class_counts(ruled).to_csv(out_dir / "class_counts.csv", index=False)
+    auc, dauc = stress_auc(ruled)
+    auc.to_csv(out_dir / "auc.csv", index=False)
+    dauc.to_csv(out_dir / "auc_delta_vs_ndvi.csv", index=False)
+    ro = stress_readout(fires, avail, auc, dauc)
+    ro.to_csv(out_dir / "readout.csv", index=False)
+    sr = stress_severity(ruled)
+    sr.to_csv(out_dir / "severity_r.csv", index=False)
+    cc = stress_clay_cloud(ruled)
+    cc.to_csv(out_dir / "clay_cloud.csv", index=False)
+
+    mech_tiles = dict(ruled)
+    if MARSHALL not in mech_tiles:
+        mech_tiles[MARSHALL] = tf_tiles(MARSHALL, products_at(MARSHALL, PRODUCTS))
+    role = {f: ("test" if fire_group(f) == "stress" else "reference (not part of the test)" if f == MARSHALL
+                else "rehearsal") for f in mech_tiles}
+    mech = ndvi_mechanism(mech_tiles, role)
+    mech.to_csv(out_dir / "ndvi_mechanism.csv", index=False)
+    mref = marshall_reference()
+    mref.to_csv(out_dir / "marshall_reference.csv", index=False)
+
+    (out_dir / "headline.md").write_text(stress_headline_md(fires, prod, ro, auc, dauc, sr, cc, mech, mref, counts, run))
+    for path in fig_paths:
+        stress_figure(fires, ro, auc, dauc, mref, path)
+    log = out_dir / "run_log.csv"
+    pd.DataFrame([run]).to_csv(log, mode="a", header=not log.exists(), index=False)
+    logger.info("Wrote %s", out_dir)
+
+
+def _same(rows: list, what: str, got: float, want: float, tol: float = CHECK_TOL) -> None:
+    """_compare, where both NaN (no CI on both sides) also counts as a match."""
+    if pd.isna(got) and pd.isna(want):
+        rows.append({"check": what, "got": got, "want": want, "abs_diff": 0.0, "ok": True})
+        return
+    _compare(rows, what, float(got), float(want), tol)
+
+
+def stress_check(out_dir: Path) -> None:
+    """
+    Run the stress code path on Marshall and Hermits Peak (five fires; no water file, so no water rule) and
+    compare with 013's saved AUCs: products on their own tiles, ΔNDVI on the shared tiles (013's shared ∩ NDVI is
+    019's shared set), products on shared tiles where the two shared sets have the same tiles. Also checks that
+    Marshall's NDVI medians reproduce 019's 0.37 → 0.37 / 0.37 → 0.40. Reads no stress-fire data.
+    """
+    fires = STRESS_CHECK_FIRES
+    avail = {f: products_at(f, PRODUCTS) for f in fires}
+    _, tiles = stress_tiles(fires, avail)
+    auc, dauc = stress_auc(tiles)
+    want = _read_five("auc")
+    rows = []
+    for f in fires:
+        df = tiles[f]
+        same_shared = np.array_equal(ext.coverage(df, sev.headline_products(df)), shared019(df))
+        logger.info("%s: 013 and 019 shared sets %s", f, "identical" if same_shared else "differ (NDVI gaps)")
+        for test in ext.TESTS:
+            checks = [(p, "own") for p in avail[f]] + [(REFERENCE, "shared")]
+            checks += [(p, "shared") for p in avail[f]] if same_shared else []
+            for p, tile_set in checks:
+                g = auc[(auc["fire"] == f) & (auc["test"] == test) & (auc["product"] == p) & (auc["tile_set"] == tile_set)]
+                w = want[(want["fire"] == f) & (want["test"] == test) & (want["product"] == p)
+                         & (want["tile_set"] == tile_set)]
+                if g.empty or w.empty:
+                    rows.append({"check": f"{f} {test} {p} {tile_set}: row missing", "ok": False})
+                    continue
+                g, w = g.iloc[0], w.iloc[0]
+                for col in ("auc", "auc_lo", "auc_hi", "n_pos", "n_neg"):
+                    _same(rows, f"{f} {test} {tile_set} {p} {col}", g[col], w[col])
+            # D(p) = AUC(p) − AUC(ΔNDVI) must equal the difference of the two point estimates on the shared set
+            for p in avail[f]:
+                d = dauc[(dauc["fire"] == f) & (dauc["test"] == test) & (dauc["product"] == p)]
+                s = auc[(auc["fire"] == f) & (auc["test"] == test) & (auc["tile_set"] == "shared")].set_index("product")
+                if len(d) and np.isfinite(d["auc_delta"].iat[0]):
+                    _same(rows, f"{f} {test} D({p}) = AUC difference", d["auc_delta"].iat[0],
+                          s.loc[p, "auc"] - s.loc[REFERENCE, "auc"], 1e-12)
+    mech = ndvi_mechanism({MARSHALL: tiles[MARSHALL]}, {MARSHALL: "check"}).set_index("definition").loc[MECH_CONTEXT]
+    for col, v in MARSHALL_NDVI.items():
+        _same(rows, f"Marshall NDVI median {col} (2 dp)", round(mech[col], 2), v, 1e-9)
+    out = pd.DataFrame(rows)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out.to_csv(out_dir / "check.csv", index=False)
+    if not out["ok"].all():
+        raise SystemExit(f"stress self-check failed on {int((~out['ok']).sum())} of {len(out)} numbers; "
+                         f"see {out_dir / 'check.csv'}")
+    logger.info("Stress self-check passed: %d numbers (%s)", len(out), out_dir / "check.csv")
+
+
+def stress_dry_run(fires: list[str], avail: dict[str, list[str]]) -> None:
+    """Inputs, coverage, extent groups with and without the water rule, class counts. No metric; nothing written."""
+    pd.set_option("display.width", 250)
+    pd.set_option("display.max_columns", 30)
+    logger.info("Products:\n%s", stress_products(fires, avail).to_string(index=False))
+    raw, ruled = stress_tiles(fires, avail)
+    logger.info("Extent groups by coverage, without and with the water rule:\n%s",
+                stress_counts({"without": raw, "with (019)": ruled}).to_string(index=False))
+    logger.info("Severity classes after coverage (water rule does not apply inside the perimeter):\n%s",
+                class_counts(ruled).to_string(index=False))
+    for f in fires:
+        t = ruled[f]
+        logger.info("%s: other MTBS fires in the window: %s", f, "; ".join(t.attrs["other_fires"]) or "none")
+        if "clay_clear_min" in t:
+            logger.info("%s: Clay controls with clear_frac < %.1f in either scene: %d", f, ext.CLEAR_MIN,
+                        int(((t["group"] == "control") & (t["clay_clear_min"] < ext.CLEAR_MIN)).sum()))
+    logger.info("Dry run done; nothing written")
+
+
+def stress_main(args) -> None:
+    fires = args.fires or list(STRESS_FIRES)
+    if bad := [f for f in fires if f not in STRESS_FIRES]:
+        raise SystemExit(f"--fire-set stress takes stress fires only (019); got {bad}")
+    out_dir = args.out_dir or STRESS_OUT_DIR
+    check_out_dir(out_dir, STRESS_OUT_DIR, "019")
+    stamp = {"time": dt.datetime.now().isoformat(timespec="seconds"), "commit": _git()}
+    if args.check:
+        stress_check(out_dir)
+        rehearsal = out_dir / "check_run"
+        stress_evaluate(STRESS_CHECK_FIRES, args.products, rehearsal,
+                        stamp | {"rerun_reason": "", "rehearsal": "five-fire rehearsal (Marshall, Hermits Peak)"},
+                        [rehearsal / STRESS_FIG.name])
+        return
+    for f in fires:
+        if not (has_files("alphaearth", f) and has_files(REFERENCE, f)):
+            raise SystemExit(f"{f}: AlphaEarth or NDVI missing; under 019's drop rule the fire is dropped, not run")
+    avail = {f: products_at(f, args.products) for f in fires}
+    if args.dry_run:
+        stress_dry_run(fires, avail)
+        return
+    if (out_dir / "headline.md").exists() and not args.rerun_reason:
+        raise SystemExit(f"{out_dir / 'headline.md'} exists: the stress run happens once (019). A rerun is allowed "
+                         "only to fix a bug; pass --rerun-reason and record it on #113.")
+    missing = {f: sorted(set(args.products) - set(avail[f])) for f in fires}
+    if any(missing.values()) and dt.date.today() < STRESS_CUTOFF:
+        raise SystemExit(f"products missing {missing}: 019 runs once every product is in or after the "
+                         f"{STRESS_CUTOFF:%a %d %b} cut-off, so a late product cannot shrink the shared set after "
+                         "numbers are seen")
+    for p in args.products:
+        bcv.reference_check(p)
+    stress_evaluate(fires, args.products, out_dir, stamp | {"rerun_reason": args.rerun_reason or ""},
+                    [out_dir / STRESS_FIG.name, STRESS_FIG])
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Held-out fires (decision 014): train on the five, test once.")
-    parser.add_argument("--fires", nargs="+", choices=list(HELD_OUT_FIRES), default=list(HELD_OUT_FIRES))
+    parser.add_argument("--fire-set", choices=["held_out", "stress"], default="held_out",
+                        help="held_out: decision 014/017 (default). stress: decision 019, training-free only, "
+                             "results/stress_fires/.")
+    parser.add_argument("--fires", nargs="+", choices=list(HELD_OUT_FIRES) + list(STRESS_FIRES), default=None)
     parser.add_argument("--products", nargs="+", choices=PRODUCTS, default=PRODUCTS)
-    parser.add_argument("--out-dir", type=Path, default=OUT_DIR)
+    parser.add_argument("--out-dir", type=Path, default=None)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true",
-                      help="Five-fire self-check, then a rehearsal of the whole run on Camp (trained on the other "
-                           "four) into <out-dir>/check_run/. Reads no held-out data.")
-    mode.add_argument("--dry-run", action="store_true", help="Load held-out inputs; counts only, no metric, no output.")
-    mode.add_argument("--rerun-reason", help="Allow a rerun over existing results: the bug it fixes and the #86 "
-                                             "comment that records it (014 rule 3).")
+                      help="Five-fire self-check, then a rehearsal of the whole run (held_out: Camp, trained on the "
+                           "other four; stress: Marshall and Hermits Peak) into <out-dir>/check_run/. Reads no "
+                           "held-out or stress data.")
+    mode.add_argument("--dry-run", action="store_true", help="Load the inputs; counts only, no metric, no output.")
+    mode.add_argument("--rerun-reason", help="Allow a rerun over existing results: the bug it fixes and the issue "
+                                             "comment that records it (#86 for held_out, 014 rule 3; #113 for stress).")
     args = parser.parse_args()
+    if args.fire_set == "stress":
+        stress_main(args)
+        return
+    args.fires = args.fires or list(HELD_OUT_FIRES)
+    if bad := [f for f in args.fires if f not in HELD_OUT_FIRES]:
+        raise SystemExit(f"--fire-set held_out takes held-out fires only (014); got {bad}")
+    args.out_dir = args.out_dir or OUT_DIR
     check_out_dir(args.out_dir)
     stamp = {"time": dt.datetime.now().isoformat(timespec="seconds"), "commit": _git()}
 

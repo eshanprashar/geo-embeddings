@@ -171,6 +171,15 @@ def coverage_loss(df: pd.DataFrame) -> dict:
             f"r_{BASE}_no_filter": float(stats.pearsonr(d[f"cos_{BASE}"], d["dnbr_mean"])[0])}
 
 
+def cover_class(df: pd.DataFrame) -> np.ndarray:
+    """Pre-fire cover per tile (grid order) from summer 2018 Landsat NDVI: grass/open, mixed, forest (by_cover)."""
+    pre, _ = FIRE_YEAR_CONFIG[FIRE]["primary"]
+    nd = pd.read_parquet(PROCESSED_DIR / ext.REFERENCE / f"{FIRE}_{pre}_a480.parquet", columns=["tile_id", "ndvi"])
+    if not np.array_equal(nd["tile_id"].to_numpy(), df["tile_id"].to_numpy()):
+        raise ValueError("ndvi: tiles differ from the per-tile table")
+    return pd.cut(nd["ndvi"], COVER_BINS, labels=COVER_LABELS).to_numpy()
+
+
 def by_cover(df: pd.DataFrame) -> pd.DataFrame:
     """
     Post hoc (not in decision 016): severity r and control change per pre-fire cover class.
@@ -180,11 +189,7 @@ def by_cover(df: pd.DataFrame) -> pd.DataFrame:
     """
     from scipy import stats
 
-    pre, _ = FIRE_YEAR_CONFIG[FIRE]["primary"]
-    nd = pd.read_parquet(PROCESSED_DIR / ext.REFERENCE / f"{FIRE}_{pre}_a480.parquet", columns=["tile_id", "ndvi"])
-    if not np.array_equal(nd["tile_id"].to_numpy(), df["tile_id"].to_numpy()):
-        raise ValueError("ndvi: tiles differ from the per-tile table")
-    cover = pd.cut(nd["ndvi"], COVER_BINS, labels=COVER_LABELS).to_numpy()
+    cover = cover_class(df)
     m = scored(df)
     rows = []
     for c in COVER_LABELS:
