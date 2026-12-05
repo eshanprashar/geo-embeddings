@@ -1,6 +1,6 @@
 # 019: Stress-test fires Woolsey and Shovel Creek: the Marshall extent claim, pre-registered
 
-**Status:** Accepted (2026-12-02) · **Amended by:** [021](021-fire-year-new-fires.md) (fire-year pairs on these fires, run once after #113)
+**Status:** Accepted (2026-12-02) · **Amended by:** [021](021-fire-year-new-fires.md) (fire-year pairs on these fires, run once after #113); [023](023-seven-fire-medians.md) (poster and `results_table.py`, fire by fire)
 **Date:** 2026-12-02 · **Issue:** #111 · **Builds on:** 001 (grid), 003 (Clay recipe A, target-date rule), 004 (other-fire rule), 006 (NDVI window), 007 (labels), 008 (TESSERA v1.1), 009 (severity r, shared set, block bootstrap), 010 (Clay inference), 013 (extent tests), 014 (held-out pattern), 015 (same-scene S2 index), 017 (reading rule)
 
 These rules are fixed before any number exists for either fire. What has been looked at so far (pre-checks on #111, 2026-12-02): MTBS metadata, other MTBS perimeters near each ring, the water share of each ring, and Sentinel-2 clear dates. None of these compares a feature with a label or shows change.
@@ -62,7 +62,7 @@ Stated as a claim to test: **where summer greenness misses a fire, embedding cha
 | Training | None. Training-free only |
 | Severity r | Reported beside the readout, not read (below) |
 | Run | Once (#113), when the last product lands or at the 5 Dec cut-off, whichever is first. Rerun only to fix a bug, recorded on #113 |
-| Reporting | Own table, for the 10 Dec talk only. Never in five-fire medians, `results_table.py`, held-out tables or the poster |
+| Reporting | Own table, for the 10 Dec talk only. Never in five-fire medians, `results_table.py`, held-out tables or the poster *(Amended by [023](023-seven-fire-medians.md): also on the poster and in `results_table.py`, fire by fire, as read; never in any median.)* |
 
 ### Did the fire test the claim? (ΔNDVI gate)
 

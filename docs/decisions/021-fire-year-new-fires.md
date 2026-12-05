@@ -69,7 +69,7 @@ At both fires the E−1→E0 pair's "post" year is closer in time to the label's
 | Intervals | 95% spatial block bootstrap, 5.76 km blocks, 2,000 resamples, seed 29; no interval below 10 blocks (009) |
 | Differences | On the same resampled blocks, as 002: (i) pair − primary per product; (ii) TESSERA − AlphaEarth per pair; (iii) difference in differences. **New:** (iv) Δr(E0→E+1) − Δr(E−1→E0) per product, which is r(E0→E+1) − r(E−1→E0) |
 | Run | Once, after this record is Accepted and after #113's run log exists. A rerun only to fix a bug, with `--rerun-reason`, recorded on #123. Output: `results/fire_year_new/` only; talk figure in `assets/talk/` |
-| Reporting | Its own table, for the talk. Never in medians, `results_table.py`, the held-out table, the stress table or the poster (unless the user adds it as a caption, with this table's labels). *Amended by 023 (#124, 2026-12-04): the poster shows it fire by fire, with the stress fires marked one-way; never in five-fire medians or `results_table.py`.* |
+| Reporting | Its own table, for the talk. Never in medians, `results_table.py`, the held-out table, the stress table or the poster (unless the user adds it as a caption, with this table's labels). *Amended by [023](023-seven-fire-medians.md) (#124, 2026-12-04): the poster and `results_table.py` show it fire by fire, with the stress fires marked one-way; never in any median. The addendum's bucket medians and ρ stay talk only.* |
 
 ### Expectations (fixed before running)
 

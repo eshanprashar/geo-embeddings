@@ -1,6 +1,6 @@
 # 014: Held-out fires: selection criteria, choice and evaluation rules
 
-**Status:** Accepted (2026-11-21) · **Amended by:** [017](017-held-out-run-and-reading.md) (one held-out run, training and test tile sets, how agreement is read); [021](021-fire-year-new-fires.md) (fire-year pairs on these fires, run once)
+**Status:** Accepted (2026-11-21) · **Amended by:** [017](017-held-out-run-and-reading.md) (one held-out run, training and test tile sets, how agreement is read); [021](021-fire-year-new-fires.md) (fire-year pairs on these fires, run once); [023](023-seven-fire-medians.md) (seven-fire medians of training-free metrics; one training-free ΔNDVI severity r)
 **Date:** 2026-11-21 · **Issue:** #80 · **Builds on:** 001 (grid), 003 (Clay input), 004 (trained readouts), 007 (labels), 009 (severity metrics), 011 (beyond-NDVI test), 013 (extent metrics) · **Evidence:** [`docs/research/2026-11-held-out-fires/survey.md`](../research/2026-11-held-out-fires/survey.md)
 
 ## Context
@@ -64,9 +64,10 @@ These are the same as for the five, with no changes:
    - Training-free severity r (009) and extent AUC, including harder test A (013).
    - Trained severity R² and r, and extent AUC.
    - Beyond NDVI (011): ΔNDVI alone vs ΔNDVI + embedding, trained on the five. **Δr is the transfer gain.** If #78's same-scene S2 baseline exists by then, report it beside this.
-3. *(Amended by [021](021-fire-year-new-fires.md) for one fire-year run.)* **No tuning on held-out fires.** No rule, k, penalty grid, feature set, mask or tile filter changes after any held-out number has been seen. A rerun is allowed only to fix a bug, and is recorded on the issue.
+3. *(Amended by [021](021-fire-year-new-fires.md) for one fire-year run, and by [023](023-seven-fire-medians.md) for the training-free ΔNDVI severity r.)* **No tuning on held-out fires.** No rule, k, penalty grid, feature set, mask or tile filter changes after any held-out number has been seen. A rerun is allowed only to fix a bug, and is recorded on the issue.
 4. **Reported separately and in full.**
    - Held-out results get their own table. They never enter the five-fire medians or the headline LOFO.
+     *(Amended by [023](023-seven-fire-medians.md): training-free metrics also get a median over seven fires, the four large five-fire fires and these three, beside the unchanged four-fire medians.)*
    - All three fires are reported whatever the result.
 5. **Drop rule (data availability only, decided now):**
    - A fire not on the grid with AlphaEarth, NDVI and MTBS labels by **26 Nov** is dropped, and the reason is recorded.
