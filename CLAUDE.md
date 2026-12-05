@@ -125,7 +125,7 @@ geo-embeddings/
 │   │
 │   └── analysis/
 │       ├── severity_a480.py         # Cosine distance vs MTBS severity on a480: r + block-bootstrap CIs, classes, old vs new (decision 009); --cloud-check (#69)
-│       ├── extent_a480.py           # Burned vs unburned AUC on a480: training-free + harder tests, block-bootstrap CIs, trained AUC from block_cv (decision 013)
+│       ├── extent_a480.py           # Burned vs unburned AUC on a480: training-free + harder tests, block-bootstrap CIs, trained AUC from block_cv (decision 013); --reference s2a_nbr|s2a_ndvi same-scene S2 reference row (#133, talk only)
 │       ├── fire_year_a480.py        # Fire-year (E0) pairs vs primary: severity r + extent AUC on one cross-pair tile set, paired CIs, expectation verdict (decision 002); --fire-set new: held-out + stress fires, run once (021) → results/fire_year_new/
 │       ├── cosine_distance.py       # Step 1: pre/post cosine distance per tile (legacy 500 m)
 │       ├── zonal_severity.py        # Step 2: MTBS severity per tile (legacy 500 m grid)
@@ -229,6 +229,9 @@ python src/analysis/beyond_ndvi.py --baseline s2a_nbr --features mean --out-dir 
 python src/analysis/beyond_ndvi.py --baseline s2a_ndvi --features mean --out-dir results/beyond_ndvi_s2a_ndvi
 python src/analysis/beyond_ndvi.py --baseline ndvi --also-cover s2a --features mean --out-dir results/beyond_ndvi_s2a_landsat   # Landsat reference on the reduced set
 python src/analysis/extent_a480.py                                    # extent AUC tables and figures → results/extent_a480/ (~1 min; needs block_cv results in results/block_cv/)
+python src/analysis/extent_a480.py --reference s2a_nbr --out-dir results/extent_a480_s2a_nbr     # #133 (talk only): S2 ΔNBR extent reference row on 015's reduced set (out-dir must be extent_a480_s2a*)
+python src/analysis/extent_a480.py --reference s2a_ndvi --out-dir results/extent_a480_s2a_ndvi   # #133: S2 ΔNDVI on the same tiles
+python src/analysis/extent_a480.py --also-cover s2a --out-dir results/extent_a480_s2a_landsat    # #133: Landsat ΔNDVI + embeddings on the same reduced set
 python src/analysis/check_a480.py --ndvi-range                        # #95: tiles with an NDVI tile mean outside [−1, 1] (primary pair), counted per analysis set, five + held-out fires → results/ndvi_range/{counts,tiles}.csv
 python src/analysis/beyond_ndvi.py --ndvi-range-screen --features mean --out-dir results/beyond_ndvi_ndvi_screen   # #95 sensitivity: those tiles out of NDVI coverage (out-dir must be *ndvi_screen*; also extent_a480.py)
 python src/analysis/check_a480.py --ndvi-range-report                 # #95: every *_ndvi_screen run vs its headline folder, ΔNDVI medians, Q2 flips → results/ndvi_range/report.md
@@ -304,7 +307,7 @@ python src/analysis/scale_240.py --tier2 --models clay ndvi+clay         # Clay'
 | `src/analysis/zonal_severity.py` | MTBS severity per tile (borrows the AlphaEarth grid; legacy) |
 | `src/analysis/zonal_severity_a480.py` | MTBS severity and extent labels on the a480 grid (decision 007) |
 | `src/analysis/severity_a480.py` | Severity metrics on a480 (decision 009): per-tile table, Pearson/Spearman with spatial block-bootstrap CIs, class AUC, old vs new. Replaces the legacy `cosine_distance` → `correlate` → `visualize` chain |
-| `src/analysis/extent_a480.py` | Extent metrics (decision 013): groups from `block_cv.tile_table()`, training-free cosine-distance AUC (burned, low-severity burned, partly burned, with other-fire controls) on the shared tiles with block-bootstrap CIs and paired differences, ΔNDVI reference, Clay cloud check, trained LOFO/block-CV AUC read from `results/block_cv/` |
+| `src/analysis/extent_a480.py` | Extent metrics (decision 013): groups from `block_cv.tile_table()`, training-free cosine-distance AUC (burned, low-severity burned, partly burned, with other-fire controls) on the shared tiles with block-bootstrap CIs and paired differences, ΔNDVI reference, Clay cloud check, trained LOFO/block-CV AUC read from `results/block_cv/`. `--reference s2a_nbr|s2a_ndvi` (#133, talk only): the reference row becomes same-scene S2 ΔNBR / ΔNDVI loss (015's `s2a/`); that run, or `--also-cover s2a`, scores every row on 015's reduced set (embeddings + Landsat NDVI + s2a), no trained or sensitivity rows, out-dir `extent_a480_s2a*` only |
 | `src/analysis/fire_year_a480.py` | Fire-year condition (decision 002): primary, E−1→E0 and E0→E+1 pairs for AlphaEarth and TESSERA on one cross-pair tile set and one control window per fire; severity r and extent AUC with paired block-bootstrap differences (pair − primary, TESSERA − AlphaEarth, difference in differences) and the pre-registered verdict. Reuses `severity_a480.build_tiles(pair=…)` and `extent_a480.add_groups(window=…)`. `--fire-set new` (decision 021): the same rules on the held-out and stress fires plus difference (iv) r(E0→E+1) − r(E−1→E0), 021's readout (017's rule at held-out fires, one-way at stress fires), 019's water rule, the nine-fire talk figure; run once (refuses before `accept 021`, before #113's run log, and a second run without `--rerun-reason`); `build_tiles(write=False)`, writes only `results/fire_year_new/` |
 | `src/data/export_s2_clay.py` | Sentinel-2 Clay input imagery: frame, cloud + smoke mask, recipe A/B, manifest (decision 003) |
 | `src/analysis/block_cv.py` | Evaluation framework (decision 004): `tile_table()` (labels, coverage, other-fire controls), `change_data()`, block folds, leave-one-fire-out |

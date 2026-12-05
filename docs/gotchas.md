@@ -87,6 +87,9 @@ The inner CV picks the Ridge penalty from a grid in powers of ten. Under LOFO, a
 
 Δr moved by 0.007 or less in both. Quote Δr (the transfer gain) beside any LOFO R² for a joint model, and expect a single LOFO R² to move between runs (decision 011, "Update with Clay").
 
+### Adding Landsat NDVI coverage to the extent set removes Dixie's high-change controls
+013's shared extent set needs only the three embeddings; its ΔNDVI row is scored on that set ∩ NDVI. A set that also needs Landsat NDVI (and s2a) for every row, #133's reduced set, drops 79 of Dixie's 4,025 controls (59 lack NDVI, 20 lack s2a). They are not typical controls: median cosine distance 0.40 (AlphaEarth), 0.37 (TESSERA), 0.85 (Clay) against 0.05, 0.03, 0.01 for the kept controls; the NDVI-less ones fit the reservoir aerosol-mask gap (see "Reducing on the canonical grid"). So every embedding's Dixie extent AUC rises on the reduced set by 0.012–0.014 (AlphaEarth 0.957 → 0.969). At Hermits Peak, s2a's clear-pixels-only rule (015) drops cloudy controls, and Clay rises 0.855 → 0.870 (test A 0.756 → 0.773), as in 013's cloud check; AlphaEarth and TESSERA move by ≤ 0.001 there. Everything else moves by ≤ 0.002. Comparisons inside one set stay fair; never compare an AUC across the two sets.
+
 ### Block-bootstrap Spearman must re-rank each resample
 Ranking all tiles once and taking Pearson of those fixed ranks in each resample looks like a harmless speed-up. At Camp it moved the lower bound of TESSERA's Spearman interval from 0.847 to 0.893. `severity_a480.boot_r` re-ranks every resample exactly: a tile drawn c times gets the mid-rank of its c copies, and ties share a rank. Check any new bootstrap shortcut against resampling the tiles explicitly.
 
