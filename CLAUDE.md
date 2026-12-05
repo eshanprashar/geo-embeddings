@@ -136,6 +136,7 @@ geo-embeddings/
 │       ├── visualize.py             # Step 4: maps, scatter plots, tables (legacy 500 m)
 │       ├── recovery_trajectory.py   # RQ3: distance from baseline, every year (legacy 500 m)
 │       ├── recovery_comparison.py   # RQ3: embedding vs NDVI recovery, by severity (legacy 500 m)
+│       ├── marshall_label_date.py   # Marshall label-date S2 ΔNDVI / ΔNBR (MTBS's 10 Mar 2019 / 14 Mar 2022 scenes) vs Landsat ΔNDVI, July s2a and the embeddings, extent AUC + severity r, no CI (#118, talk only) → results/marshall_label_date/
 │       ├── recovery_a480.py         # Camp recovery teaser on a480 (decision 022): distance from 2018 (AE, TESSERA) and NDVI loss 2019–2024 by severity class vs controls → results/recovery_a480/ + assets/poster/recovery_camp_fire.png
 │       ├── plot_tile_grid.py        # README figure: perimeter → tiles
 │       ├── plot_canonical_grid.py   # Decision 001 figure: a480 grid over MTBS
@@ -152,7 +153,7 @@ geo-embeddings/
 └── data/                            # Gitignored; shared by all worktrees (as is results/, via symlink)
     ├── raw/        (fire_perimeters/, mtbs_fire_severity/, ndvi/, {product}_a480/, clay_embeddings/ (local Zarr copies), responders/camp_fire/sbs.tif and ravg_bundle/ (RAVG per-fire bundle, by hand; never in mtbs_fire_severity/) (020))
     ├── interim/    (per-step cache: {model}/{fire}_cosine.parquet, mtbs/{fire}_severity.parquet, mtbs/{fire}_severity_a480.parquet, severity_a480/{fire}_primary.parquet and {fire}_{pre}_{post}.parquet for fire-year pairs)
-    └── processed/  (grid/{fire}_a480.parquet and {fire}_a240.parquet (2 × 2 children, decision 018); {alphaearth,ndvi,tessera,clay}/{fire}_{year}_a240.parquet for the primary years; alphaearth/, tessera/, tessera_v1/, ndvi/, s2a/ (same-scene S2 indices, primary pairs), clay/ (recipe A), clay_b/ (Camp recipe B): one parquet per fire × year; clay_event/ (Camp event-timed pair: pre/post, not years); s2_label/ (Woolsey NDVI on MTBS's scene dates, 2017 and 2018; 019), responders/ (camp_fire_{sbs,ravg}_a480.parquet: BAER SBS classes; RAVG mean CBI, mean dNBR and CBI-4 classes per tile; 020) and water/ ({fire}_a480.parquet, WorldCover water share, stress fires; 019), developed/ (camp_fire_a480.parquet, NLCD 2016 developed share; 022); clay_inputs/ and clay_embeddings/ manifests)
+    └── processed/  (grid/{fire}_a480.parquet and {fire}_a240.parquet (2 × 2 children, decision 018); {alphaearth,ndvi,tessera,clay}/{fire}_{year}_a240.parquet for the primary years; alphaearth/, tessera/, tessera_v1/, ndvi/, s2a/ (same-scene S2 indices, primary pairs), clay/ (recipe A), clay_b/ (Camp recipe B): one parquet per fire × year; clay_event/ (Camp event-timed pair: pre/post, not years); s2_label/ (label-date S2 on MTBS's scene dates, keyed by scene year: Woolsey NDVI 2017, 2018 (019); Marshall NBR + NDVI 2019, 2022 (#118)), responders/ (camp_fire_{sbs,ravg}_a480.parquet: BAER SBS classes; RAVG mean CBI, mean dNBR and CBI-4 classes per tile; 020) and water/ ({fire}_a480.parquet, WorldCover water share, stress fires; 019), developed/ (camp_fire_a480.parquet, NLCD 2016 developed share; 022); clay_inputs/ and clay_embeddings/ manifests)
 ```
 
 Results (`src/analysis/results/`, `results/`) are gitignored; poster figures that must be versioned go in `assets/`.
@@ -199,6 +200,7 @@ python src/analysis/check_a480.py                                     # coverage
 python src/analysis/check_a480.py --staging --fire cameron_peak_fire moose_fire schneider_springs_fire   # held-out coverage only (014) → results/a480_checks/held_out/staging/
 python src/analysis/check_a480.py --staging --fire woolsey_fire shovel_creek_fire   # stress fires, coverage only (019) → results/a480_checks/stress/staging/
 python src/data/export_a480.py --product s2_label --fire woolsey_fire  # Woolsey label-date S2 NDVI (019 reference row) → s2_label/woolsey_fire_{2017,2018}_a480
+python src/data/export_a480.py --product s2_label --fire marshall_fire --years 2019 2022   # Marshall label-date S2 NBR + NDVI (#118); then ingest_a480.py --product s2_label --fire marshall_fire --years 2019 2022 --download
 python src/data/export_a480.py --water --fire woolsey_fire            # WorldCover water share per tile (019), interactive → data/processed/water/{fire}_a480.parquet
 python src/data/export_a480.py --developed --fire camp_fire          # NLCD 2016 developed share (classes 21–24) per tile (022), interactive → data/processed/developed/
 python src/analysis/zonal_severity_a480.py                            # MTBS labels on a480 → interim/mtbs/{fire}_severity_a480.parquet
@@ -266,6 +268,7 @@ python src/analysis/held_out.py --fire-set stress                       # THE st
 python src/analysis/held_out.py --fire-set ndvi_severity --check        # 023: reproduces 011's Q1 ΔNDVI r at the five fires → results/ndvi_severity/check/
 python src/analysis/held_out.py --fire-set ndvi_severity --dry-run      # held-out tile counts: shared, with NDVI, dropped; writes nothing
 python src/analysis/held_out.py --fire-set ndvi_severity                # THE 023 run (done 2026-12-04): training-free ΔNDVI severity r, held-out fires, once → results/ndvi_severity/
+python src/analysis/marshall_label_date.py                              # #118 (talk only): Marshall label-date ΔNDVI / ΔNBR (MTBS's March scenes) beside Landsat ΔNDVI, July S2 ΔNDVI / ΔNBR and the embeddings on one tile set; self-check vs 013 and #134 → results/marshall_label_date/ (seconds)
 python src/analysis/held_out.py --predictions                           # #130 (014 exception, user OK 2026-12-04): refit the held-out severity models, reproduce trained.csv to 1e-9, then per-tile predictions + slopes → results/held_out_predictions/
 python src/analysis/results_table.py                                     # every poster number, read from results/ → results/poster_table/results_long.csv + results_wide.md; self-check (--check re-checks only). Writes the SHARED table: test with --out-dir <scratch>
 python src/analysis/results_table.py --baseline OLD/results_long.csv    # also require every row of an earlier table to be unchanged byte for byte

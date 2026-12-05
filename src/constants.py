@@ -452,16 +452,19 @@ EXPECTED_N_PIXELS = {
     "clay_event": CLAY_EXPECTED_PATCHES,    # Camp event-timed pair, sensitivity only (decision 016)
     "ndvi": 256,         # 30 m Landsat pixels
     "s2a": 2304,         # 10 m pixels of the Clay recipe A frame (same-scene S2 indices, decision 015)
-    "s2_label": 2304,    # 10 m pixels of the recipe A frame on MTBS's own S2 scenes (Woolsey, 019)
+    "s2_label": 2304,    # 10 m pixels of the recipe A frame on MTBS's own S2 scenes (Woolsey 019, Marshall #118)
 }
 
-# Label-date Sentinel-2 NDVI (decision 019, #112): NDVI on MTBS's own two scenes, a
-# reference row for Woolsey only (would an index work given the label's dates?), not
+# Label-date Sentinel-2 indices (decision 019, #112; Marshall #118): NBR and NDVI on MTBS's
+# own two scenes, a reference row (would an index work given the label's dates?), never
 # the test. Keyed by the scene's calendar year, so the files are
-# s2_label/woolsey_fire_{2017,2018}_a480.parquet and the pair is 2017 → 2018, not the
-# primary pair. Built by export_a480.py --product s2_label (same mask and lattice as s2a).
+# s2_label/{fire}_{year}_a480.parquet and the pair is the scenes' years, not the primary
+# pair. Built by export_a480.py --product s2_label (same mask and lattice as s2a).
+# Woolsey's files predate #118 and hold NDVI only; Marshall's hold NBR and NDVI.
 S2_LABEL_DATES = {
     "woolsey_fire": {2017: "2017-12-15", 2018: "2018-12-15"},  # S2B / S2A, tiles 11SLT + 11SLU
+    # MTBS initial assessment: Pre_ID A13TDE20190310_30m, Post_ID A13TDE20220314_30m (talk only, #118)
+    "marshall_fire": {2019: "2019-03-10", 2022: "2022-03-14"},  # S2A, tile 13TDE
 }
 # Responders' maps (decision 020, #120): rapid post-fire labels for Camp, put on the a480
 # grid by src/data/responders.py. Camp only, talk only; never a headline label.
