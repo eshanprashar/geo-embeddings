@@ -132,6 +132,8 @@ Other options:
 
 Run once, as 014 and 017 set out, on 2026-11-23 at 14:53 from commit b84a54e. It took 7 min, and there has been no rerun. All three fires had every product: AlphaEarth, TESSERA v1.1, Clay (#85), Landsat ΔNDVI and S2 ΔNBR (`s2a`). No fire was dropped. Full tables: `results/held_out/headline.md`; figure: `results/held_out/held_out.png`.
 
+**Predictions-only refit (#130, 2026-12-05; an exception to rule 1's "test once", approved by the user on 2026-12-04):** `held_out.py --predictions` refitted the 004 severity models through the same code path to save per-tile predictions for a talk scatter. It reproduced all 42 severity rows of `results/held_out/trained.csv` (R², r, RMSE, penalty, CIs; 510 values, max difference 1.4e-14) before writing anything, so no published number changed. The only new numbers are per-tile predictions and the slope of each fit, in `results/held_out_predictions/`.
+
 ```shell
 python src/analysis/held_out.py
 ```
