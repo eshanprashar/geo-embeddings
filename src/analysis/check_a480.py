@@ -304,6 +304,212 @@ def severity_r(products: list[str]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+NDVI_RANGE_DIR = Path("results/ndvi_range")
+NDVI_RANGE_EMBEDDINGS = ["alphaearth", "tessera", "clay"]  # the shared set's products (009, 011, 013, 023)
+
+
+def ndvi_range_counts(fires: list[str]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """
+    #95: tiles whose Landsat NDVI tile mean is outside [−1, 1] in either primary-pair year, per fire,
+    and how many sit in each analysis set. Labels and coverage only: no change, no metric, so it is
+    allowed at held-out fires (014 rule 3). Sets, all after the 007 label rule:
+      ndvi_cov   NDVI n_pixels >= 90% in both years (the default NDVI coverage)
+      shared     every embedding product in NDVI_RANGE_EMBEDDINGS covered in both years (009 / 013 / 023)
+      severity   inside the perimeter (`severity_ok`); severity_shared_ndvi = 011 Q1 / 023's tiles
+      extent     burned (`extent_y` 1) or control (0); extent_*_shared_ndvi = 013's ΔNDVI reference tiles
+    """
+    import block_cv as bcv
+
+    tiles, rows = [], []
+    for fire_key in fires:
+        pre, post = FIRE_YEAR_CONFIG[fire_key]["primary"]
+        t = bcv.tile_table(fire_key, pre, post)
+        bad = bcv.ndvi_out_of_range(fire_key, pre, post)
+        tn, _ = bcv.change_data("ndvi", fire_key, pre, post, "mean", t=t)
+        ndvi_cov = tn["product_ok"].to_numpy(bool)
+        shared = np.ones(len(t), bool)
+        used = []
+        for p in NDVI_RANGE_EMBEDDINGS:
+            if all(bcv.product_path(p, fire_key, y).exists() for y in (pre, post)):
+                shared &= bcv.change_data(p, fire_key, pre, post, "mean", t=t)[0]["product_ok"].to_numpy(bool)
+                used.append(p)
+        sev_ok = t["severity_ok"].to_numpy(bool)
+        ey = t["extent_y"].to_numpy()
+        touch = (t["frac_in_perimeter"] > 0).to_numpy()
+        v = {y: pd.read_parquet(bcv.product_path("ndvi", fire_key, y), columns=["ndvi", "n_pixels"]) for y in (pre, post)}
+        rows.append({
+            "fire": fire_key, "group": fire_group(fire_key), "pair": f"{pre}→{post}", "shared_products": "+".join(used),
+            "tiles": len(t),
+            "oor_pre": int((v[pre]["ndvi"].abs() > 1).sum()), "oor_post": int((v[post]["ndvi"].abs() > 1).sum()),
+            "oor_either": int(bad.sum()),
+            "oor_touching_perimeter": int((bad & touch).sum()),
+            "oor_ndvi_cov": int((bad & ndvi_cov).sum()),
+            "oor_ndvi_cov_touching": int((bad & ndvi_cov & touch).sum()),
+            "oor_severity": int((bad & sev_ok).sum()),
+            "oor_severity_ndvi_cov": int((bad & sev_ok & ndvi_cov).sum()),
+            "oor_severity_shared_ndvi": int((bad & sev_ok & ndvi_cov & shared).sum()),
+            "severity_shared_ndvi": int((sev_ok & ndvi_cov & shared).sum()),
+            "oor_extent_burned_shared_ndvi": int((bad & (ey == 1) & ndvi_cov & shared).sum()),
+            "oor_extent_control_shared_ndvi": int((bad & (ey == 0) & ndvi_cov & shared).sum()),
+            "extent_burned_shared_ndvi": int(((ey == 1) & ndvi_cov & shared).sum()),
+            "extent_control_shared_ndvi": int(((ey == 0) & ndvi_cov & shared).sum()),
+        })
+        idx = np.flatnonzero(bad)
+        if len(idx):
+            tiles.append(pd.DataFrame({
+                "fire": fire_key, "group": fire_group(fire_key), "tile_id": t["tile_id"].to_numpy()[idx],
+                "ndvi_pre": v[pre]["ndvi"].to_numpy()[idx], "ndvi_post": v[post]["ndvi"].to_numpy()[idx],
+                "n_pixels_pre": v[pre]["n_pixels"].to_numpy()[idx], "n_pixels_post": v[post]["n_pixels"].to_numpy()[idx],
+                "ndvi_cov": ndvi_cov[idx], "shared": shared[idx],
+                "frac_in_perimeter": t["frac_in_perimeter"].to_numpy()[idx],
+                "dist_to_perimeter_m": t["dist_to_perimeter_m"].to_numpy()[idx],
+                "severity_ok": sev_ok[idx], "extent_y": ey[idx], "other_fire": t["other_fire"].to_numpy()[idx],
+                "dnbr_mean": t["dnbr_mean"].to_numpy()[idx],
+            }))
+    tiles = pd.concat(tiles, ignore_index=True) if tiles else pd.DataFrame()
+    return pd.DataFrame(rows), tiles
+
+
+# #95 report: headline folder → its --ndvi-range-screen twin. Only pairs whose screened folder exists are read.
+NDVI_SCREEN_PAIRS = {
+    "extent": ("results/extent_a480", "results/extent_a480_ndvi_screen"),
+    "011": ("results/beyond_ndvi", "results/beyond_ndvi_ndvi_screen"),
+    "015_landsat": ("results/beyond_ndvi_s2a_landsat", "results/beyond_ndvi_s2a_landsat_ndvi_screen"),
+    "015_nbr": ("results/beyond_ndvi_s2a_nbr", "results/beyond_ndvi_s2a_nbr_ndvi_screen"),
+    "015_ndvi": ("results/beyond_ndvi_s2a_ndvi", "results/beyond_ndvi_s2a_ndvi_ndvi_screen"),
+}
+POSTER_TABLE = Path("results/poster_table/results_long.csv")
+MATERIAL = 0.01  # #95 scope change 4: a ΔNDVI median moving by more than this is material
+
+
+def _md(df: pd.DataFrame, index: bool = False) -> str:
+    """A pipe table (no tabulate dependency); floats to 4 significant digits."""
+    df = df.reset_index() if index else df
+    fmt = lambda v: f"{v:.4g}" if isinstance(v, float) else str(v)
+    rows = [" | ".join(map(str, df.columns)), " | ".join("---" for _ in df.columns)]
+    rows += [" | ".join(fmt(v) for v in r) for r in df.itertuples(index=False)]
+    return "\n".join(f"| {r} |" for r in rows)
+
+
+def _ndvi_metric_rows(q1: pd.DataFrame, auc: pd.DataFrame) -> pd.DataFrame:
+    """Per-fire training-free ΔNDVI values under results_table's metric names (011 Q1 cells, 013 reference)."""
+    q = q1[(q1["subset"] == "inside_perimeter") & (q1["x"] == "ndvi_loss") & (q1["y"] == "dnbr_mean")]
+    a = auc[(auc["product"] == "ndvi") & (auc["tile_set"] == "shared")]
+    parts = [q[q["method"] == "pearson"].assign(metric="severity_r"),
+             q[q["method"] == "spearman"].assign(metric="severity_spearman")]
+    parts = [p[["fire", "metric", "r", "n"]].rename(columns={"r": "value"}) for p in parts]
+    for test, metric in (("burned", "extent_auc_burned"), ("burned_low", "extent_auc_low_severity_test_A")):
+        b = a[a["test"] == test]
+        parts.append(pd.DataFrame({"fire": b["fire"], "metric": metric, "value": b["auc"],
+                                   "n": b["n_pos"] + b["n_neg"]}))
+    return pd.concat(parts, ignore_index=True)
+
+
+def _gain_changes(name: str, head: Path, scr: Path) -> list[dict]:
+    """Q2 gain rows of a screened run vs its headline: the largest |change| and any verdict flip."""
+    k = ["scheme", "fire", "product", "model_b", "k"]
+    g = pd.read_csv(head / "q2_gain.csv").merge(pd.read_csv(scr / "q2_gain.csv"), on=k, suffixes=("", "_s"))
+    side = lambda lo, hi: np.where(lo > 0, "above 0", np.where(hi < 0, "below 0", "includes 0"))
+    rows = []
+    for col in ("d_r", "d_r2", "r_ndvi", "r_joint"):
+        rows.append({"run": name, "what": f"q2 {col}", "rows": len(g), "max_abs_change": float((g[f"{col}_s"] - g[col]).abs().max()),
+                     "n_tiles_changed": int((g["n_tiles_s"] != g["n_tiles"]).sum())})
+    flips = g[(np.sign(g["d_r"]) != np.sign(g["d_r_s"]))
+              | (side(g["d_r_lo"], g["d_r_hi"]) != side(g["d_r_lo_s"], g["d_r_hi_s"]))]
+    rows.append({"run": name, "what": "q2 d_r sign or CI side flips", "rows": len(g), "max_abs_change": np.nan,
+                 "n_tiles_changed": len(flips), "detail": "; ".join(f"{r.scheme} {r.fire} {r.model_b} k={r.k}"
+                                                                     for r in flips.itertuples())})
+    return rows
+
+
+def ndvi_range_report(out: Path) -> str:
+    """
+    #95: compare each --ndvi-range-screen run with its headline folder (read only; recomputes no metric).
+    Per-fire ΔNDVI changes; the five-, four- and seven-fire ΔNDVI medians (held-out values from 023's
+    run via the poster table); every other changed cell; Q2 verdict flips.
+    """
+    from results_table import MEDIAN_FIRES
+    pairs = {k: (Path(h), Path(s)) for k, (h, s) in NDVI_SCREEN_PAIRS.items() if Path(s).exists()}
+    lines = ["# #95 NDVI out-of-range tiles: sensitivity report", ""]
+    counts = pd.read_csv(out / "counts.csv")
+    lines += ["## Counts (primary pair, tile mean outside [−1, 1] in either year)", "",
+              _md(counts[["fire", "oor_either", "oor_ndvi_cov", "oor_severity_shared_ndvi", "severity_shared_ndvi",
+                      "oor_extent_burned_shared_ndvi", "oor_extent_control_shared_ndvi",
+                      "extent_control_shared_ndvi"]]), ""]
+
+    # ΔNDVI per fire: 011 Q1 (severity) and 013 (extent)
+    if not {"extent", "011"} <= set(pairs):
+        raise SystemExit("needs the screened extent_a480 and beyond_ndvi runs")
+    rd = lambda key, f: pd.read_csv(pairs[key][0 if f == 0 else 1] / ("q1.csv" if key == "011" else "auc.csv"))
+    head = _ndvi_metric_rows(rd("011", 0), rd("extent", 0))
+    scr = _ndvi_metric_rows(rd("011", 1), rd("extent", 1))
+    d = head.merge(scr, on=["fire", "metric"], suffixes=("", "_screened"))
+    d["change"] = d["value_screened"] - d["value"]
+
+    # medians: five fires from the runs; held-out fires from the poster table (023's run, unaffected: counts)
+    poster = pd.read_csv(POSTER_TABLE)
+    held = poster[(poster["block"] == "held-out") & (poster["product"] == "ndvi") & poster["metric"].isin(d["metric"])]
+    med = []
+    for metric, g in d.groupby("metric", sort=False):
+        h = g.set_index("fire")
+        hv = held[held["metric"] == metric].set_index("fire")["value"]
+        for name, fires in MEDIAN_FIRES.items():
+            get = lambda col: [h.at[f, col] if f in h.index else hv.get(f, np.nan) for f in fires]
+            a, b = np.median(get("value")), np.median(get("value_screened"))
+            want = poster[(poster["fire"] == name) & (poster["product"] == "ndvi") & (poster["metric"] == metric)]["value"]
+            med.append({"fire": name, "metric": metric, "value": a, "value_screened": b, "change": b - a,
+                        "poster_value": float(want.iat[0]) if len(want) else np.nan})
+    med = pd.DataFrame(med)
+    bad = med[(med["poster_value"] - med["value"]).abs() > 1e-9]
+    if len(bad):
+        raise SystemExit(f"headline medians do not reproduce the poster table:\n{bad}")
+    deltas = pd.concat([d, med], ignore_index=True)
+    deltas.to_csv(out / "deltas.csv", index=False)
+    piv = lambda df, col: df.pivot(index="fire", columns="metric", values=col)
+    lines += ["## ΔNDVI training-free values: headline → screened (change)", ""]
+    for df, title in ((d, "Per fire"), (med, "Medians (seven-fire: held-out values from 023's run, unchanged)")):
+        cell = df.assign(c=[f"{a:.4f} → {b:.4f} ({c:+.4f})" for a, b, c in
+                            zip(df["value"], df["value_screened"], df["change"])])
+        lines += [f"**{title}**", "", _md(piv(cell, "c"), index=True), ""]
+    material = med[med["change"].abs() > MATERIAL]
+
+    # every other cell of the screened runs
+    other = []
+    q1h, q1s = rd("011", 0), rd("011", 1)
+    k = ["fire", "subset", "x", "y", "method"]
+    m = q1h.merge(q1s, on=k, suffixes=("", "_s"))
+    for subset, g in m.groupby("subset"):
+        other.append({"run": "011", "what": f"q1 r, {subset}", "rows": len(g),
+                      "max_abs_change": float((g["r_s"] - g["r"]).abs().max()), "n_tiles_changed": int((g["n_s"] != g["n"]).sum())})
+    a_h, a_s = rd("extent", 0), rd("extent", 1)
+    m = a_h.merge(a_s, on=["fire", "test", "tile_set", "product"], suffixes=("", "_s"))
+    for ref, g in m.groupby(m["product"] == "ndvi"):
+        other.append({"run": "extent", "what": "auc, ΔNDVI reference" if ref else "auc, embedding products",
+                      "rows": len(g), "max_abs_change": float((g["auc_s"] - g["auc"]).abs().max()),
+                      "n_tiles_changed": int(((g["n_neg_s"] != g["n_neg"]) | (g["n_pos_s"] != g["n_pos"])).sum())})
+    for name in [n for n in pairs if n != "extent"]:
+        other += _gain_changes(name, *pairs[name])
+    l9h, l9s = (pd.read_csv(p / "landsat9_check.csv") for p in pairs["011"])
+    m = l9h.merge(l9s, on="fire", suffixes=("", "_s"))
+    other.append({"run": "011", "what": "landsat9 r(ΔNDVI, Δn_obs), controls", "rows": len(m),
+                  "max_abs_change": float((m["r_dndvi_dnobs_control_s"] - m["r_dndvi_dnobs_control"]).abs().max()),
+                  "n_tiles_changed": int((m["n_control_s"] != m["n_control"]).sum())})
+    other = pd.DataFrame(other)
+    other.to_csv(out / "other_changes.csv", index=False)
+    lines += ["## Every other output of the screened runs", "",
+              "`n_tiles_changed`: rows whose tile count differs (for flips: rows that flip).", "",
+              _md(other.fillna("")), ""]
+    flips = other[other["what"].str.contains("flips")]["n_tiles_changed"].sum()
+    lines += ["## Verdict check", "",
+              f"- ΔNDVI medians moving by more than {MATERIAL}: {len(material)}"
+              + (f" ({', '.join(material['fire'] + ' ' + material['metric'])})" if len(material) else ""),
+              f"- Q2 Δr sign or CI-side flips (011{', 015' if any(n.startswith('015') for n in pairs) else ''}): {flips}",
+              f"- Runs compared: {', '.join(pairs)}", ""]
+    text = "\n".join(lines)
+    (out / "report.md").write_text(text)
+    return text
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Sanity checks for the a480 outputs (AlphaEarth, NDVI, TESSERA).")
     parser.add_argument("--out-dir", type=Path, default=None,
@@ -311,7 +517,27 @@ def main() -> None:
     parser.add_argument("--staging", action="store_true", help=f"Check the staged run in {STAGING_DIR}.")
     parser.add_argument("--fire", nargs="+", choices=list(ALL_FIRES), default=list(FIRES),
                         help="Fires to check (default: the five). Held-out and stress fires get coverage checks only.")
+    parser.add_argument("--ndvi-range", action="store_true",
+                        help=f"#95: count tiles with an NDVI tile mean outside [−1, 1] (primary pair) per analysis "
+                             f"set, the five and the held-out fires, into {NDVI_RANGE_DIR}/ (labels and coverage only)")
+    parser.add_argument("--ndvi-range-report", action="store_true",
+                        help="#95: compare each *_ndvi_screen run with its headline folder (reads saved CSVs only) → "
+                             f"{NDVI_RANGE_DIR}/deltas.csv, other_changes.csv, report.md; run after --ndvi-range")
     args = parser.parse_args()
+    if args.ndvi_range_report:
+        print(ndvi_range_report(args.out_dir or NDVI_RANGE_DIR))
+        return
+    if args.ndvi_range:
+        fires = [f for f in ALL_FIRES if fire_group(f) in ("five", "held_out")]
+        out = args.out_dir or NDVI_RANGE_DIR
+        out.mkdir(parents=True, exist_ok=True)
+        counts, tiles = ndvi_range_counts(fires)
+        counts.to_csv(out / "counts.csv", index=False)
+        tiles.to_csv(out / "tiles.csv", index=False)
+        with pd.option_context("display.width", 250, "display.max_columns", 30):
+            print(counts.set_index("fire").T.to_string())
+        logger.info(f"Wrote {out}/counts.csv and tiles.csv ({len(tiles)} tiles)")
+        return
     global ROOT, CHECK_FIRES
     CHECK_FIRES = args.fire
     groups = {fire_group(f) for f in CHECK_FIRES}

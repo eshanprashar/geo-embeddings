@@ -131,6 +131,29 @@ def use_level(level: int) -> None:
     BLOCK_TILES = 12 if level == GRID_TILE_SIZE_M else level_block_tiles(level)
 
 
+NDVI_RANGE_SCREEN = False  # #95 sensitivity check, opt in with use_ndvi_screen(); off = every accepted rule
+
+
+def use_ndvi_screen(on: bool = True) -> None:
+    """
+    Treat a tile as not covered by Landsat NDVI when its NDVI tile mean lies outside [−1, 1] in
+    either year of the pair (#95; gotcha "a480 NDVI has values outside [−1, 1]"). A sensitivity
+    check only: no accepted rule uses it. use_ndvi_screen(False) restores the default.
+    """
+    global NDVI_RANGE_SCREEN
+    NDVI_RANGE_SCREEN = on
+
+
+def ndvi_out_of_range(fire_key: str, pre: int, post: int) -> np.ndarray:
+    """Per tile (grid order): the NDVI tile mean is outside [−1, 1] in `pre` or `post`. NaN is in range."""
+    out = None
+    for year in (pre, post):
+        v = pd.read_parquet(product_path("ndvi", fire_key, year), columns=["ndvi"])["ndvi"].to_numpy(float)
+        bad = np.abs(v) > 1
+        out = bad if out is None else out | bad
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Inputs
 # ---------------------------------------------------------------------------
@@ -244,6 +267,8 @@ def change_data(product: str, fire_key: str, pre: int, post: int, feature_set: s
                & coverage_ok(product, b["n_pixels"].to_numpy(), nan(b), LEVEL))
     D = Xb - Xa
     cov &= np.isfinite(D).all(axis=1)
+    if product == "ndvi" and NDVI_RANGE_SCREEN:  # #95, opt in
+        cov &= ~ndvi_out_of_range(fire_key, pre, post)
     t["product_ok"] = cov
     return t, D
 

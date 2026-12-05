@@ -627,13 +627,21 @@ def main() -> None:
                         help="Extra products the shared tile set must cover (s2a: the decision 015 reduced set).")
     parser.add_argument("--features", nargs="+", choices=["mean", "mean+stats"], default=["mean", "mean+stats"],
                         help="'mean' alone skips the mean + std/min/max check (hours with Clay).")
+    parser.add_argument("--ndvi-range-screen", action="store_true",
+                        help="#95 sensitivity check: tiles whose Landsat NDVI tile mean is outside [−1, 1] in either "
+                             "year count as not covered by NDVI, so they leave the shared set; needs --out-dir")
     args = parser.parse_args()
 
     global BASELINE, FEATURE_SETS
     BASELINE, FEATURE_SETS = args.baseline, tuple(args.features)
     cover = sorted({*args.also_cover, *([BASELINES[BASELINE][0]] if BASELINE != "ndvi" else [])})
-    if (cover or BASELINE != "ndvi") and args.out_dir.resolve() == OUT_DIR.resolve():
-        raise SystemExit(f"--baseline/--also-cover runs must not write {OUT_DIR} (decision 011's results): pass --out-dir")
+    if (cover or BASELINE != "ndvi" or args.ndvi_range_screen) and args.out_dir.resolve() == OUT_DIR.resolve():
+        raise SystemExit(f"--baseline/--also-cover/--ndvi-range-screen runs must not write {OUT_DIR} "
+                         "(decision 011's results): pass --out-dir")
+    if args.ndvi_range_screen:
+        if "ndvi_screen" not in args.out_dir.name:  # never a headline folder (011, 015)
+            raise SystemExit("--ndvi-range-screen: --out-dir must be a folder named *ndvi_screen* (#95)")
+        bcv.use_ndvi_screen()
     if "mean" not in FEATURE_SETS:
         raise SystemExit("--features must include 'mean' (the headline model)")
     args.out_dir.mkdir(parents=True, exist_ok=True)
