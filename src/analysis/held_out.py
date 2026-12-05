@@ -61,11 +61,20 @@ Stress-test fires (decision 019, #113): `--fire-set stress`
   009 shared set ∩ NDVI-covered tiles, 009's block bootstrap. The five fires' values are 011's Q1 row, which
   --check reproduces. Refuses before 023 is Accepted; runs once; writes only results/ndvi_severity/.
 
+Predictions-only refit (#130): `--predictions`
+  An exception to 014's "test once", approved by the user on 2026-12-04. Refits the 004 severity models of the
+  23 Nov run (same code path, tiles, k and penalty search) and checks that every severity row of
+  results/held_out/trained.csv is reproduced to 1e-9 before writing anything else. Then writes per-tile
+  observed and predicted dNBR (k = all, shared tiles; ΔNDVI on shared ∩ NDVI), the OLS slope of predicted on
+  observed per fire × product, and a quick-look PNG per fire (ΔNDVI | Clay). Writes only
+  results/held_out_predictions/ (check.csv, predictions.csv, slope.csv, quicklook_{fire}.png, run_log.csv).
+
 Usage (from the project root):
   python src/analysis/held_out.py --check     # five-fire self-check (~5 min); reads no held-out data
   python src/analysis/held_out.py --dry-run   # load every held-out input; tile and class counts only, no metric
   python src/analysis/held_out.py             # the held-out run: once (014 rule 3, 017)
   python src/analysis/held_out.py --rerun-reason "<bug and the #86 comment that records it>"
+  python src/analysis/held_out.py --predictions   # #130: refit, reproduce trained.csv, then per-tile predictions
   python src/analysis/held_out.py --fire-set stress --check     # Marshall + Hermits Peak check and rehearsal; no stress data
   python src/analysis/held_out.py --fire-set stress --dry-run   # stress inputs: counts with and without the water rule
   python src/analysis/held_out.py --fire-set stress             # THE stress run (019): once, after every product or 5 Dec
@@ -253,9 +262,10 @@ def task_valid(t: pd.DataFrame, task: str) -> tuple[np.ndarray, np.ndarray]:
 
 
 def trained_predictions(avail: dict[str, list[str]], train_fires: list[str], tables: dict[str, pd.DataFrame],
-                        products: list[str]) -> tuple[dict, dict]:
+                        products: list[str], tasks=bcv.TASKS) -> tuple[dict, dict]:
     """
     004 models fitted on the training fires, applied to each test fire with the product.
+    `tasks` defaults to both; the predictions-only refit (#130) passes ("severity",).
     Returns ({(fire, product, task, k): (full-length predictions, penalty, edge gain)}, {(fire, product): product_ok}).
     """
     preds, ok = {}, {}
@@ -269,7 +279,7 @@ def trained_predictions(avail: dict[str, list[str]], train_fires: list[str], tab
             t, D = bcv.change_data(p, f, *bcv.primary_pair(f), FEATURES, t=tables[f])
             ok[(f, p)] = t["product_ok"].to_numpy(bool)
             test[f] = (t, D)
-        for task in bcv.TASKS:
+        for task in tasks:
             rows = {f: bcv.task_rows(test[f][0], task)[0] for f in fires_p}
             res = fit_many(task, train[task], {f: test[f][1][rows[f]] for f in fires_p}, FIT_KS)
             for f, byk in res.items():
@@ -855,6 +865,17 @@ def dry_run(fires: list[str], avail: dict[str, list[str]]) -> None:
 
 
 # ---------------------------------------------------------------------------
+def trained_inputs(tiles: dict[str, pd.DataFrame]) -> tuple[dict[str, pd.DataFrame], dict[str, np.ndarray]]:
+    """The trained path's per-fire tile tables (block_cv.tile_table) and shared-set masks (009), from tf_tiles()."""
+    tables = {f: bcv.tile_table(f, *bcv.primary_pair(f)) for f in tiles}
+    shared = {}
+    for f in tiles:
+        if not np.array_equal(tables[f]["tile_id"].to_numpy(), tiles[f]["tile_id"].to_numpy()):
+            raise ValueError(f"{f}: tile order differs between tile_table() and build_tiles()")
+        shared[f] = ext.coverage(tiles[f], sev.headline_products(tiles[f]))
+    return tables, shared
+
+
 def evaluate(test_fires: list[str], train_fires: list[str], products: list[str], out_dir: Path, run: dict) -> None:
     """Every table and the figure for `test_fires`, models trained on `train_fires`, into out_dir."""
     avail = {f: products_at(f, products) for f in test_fires}
@@ -881,12 +902,7 @@ def evaluate(test_fires: list[str], train_fires: list[str], products: list[str],
     logger.info("training-free done")
 
     # trained (004)
-    tables = {f: bcv.tile_table(f, *bcv.primary_pair(f)) for f in test_fires}
-    shared = {}
-    for f in test_fires:
-        if not np.array_equal(tables[f]["tile_id"].to_numpy(), tiles[f]["tile_id"].to_numpy()):
-            raise ValueError(f"{f}: tile order differs between tile_table() and build_tiles()")
-        shared[f] = ext.coverage(tiles[f], sev.headline_products(tiles[f]))
+    tables, shared = trained_inputs(tiles)
     avail_tr = {f: avail[f] + [REFERENCE] for f in test_fires}
     preds, ok = trained_predictions(avail_tr, train_fires, tables, products + [REFERENCE])
     tr, trd = trained_scores(preds, ok, tables, shared)
@@ -1709,6 +1725,180 @@ def ndvi_severity_main(args) -> None:
                                              "pearson_hi"]].to_string(index=False))
 
 
+# ---------------------------------------------------------------------------
+# Predictions-only refit (#130): an exception to 014's "test once", approved by the user on 2026-12-04
+#
+# Refits the 004 severity models exactly as the 23 Nov run did (same fires, products, tiles, features,
+# k values and penalty search, through trained_inputs / trained_predictions / trained_scores) and keeps
+# the per-tile predictions. Valid only if the refit reproduces every severity row of
+# results/held_out/trained.csv to PRED_TOL; otherwise check.csv is written and nothing else.
+# Writes only results/held_out_predictions/. New numbers: per-tile predictions and the slope of each fit.
+# ---------------------------------------------------------------------------
+PRED_OUT_DIR = Path("results/held_out_predictions")
+PRED_TOL = 1e-9
+PRED_CHECK_COLS = ("n", "n_blocks", "penalty", "penalty_binding", "r2", "r2_lo", "r2_hi", "r", "r_lo", "r_hi", "rmse")
+PRED_PRODUCTS = PRODUCTS + [REFERENCE]
+PRED_FIG_PRODUCTS = (REFERENCE, "clay")   # the slide's contrast (#130): ΔNDVI squeezed to the middle, Clay near 1 : 1
+PRED_COLORS = {"points": "#257de0", "fit": "#f47230", "one_to_one": "#666666", "text": "#191919"}
+
+
+def _check_row(rows: list, what: str, got: float, want: float, tol: float = PRED_TOL) -> None:
+    both_nan = not np.isfinite(got) and not np.isfinite(want)
+    ok = bool(both_nan or (np.isfinite(got) and np.isfinite(want) and abs(got - want) <= tol))
+    rows.append({"check": what, "got": got, "want": want, "abs_diff": abs(got - want) if not both_nan else 0.0,
+                 "ok": ok})
+    if not ok:
+        logger.error("check %-70s got %r want %r MISMATCH", what, got, want)
+
+
+def reproduce_check(tr: pd.DataFrame, saved: pd.DataFrame) -> list[dict]:
+    """Every severity row of the saved trained.csv against the refit, column by column (and no row extra or missing)."""
+    key = ["fire", "task", "k", "tile_set", "product"]
+    want = saved[saved["task"] == "severity"].set_index(key)
+    got = tr[tr["task"] == "severity"].set_index(key)
+    rows = []
+    for idx in want.index.union(got.index):
+        name = " ".join(map(str, idx))
+        if idx not in got.index or idx not in want.index:
+            rows.append({"check": f"{name}: row", "got": float(idx in got.index), "want": float(idx in want.index),
+                         "abs_diff": 1.0, "ok": False})
+            logger.error("check %s: row in only one of refit / trained.csv", name)
+            continue
+        for col in PRED_CHECK_COLS:
+            _check_row(rows, f"{name} {col}", float(got.at[idx, col]), float(want.at[idx, col]))
+    return rows
+
+
+def prediction_table(preds: dict, ok: dict, tables: dict[str, pd.DataFrame],
+                     shared: dict[str, np.ndarray]) -> pd.DataFrame:
+    """k = all predictions on each fire's shared set (ΔNDVI: shared ∩ NDVI), the tiles trained.csv's headline rows use."""
+    parts = []
+    for f, t in tables.items():
+        valid, y = task_valid(t, "severity")
+        for p in PRED_PRODUCTS:
+            k = (f, p, "severity", str(bcv.HEADLINE_K))
+            if k not in preds:
+                continue
+            m = valid & shared[f] & (ok[(f, p)] if p == REFERENCE else True)
+            parts.append(pd.DataFrame({"fire": f, "tile_id": t["tile_id"].to_numpy()[m], "product": p,
+                                       "k": str(bcv.HEADLINE_K), "tile_set": "shared",
+                                       "observed_dnbr": y[m], "predicted_dnbr": preds[k][0][m]}))
+    return pd.concat(parts, ignore_index=True)
+
+
+def check_table(pred: pd.DataFrame, saved: pd.DataFrame) -> list[dict]:
+    """The written predictions themselves give back trained.csv's headline n, R², r and RMSE."""
+    rows = []
+    for (f, p), g in pred.groupby(["fire", "product"], sort=False):
+        s = saved[(saved["fire"] == f) & (saved["product"] == p) & (saved["task"] == "severity")
+                  & (saved["k"] == str(bcv.HEADLINE_K)) & (saved["tile_set"] == "shared")].iloc[0]
+        y, v = g["observed_dnbr"].to_numpy(), g["predicted_dnbr"].to_numpy()
+        name = f"predictions.csv {f} {p}"
+        _check_row(rows, f"{name} n", float(len(g)), float(s["n"]))
+        _check_row(rows, f"{name} r2", r2_score(y, v), float(s["r2"]))
+        _check_row(rows, f"{name} r", float(stats.pearsonr(y, v)[0]), float(s["r"]))
+        _check_row(rows, f"{name} rmse", float(np.sqrt(np.mean((y - v) ** 2))), float(s["rmse"]))
+    return rows
+
+
+def slope_table(pred: pd.DataFrame) -> pd.DataFrame:
+    """OLS of predicted on observed per fire × product. slope = r × SD(pred) / SD(obs): below 1 means squeezed."""
+    rows = []
+    for (f, p), g in pred.groupby(["fire", "product"], sort=False):
+        y, v = g["observed_dnbr"].to_numpy(), g["predicted_dnbr"].to_numpy()
+        slope, intercept = np.polyfit(y, v, 1)
+        rows.append({"fire": f, "product": p, "n": len(g), "slope": slope, "intercept": intercept,
+                     "r": float(stats.pearsonr(y, v)[0]), "r2": r2_score(y, v),
+                     "sd_ratio": float(np.std(v) / np.std(y)),
+                     "mean_observed": float(y.mean()), "mean_predicted": float(v.mean())})
+    return pd.DataFrame(rows)
+
+
+def prediction_figure(pred: pd.DataFrame, slopes: pd.DataFrame, fire_key: str, path: Path) -> None:
+    """Quick look for the slide: ΔNDVI and Clay side by side, 1 : 1 line and fitted line, one fire."""
+    fig, axes = plt.subplots(1, len(PRED_FIG_PRODUCTS), figsize=(9, 4.4), sharex=True, sharey=True)
+    g_all = pred[pred["fire"] == fire_key]
+    lo = min(g_all["observed_dnbr"].min(), g_all["predicted_dnbr"].min())
+    hi = max(g_all["observed_dnbr"].max(), g_all["predicted_dnbr"].max())
+    pad = 0.03 * (hi - lo)
+    lim = (lo - pad, hi + pad)
+    for ax, p in zip(axes, PRED_FIG_PRODUCTS):
+        g = g_all[g_all["product"] == p]
+        s = slopes[(slopes["fire"] == fire_key) & (slopes["product"] == p)].iloc[0]
+        ax.scatter(g["observed_dnbr"], g["predicted_dnbr"], s=8, alpha=0.35, color=PRED_COLORS["points"],
+                   linewidths=0, rasterized=True)
+        ax.plot(lim, lim, color=PRED_COLORS["one_to_one"], lw=1.5, ls=(0, (4, 3)))
+        xs = np.array(lim)
+        ax.plot(xs, s["intercept"] + s["slope"] * xs, color=PRED_COLORS["fit"], lw=2)
+        ax.annotate("1 : 1", xy=(lim[1], lim[1]), xytext=(-4, -14), textcoords="offset points", ha="right",
+                    color=PRED_COLORS["one_to_one"], fontsize=9)
+        ax.text(0.03, 0.97, f"fit: slope {s['slope']:.2f}\nR² {s['r2']:.2f} · r {s['r']:.2f} · n {int(s['n']):,}",
+                transform=ax.transAxes, va="top", fontsize=9, color=PRED_COLORS["text"])
+        ax.set_title(LABEL[p] if p != REFERENCE else "Landsat ΔNDVI", fontsize=11, color=PRED_COLORS["text"])
+        ax.set_xlim(lim)
+        ax.set_ylim(lim)
+        ax.set_aspect("equal")
+        ax.set_xlabel("Observed MTBS dNBR (tile mean)")
+        ax.grid(color="#e6e6e6", lw=0.6)
+        ax.set_axisbelow(True)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+    axes[0].set_ylabel("Predicted dNBR (trained on the five fires)")
+    fig.suptitle(f"{_fire(fire_key)} (held out): predicted vs observed severity, k = all, shared tiles",
+                 fontsize=11, color=PRED_COLORS["text"])
+    fig.tight_layout()
+    fig.savefig(path, dpi=160)
+    plt.close(fig)
+
+
+def predictions_main(args) -> None:
+    out_dir = args.out_dir or PRED_OUT_DIR
+    check_out_dir(out_dir, PRED_OUT_DIR, "#130: predictions-only refit")
+    if args.check or args.dry_run:
+        raise SystemExit("--predictions takes neither --check nor --dry-run")
+    if (args.fires and sorted(args.fires) != sorted(HELD_OUT_FIRES)) or sorted(args.products) != sorted(PRODUCTS):
+        raise SystemExit("--predictions refits the 23 Nov run as it was: every held-out fire and every product")
+    if (out_dir / "predictions.csv").exists() and not args.rerun_reason:
+        raise SystemExit(f"{out_dir / 'predictions.csv'} exists: the refit runs once (#130). Pass --rerun-reason "
+                         "for a bug fix and record it on #130.")
+    fires = list(HELD_OUT_FIRES)
+    saved = pd.read_csv(OUT_DIR / "trained.csv", dtype={"k": str})
+    source = pd.read_csv(OUT_DIR / "run_log.csv").iloc[-1]
+    avail = {f: products_at(f, PRODUCTS) for f in fires}
+    for f in fires:
+        if " ".join(avail[f]) != source[f"products_{f}"]:
+            raise SystemExit(f"{f}: products now {avail[f]}, the run had {source[f'products_{f}']!r}")
+    for p in PRODUCTS:
+        bcv.reference_check(p)
+
+    tiles = {f: tf_tiles(f, avail[f]) for f in fires}
+    tables, shared = trained_inputs(tiles)
+    preds, ok = trained_predictions({f: avail[f] + [REFERENCE] for f in fires}, TRAIN_FIRES, tables, PRED_PRODUCTS,
+                                    tasks=("severity",))
+    tr, _ = trained_scores(preds, ok, tables, shared)
+    pred = prediction_table(preds, ok, tables, shared)
+    check = pd.DataFrame(reproduce_check(tr, saved) + check_table(pred, saved))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    check.to_csv(out_dir / "check.csv", index=False)
+    n_bad = int((~check["ok"]).sum())
+    logger.info("reproduce check: %d of %d values match trained.csv to %g", len(check) - n_bad, len(check), PRED_TOL)
+    if n_bad:
+        raise SystemExit(f"refit does not reproduce trained.csv ({n_bad} mismatches, {out_dir / 'check.csv'}): "
+                         "no predictions written. Report on #130.")
+
+    pred.to_csv(out_dir / "predictions.csv", index=False)
+    slopes = slope_table(pred)
+    slopes.to_csv(out_dir / "slope.csv", index=False)
+    for f in fires:
+        prediction_figure(pred, slopes, f, out_dir / f"quicklook_{f}.png")
+    run = {"time": dt.datetime.now().isoformat(timespec="seconds"), "commit": _git(),
+           "rerun_reason": args.rerun_reason or "", "source_run": f"{source['time']} {source['commit']}",
+           "n_checked": len(check), "max_abs_diff": float(check["abs_diff"].max())}
+    log = out_dir / "run_log.csv"
+    pd.DataFrame([run]).to_csv(log, mode="a", header=not log.exists(), index=False)
+    logger.info("Wrote %s", out_dir)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Held-out fires (decision 014): train on the five, test once.")
     parser.add_argument("--fire-set", choices=["held_out", "stress", "ndvi_severity"], default="held_out",
@@ -1726,7 +1916,16 @@ def main() -> None:
     mode.add_argument("--dry-run", action="store_true", help="Load the inputs; counts only, no metric, no output.")
     mode.add_argument("--rerun-reason", help="Allow a rerun over existing results: the bug it fixes and the issue "
                                              "comment that records it (#86 for held_out, 014 rule 3; #113 for stress).")
+    parser.add_argument("--predictions", action="store_true",
+                        help="#130: refit the 004 severity models of the held-out run, check they reproduce "
+                             "results/held_out/trained.csv, then write per-tile predictions and slopes to "
+                             "results/held_out_predictions/ only.")
     args = parser.parse_args()
+    if args.predictions:
+        if args.fire_set != "held_out":
+            raise SystemExit("--predictions is for --fire-set held_out only")
+        predictions_main(args)
+        return
     if args.fire_set == "stress":
         stress_main(args)
         return
