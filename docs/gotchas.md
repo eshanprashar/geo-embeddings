@@ -341,3 +341,10 @@ The analysis CLIs reject held-out keys by design (#82). `held_out.py` calls thei
 
 ### `results_table.py` writes the shared poster table: test with `--out-dir`
 With no `--out-dir`, `results_table.py` overwrites `results/poster_table/`. That folder is shared by every worktree through the `results` symlink, so a test build from a branch replaces the table that the poster and talk sessions read. During #124 one test build did this; it was restored from a copy. Test into a scratch folder (`--out-dir <scratch>`). Before a real rebuild, copy the current `results_long.csv` and pass it as `--baseline`; the script then fails if any earlier row changed.
+
+### LibreOffice renders the deck without Montserrat unless pointed at the user fonts
+`soffice --headless --convert-to pdf` on macOS does not see fonts in `~/Library/Fonts`, so the deck renders in a fallback serif and text widths are wrong for layout checks. Run it with `FONTCONFIG_FILE=docs/agu/talk/fonts.conf`, which lists the user and system font folders (#35).
+
+### macOS empties old files in `/private/tmp`, including Claude scratchpads
+Files under `/private/tmp` that have not been read for about three days are deleted around midnight; directories are left behind, empty. A Python package installed there with `pip --target` loses its `.py` files (its `.so` files, read on every import, survive) and stops importing. Keep anything worth keeping in the repo, and reinstall scratch packages instead of debugging them (#35, 2026-12-08).
+
