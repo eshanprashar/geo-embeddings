@@ -308,7 +308,7 @@ python src/analysis/scale_240.py --tier2 --models clay ndvi+clay         # Clay'
 |------|---------|
 | `docs/plans/2026-12-conference.md` | Active workplan: scope, workstreams, timeline, pending decisions |
 | `docs/gotchas.md` | Known pitfalls (read before data work) |
-| `src/constants.py` | `FIRES` (the five), `HELD_OUT_FIRES` (014), `ALL_FIRES`, all path/model/grid constants (incl. `DATA_ROOT`, `INTERIM_DIR`, `EXPECTED_N_PIXELS`) |
+| `src/constants.py` | `FIRES` (the five), `HELD_OUT_FIRES` (014), `ALL_FIRES`, all path/model/grid constants (incl. `DATA_ROOT`, `INTERIM_DIR`, `EXPECTED_N_PIXELS`); settings `GEO_EMBEDDINGS_DATA_ROOT` and `GEE_PROJECT` from the environment or the main checkout's gitignored `.env` (`.env.example`), `DATA_ROOT` defaulting to the main checkout's `data/` from any worktree |
 | `src/utils.py` | `get_utm_epsg()`, `pre_years()`, `post_years()`, `fire_year_pairs()` (primary, E−1→E0, E0→E+1; decision 002) |
 | `src/grid.py` | Canonical grid: `make_grid()`, `load_grid()`, `grid_to_crs()`, MTBS alignment check |
 | `src/run_rq1.py` | RQ1 orchestrator (Steps 1–4; legacy 500 m, see `severity_a480.py`) |

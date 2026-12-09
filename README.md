@@ -97,8 +97,9 @@ eval $(poetry env activate)
 
 Before running anything:
 
-- **Data is not in the repo.** `data/` and `results/` are gitignored. Set `DATA_ROOT` in `src/constants.py` to your own folder (it is hard-coded to the author's machines for now).
-- **Earth Engine:** AlphaEarth, Landsat NDVI and the Sentinel-2 indices are exported through Google Earth Engine to Google Drive. Set `GEE_PROJECT` in `src/constants.py` to your own project and authenticate with `earthengine authenticate`.
+- **Settings:** copy [`.env.example`](.env.example) to `.env` (gitignored) or set the same environment variables. `GEE_PROJECT` is your Google Earth Engine cloud project. `GEO_EMBEDDINGS_DATA_ROOT` is optional: data lives in `data/` at the repo root by default, and git worktrees share the main checkout's `data/` and `.env`.
+- **Data is not in the repo.** `data/` and `results/` are gitignored; the scripts below rebuild them.
+- **Earth Engine:** AlphaEarth, Landsat NDVI and the Sentinel-2 indices are exported through Google Earth Engine to Google Drive. Authenticate once with `earthengine authenticate`.
 - **MTBS:** download the perimeter shapefile and each fire's severity bundle into `data/raw/` (paths in `src/constants.py`).
 - **Clay** needs a GPU. `scripts/clay-vm` creates a Google Cloud VM with a 6-hour hard stop; it costs money.
 - **TESSERA** streams with no downloads or cloud account.
@@ -125,6 +126,7 @@ python src/analysis/results_table.py                      # every poster number,
 - **Decisions** that shape results have a record in [`docs/decisions/`](docs/decisions/) (23 so far): the grid, label rules, metrics, which fires, and what each test expects, written and accepted before the run.
 - **Held-out and stress-test fires** were chosen by written criteria and scored once, after the methods were fixed.
 - **Glossary:** [`docs/glossary.md`](docs/glossary.md).
+- **AI tools:** I used AI tools, mainly [Claude Code](https://claude.com/claude-code), to brainstorm, conduct research, and produce the work in this repository: code, analyses, figures, documentation, the talk and the poster. Commits made with it carry a `Co-Authored-By: Claude` line. I set the research questions, accepted every decision record and approved every merge.
 
 ## Limits
 
@@ -138,6 +140,8 @@ python src/analysis/results_table.py                      # every poster number,
 
 Data: MTBS (USGS and US Forest Service); Landsat 8/9 (USGS) and Sentinel-2 (ESA Copernicus) via Google Earth Engine; AlphaEarth Foundations satellite embeddings (Google DeepMind); TESSERA (University of Cambridge); Clay v1.5 (Clay Foundation); US Census state boundaries.
 
-Eshan Prashar, University of Chicago. To cite: Prashar, E. (2026). *Do Earth Embeddings See Fire? An Open Benchmark of Multi-Sensor Foundation Models for Wildfire.* AGU26 Annual Meeting, NH52D-02.
+Eshan Prashar, University of Chicago · eshanprashar@uchicago.edu · prashareshan@gmail.com
+
+To cite: Prashar, E. (2026). *Do Earth Embeddings See Fire? An Open Benchmark of Multi-Sensor Foundation Models for Wildfire.* AGU26 Annual Meeting, NH52D-02.
 
 MIT License; see [`LICENSE`](LICENSE).

@@ -299,7 +299,7 @@ With copy-on-write (pandas 3), `df["ok"].to_numpy(bool)` may return a read-only 
 ## Workflow
 
 ### Git worktrees share `data/`
-`DATA_ROOT` in `constants.py` is an absolute path to the main checkout's `data/`. Every worktree therefore reads and writes the same data directory. Two sessions writing the same interim file (e.g. `interim/mtbs/{fire}_severity.parquet`) will overwrite each other. Issues that write data must name their output paths, and new outputs from a changed method should go to a new path (e.g. a grid-version suffix) rather than overwrite the old one.
+`DATA_ROOT` in `constants.py` resolves to the main checkout's `data/` (a worktree's `.git` file points back to the main checkout), unless `GEO_EMBEDDINGS_DATA_ROOT` says otherwise. Every worktree therefore reads and writes the same data directory. Two sessions writing the same interim file (e.g. `interim/mtbs/{fire}_severity.parquet`) will overwrite each other. Issues that write data must name their output paths, and new outputs from a changed method should go to a new path (e.g. a grid-version suffix) rather than overwrite the old one.
 
 ### `caffeinate` does not stop lid-closed sleep
 `caffeinate -ims` keeps a Mac awake while idle, but closing the lid still sleeps it ("Clamshell Sleep" in `pmset -g log`) unless an external display is attached. Long streamed runs (TESSERA extraction) then pause until the lid opens. Keep the lid open, or attach a display.
