@@ -101,6 +101,7 @@ geo-embeddings/
 │   ├── research/                    # Dated research notes behind decisions (e.g. 2026-11-held-out-fires/ for 014)
 │   ├── gotchas.md                   # Known pitfalls and fixes
 │   ├── glossary.md                  # Project jargon: fire science, data, engineering, modeling, business
+│   ├── agu/talk/                    # Master talk deck (#35): build.js (pptxgenjs) → agu26_talk.pptx; figure scripts (fire_map, scatter, greenness_fails, motif) → img/
 │   └── papers/                      # Reference papers (gitignored)
 │
 ├── src/                             # Scripts (run directly, not a package)
@@ -270,6 +271,8 @@ python src/analysis/held_out.py --fire-set ndvi_severity --dry-run      # held-o
 python src/analysis/held_out.py --fire-set ndvi_severity                # THE 023 run (done 2026-12-04): training-free ΔNDVI severity r, held-out fires, once → results/ndvi_severity/
 python src/analysis/marshall_label_date.py                              # #118 (talk only): Marshall label-date ΔNDVI / ΔNBR (MTBS's March scenes) beside Landsat ΔNDVI, July S2 ΔNDVI / ΔNBR and the embeddings on one tile set; self-check vs 013 and #134 → results/marshall_label_date/ (seconds)
 python src/analysis/held_out.py --predictions                           # #130 (014 exception, user OK 2026-12-04): refit the held-out severity models, reproduce trained.csv to 1e-9, then per-tile predictions + slopes → results/held_out_predictions/
+cd docs/agu/talk && npm install && node build.js                         # master talk deck → agu26_talk.pptx (#35); render: FONTCONFIG_FILE=fonts.conf soffice --headless --convert-to pdf agu26_talk.pptx
+poetry run python docs/agu/talk/greenness_fails.py <cb_2018_us_state_20m.shp>   # appendix figures: grass-fire map, Marshall tile ranks (reproduces #133's AUCs)
 python src/analysis/results_table.py                                     # every poster number, read from results/ → results/poster_table/results_long.csv + results_wide.md; self-check (--check re-checks only). Writes the SHARED table: test with --out-dir <scratch>
 python src/analysis/results_table.py --baseline OLD/results_long.csv    # also require every row of an earlier table to be unchanged byte for byte
 # 240 m level (#104, decision 018): every script defaults to 480 m and is unchanged there; --level 240 writes *_a240 files beside the a480 ones
