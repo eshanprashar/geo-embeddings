@@ -66,7 +66,7 @@ def main(out: Path) -> None:
         ax.set_aspect("equal")
     # no colour bar: the poster's caption says darker = more change (rank among these tiles)
     fig.subplots_adjust(wspace=0.08)
-    fig.savefig(out, dpi=300, bbox_inches="tight", pad_inches=0.05)
+    fig.savefig(out, dpi=360, bbox_inches="tight", pad_inches=0.05)
     plt.close(fig)
     print(f"wrote {out}  (AUCs reproduce results/extent_a480: " + ", ".join(f"{p} {pub[p]:.3f}" for p, _ in PANELS) + ")")
 

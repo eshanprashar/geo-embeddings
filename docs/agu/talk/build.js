@@ -107,11 +107,11 @@ const QS = [
   { sec: "2 · Extent", c: HEX.coral, q: "Does it separate burned from unburned ground?",
     a: "Yes, at every fire: median AUC 0.94–0.98 on forest fires and 0.77–0.97 on grass fires, where ΔNDVI drops to about 0.6 at two of three." },
   { sec: "3 · Prediction", c: HEX.green, q: "Trained on five fires, does it predict severity on fires it has never seen?",
-    a: "Yes: r 0.93–0.995 on three held-out fires. Ranking tiles is easy; only Clay also gets the dNBR values right." },
+    a: "Yes: all four rank the tiles well (r 0.93–0.995). Clay also gets the dNBR values right (R² 0.92–0.99, slope near 1)." },
   { sec: "4 · Beyond an index", c: HEX.purple, q: "Does it add anything a spectral index doesn't?",
-    a: "Over greenness, yes: Clay a little on forest fires, all three a lot on grass. Over an index that sees shortwave infrared (Sentinel-2 ΔNBR), barely for severity; on grass extent AlphaEarth and TESSERA still lead (one fire, no interval)." },
+    a: "Over greenness, yes: Clay a little on forest fires, all three a lot on grass. Over a shortwave-infrared index (Sentinel-2 ΔNBR), barely; but the dNBR target is itself such an index, so this test leaves little room." },
   { sec: "5 · Timing", c: HEX.yellow, q: "Does when you look matter?",
-    a: "Yes. Using the fire-year embedding as “after” lowers r by up to 0.49. For Clay, the image dates decide which severity map it agrees with." },
+    a: "Yes. Using the fire-year embedding as “after” lowers r by up to 0.49. For Clay, images from weeks after the fire match the severity maps made then; summer images match MTBS, made a year later." },
   { sec: "6 · Recovery", c: HEX.blue, q: "How fast does a burned forest recover?",
     a: "Slowly. At Camp, six years on, high-severity tiles have closed 38–62% of their 2019 gap. One fire: a first look." },
   { sec: "7 · Tile size", c: HEX.coral, q: "Does tile size change the answer?",
@@ -123,12 +123,23 @@ const QS = [
 const SHORT = [
   "Yes on forest fires (median r 0.84–0.88), weakly on grass. Landsat ΔNDVI tracks it more closely (0.97).",
   "Yes, at every fire: AUC 0.94–0.98 on forest, 0.77–0.97 on grass, where ΔNDVI drops to about 0.6 at two of three.",
-  "Yes: r 0.93–0.995 on held-out fires. Only Clay also gets the dNBR values right.",
-  "Over greenness, yes. Over a SWIR index (Sentinel-2 ΔNBR), barely; on grass extent AlphaEarth and TESSERA still lead (one fire).",
-  "Yes: the fire-year embedding as “after” lowers r by up to 0.49. Clay's image dates decide which map it agrees with.",
+  "Yes: all four rank the tiles well (r 0.93–0.995). Clay also gets the dNBR values right (R² 0.92–0.99).",
+  "Over greenness, yes: Clay a little (Δr 0.01–0.03). Over a SWIR index, close to the dNBR target itself, nothing adds.",
+  "Yes: the fire-year embedding as “after” lowers r by up to 0.49, more than switching models does. Skip the fire year.",
   "Slowly: at Camp, high-severity tiles closed 38–62% of their 2019 gap in six years. One fire.",
   "No: the ranking of the three embeddings holds at 240 m.",
   "No single winner: an index where greenness works, embeddings where it fails, Clay when dates or values matter.",
+];
+// Takeaways (close slide): no questions beside them, so no yes / no verdicts (same text as the poster's key findings)
+const TAKE = [
+  "On forest fires, embedding change tracks MTBS severity (median r 0.84–0.88); Landsat ΔNDVI tracks it more closely (0.97).",
+  "It separates burned from unburned ground: AUC 0.94–0.98 on forest, 0.77–0.97 on grass, where ΔNDVI drops to about 0.6 at two of three.",
+  "On three unseen fires all four rank the tiles well (r 0.93–0.995); Clay also gets the dNBR values right (R² 0.92–0.99).",
+  "Clay adds a little over greenness (Δr 0.01–0.03). Over a SWIR index, close to the dNBR target itself, nothing adds.",
+  "The fire year's annual embedding as “after” lowers severity r by up to 0.49, more than switching models does. Skip the fire year.",
+  "At Camp, high-severity tiles closed 38–62% of their 2019 gap in six years (one fire).",
+  "The three embeddings rank the same at 240 m as at 480 m.",
+  "An index where greenness works; embeddings where it fails; Clay when image dates or predicted values matter.",
 ];
 function divider(i) {
   const d = QS[i - 1], label = d.sec.split(" · ")[1];
@@ -156,7 +167,7 @@ const axisFont = { catAxisLabelFontFace: "Montserrat", valAxisLabelFontFace: "Mo
 pres.addSection({ title: "Opening" });
 {
   const s = pres.addSlide({ masterName: "DARK_TITLE", sectionTitle: "Opening" });
-  s.addText("Do Earth embeddings see fire? An open benchmark of multi-sensor foundation models for wildfire", { placeholder: "title" });
+  s.addText("Do Earth embeddings see fire? A comparative analysis of multi-sensor foundation models for wildfire", { placeholder: "title" });
   s.addText([
     { text: "AlphaEarth, TESSERA and Clay against MTBS at ten US fires", options: { fontFace: SEMI, fontSize: 18, breakLine: true } },
     { text: " ", options: { fontSize: 10, breakLine: true } },
@@ -621,7 +632,7 @@ function takeaways(s, items, y) {
     { x: CX, y: 4.9, w: W - M - CX, h: 0.48, fontSize: 9.5, color: HEX.ink2 });
   takeaways(s, [
     "**Over greenness, Clay adds; over a SWIR index, nothing does. Clay gains over Landsat ΔNDVI at all four forest fires (by 0.01–0.03, CIs above 0) and at none over S2 ΔNBR.",
-    "Grass (Marshall, no CI): severity gains over S2 ΔNBR are small. Extent: S2 ΔNBR reaches AUC 0.77, above ΔNDVI (0.58) but below AlphaEarth and TESSERA (0.85–0.87); Clay ties it (0.77).",
+    "A narrow test: the target, MTBS dNBR, is itself a SWIR index, which leaves an embedding little room. To measure what an embedding adds beyond its imagery, I next need targets not built from the same bands: field-plot severity (CBI), building damage, recovery in later years.",
     "AlphaEarth and TESSERA also take in Sentinel-2 SWIR, yet add little or nothing even over ΔNDVI (TESSERA at Hermits Peak, +0.07, is the exception). Hypothesis: a yearly summary blurs the post-fire signal that one well-timed image keeps. Next: timing.",
   ], 5.45);
   source(s, "Decisions 011, 015 · results/beyond_ndvi_s2a_landsat, beyond_ndvi_s2a_nbr");
@@ -834,7 +845,7 @@ pres.addSection({ title: "Close" });
     const y = 1.62 + i * 0.6;
     s.addShape(pres.ShapeType.ellipse, { x: M, y: y + 0.12, w: 0.26, h: 0.26, fill: { color: d.c }, line: { type: "none" } });
     s.addText([{ text: d.sec.split(" · ")[1] + "   ", options: { fontFace: "Montserrat Bold", color: HEX.yellow } },
-               { text: SHORT[i], options: { color: HEX.white } }],
+               { text: TAKE[i], options: { color: HEX.white } }],
       { isTextBox: true, x: M + 0.45, y: y, w: 9.45, h: 0.5, fontFace: THEME.bodyFontFace, fontSize: 12, valign: "middle", margin: 0 });
   });
   const qx = 10.75, qy = 4.2, qs = 1.75;
