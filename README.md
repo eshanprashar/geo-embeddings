@@ -1,122 +1,143 @@
-# geo-embeddings
+# Do Earth embeddings see fire?
 
-Benchmarking foundation-model embeddings of the land surface (AlphaEarth, TESSERA; Clay planned) for wildfire burn severity and recovery, validated against MTBS. Five US fires (Camp, Creek, Dixie, Marshall, Hermits Peak), annual embeddings 2017–2024.
+An open benchmark of multi-sensor foundation models for wildfire: **AlphaEarth** (Google DeepMind), **TESSERA v1.1** (University of Cambridge) and **Clay v1.5** (Clay Foundation), scored against the US burn-severity record (**MTBS**) at ten western US fires, side by side with a simple greenness index (**Landsat ΔNDVI**).
 
-## Data flow
+Presented at AGU26 as GeoBurst talk **NH52D-02** (Friday 11 Dec 2026, 10:35 PST, Moscone Center 2 South) with a poster. Slides: [`docs/agu/talk/`](docs/agu/talk/) · poster: [`docs/agu/poster/`](docs/agu/poster/).
 
-Every table in the project is keyed on **`tile_id`**, a cell in a 500 m grid built per fire. Ingest turns each data source into one row per tile per year; analysis is joins on `tile_id`.
+![Marshall Fire: MTBS burned tiles, then each tile's change ranked for Landsat ΔNDVI (AUC 0.58), AlphaEarth (0.87), TESSERA (0.85) and Clay (0.77)](docs/agu/poster/img/marshall_extent.png)
+
+*Marshall Fire, Colorado (grass and suburbs, 30 Dec 2021). Darker = more change between 2020 and 2022. Greenness barely beats a coin flip here; the embeddings still find the burn.*
+
+## The question
+
+Foundation models turn satellite imagery into **embeddings**: a short list of numbers for every patch of ground. If a fire changes the ground, the embedding should change too. For every 480 m tile, I take the embedding from the year before the fire and the year after, and measure how much it changed (**cosine distance**). Then I ask:
+
+- **Severity:** does more change go with a worse burn? Pearson r with MTBS dNBR, tile by tile, inside the perimeter.
+- **Extent:** does it separate burned from unburned ground? AUC of burned tiles against unburned tiles in a 2 km ring (0.5 = coin flip, 1 = perfect).
+- **As features:** trained on some fires, does it predict severity on fires it has never seen, and does it add anything to a spectral index?
+
+Every test runs Landsat ΔNDVI (June–September median) beside the embeddings as the bar to beat.
+
+## Findings: eight questions, short answers
+
+| # | Question | Short answer |
+|---|---|---|
+| 1 | Does embedding change track burn severity? | Yes on forest fires (seven-fire median r 0.84–0.88), weakly on grass fires. Landsat ΔNDVI tracks it more closely (0.97). |
+| 2 | Does it separate burned from unburned ground? | Yes, at every fire: median AUC 0.94–0.98 on forest fires (ΔNDVI 0.99). On grass fires, where ΔNDVI scores 0.58 (Marshall) and 0.60 (Shovel Creek), the embeddings score 0.77–0.87. Shovel Creek was a test with rules set in advance: all three beat ΔNDVI by 0.17–0.20. |
+| 3 | Trained on five fires, does it predict severity on fires it has never seen? | Yes: r 0.93–0.995 on three held-out fires (ΔNDVI alone 0.95–0.99). Only Clay also gets the dNBR values right (slope 0.96–0.99; the others 0.62–0.78). |
+| 4 | Does it add anything a spectral index doesn't? | Over greenness, Clay adds a little at all four forest study fires (Δr 0.01–0.03). Over a shortwave-infrared index from the same Sentinel-2 scenes (ΔNBR), no embedding adds to severity. On grass extent at Marshall, AlphaEarth and TESSERA still lead that index (0.87 and 0.85 vs 0.77; one fire, no interval). |
+| 5 | Does when you look matter? | Yes. Using the fire-year annual embedding as "after" lowers r by up to 0.49, more than switching models does (largest gap between two models at any fire: 0.21). Clay's image dates decide which severity map it agrees with. |
+| 6 | How fast does a burned forest recover? | Slowly. At Camp, six years on, high-severity tiles have closed 38–62% of their 2019 gap. One fire: a first look. |
+| 7 | Does tile size change the answer? | No. The ranking of the three embeddings holds at 240 m; leads move by at most 0.03. |
+| 8 | So which one should you use? | No single winner. A spectral index where greenness works (forest severity); embeddings where it fails (grass extent); Clay when the image date or the predicted values matter. |
+
+Grass fires are reported one by one, never pooled. Which embedding leads changes from fire to fire, so products are not ranked from medians. Every number is read from `results/` by `src/analysis/results_table.py`, which re-checks each cell against its source.
+
+## Fires
+
+Ten fires, 2018–2022: five study fires; three held-out fires, scored once after the methods were fixed; two stress-test fires, chosen to test the Marshall grass result with rules written down in advance (decision 019).
+
+| Fire | State | Ignition | Cover | Role | Before → after |
+|---|---|---|---|---|---|
+| Camp | CA | Nov 2018 | forest | study | 2018 → 2019 |
+| Creek | CA | Sep 2020 | forest | study | 2019 → 2021 |
+| Dixie | CA | Jul 2021 | forest | study | 2020 → 2022 |
+| Hermits Peak | NM | Apr 2022 | forest | study | 2021 → 2023 |
+| Marshall | CO | Dec 2021 | grass and suburbs | study | 2020 → 2022 |
+| Cameron Peak | CO | Aug 2020 | forest | held out | 2019 → 2021 |
+| Moose | ID | Jul 2022 | forest | held out | 2021 → 2023 |
+| Schneider Springs | WA | Aug 2021 | forest | held out | 2020 → 2022 |
+| Woolsey | CA | Nov 2018 | chaparral, urban edge | stress test | 2018 → 2019 |
+| Shovel Creek | ID | Jul 2021 | grass and sagebrush | stress test | 2020 → 2022 |
+
+The pairs skip the fire year: an annual embedding of the year a fire burned mixes before and after (question 5). Camp and Woolsey burned in November, so their 2018 is mostly before the fire.
+
+## What is compared
+
+| Input | From | Per tile | Time step | Source |
+|---|---|---|---|---|
+| AlphaEarth | Google DeepMind | 64 numbers | calendar year | Earth Engine `GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL` |
+| TESSERA v1.1 | University of Cambridge | 128 numbers | calendar year | streamed with `geotessera` 0.11 (dataset "dclimate") |
+| Clay v1.5 | Clay Foundation | 1,024 numbers | one Sentinel-2 scene | run on a GPU VM on one clear scene per year, within 30 days of MTBS's scene date |
+| Landsat ΔNDVI | reference | 1 | June–September median | Earth Engine, Landsat 8/9 |
+| Sentinel-2 ΔNBR, ΔNDVI | control (question 4) | 1 | Clay's exact scenes | Earth Engine |
+| MTBS dNBR, severity classes | label | 1 | per fire | MTBS rasters, 30 m |
+
+## One grid for everything
+
+![Camp Fire: every 480 m tile within 2 km of the fire, on the MTBS pixel lattice](assets/grid_a480_camp_fire.png)
+
+Every product is averaged onto one grid (decision 001): 480 m tiles in CONUS Albers (EPSG:5070), each exactly 16 × 16 MTBS pixels, covering every tile within 2 km of the perimeter. Tiles at least half inside the perimeter are scored for severity; burned tiles and unburned tiles in the ring (at least 480 m from the fire) are scored for extent. A pixel belongs to the tile its centre falls in; each tile stores the mean of its pixels, plus their per-dimension std, min and max (decision 005).
+
+Putting every product on the same registered grid matters: an earlier per-product grid was misregistered for TESSERA, and fixing it changed TESSERA's severity r more than changing the model version did (decision 008).
+
+## Pipeline
 
 ```mermaid
-flowchart TD
-    subgraph S0["0 · Geometry (once per fire)"]
-        SHP[("MTBS perimeter shapefile")] --> CFG["create_fire_geos.py"]
-        CFG --> PERIM["{fire}_perimeter.geojson"]
-        CFG --> BBOX["{fire}_bbox.geojson<br/>perimeter + 2 km buffer"]
-    end
-
-    subgraph S1["1 · Ingest (per fire × year)"]
-        PERIM --> AEX["extract_ae_embeddings.py<br/>grid in degrees · GEE reduceRegions<br/>median of 10 m pixels per tile"]
-        AEX -->|"GeoJSON / chunked CSV via Drive"| AEI["ingest_alphaearth.py"]
-        GRID[("processed/grid/{fire}_a480<br/>canonical grid, decision 001")] --> TEX["extract_tessera_embeddings.py<br/>streamed Zarr store, geotessera 0.11<br/>mean / std / min / max of 10 m pixels per a480 tile"]
-        PERIM --> NDX["export_ndvi.py<br/>grid in degrees · Landsat 8/9 Jun–Sep<br/>median of 30 m pixels per tile"]
-        NDX -->|"CSV via Drive"| NDI["ingest_ndvi.py"]
-    end
-
-    AEI --> PAE[("processed/alphaearth/<br/>64-d embedding per tile")]
-    TEX --> PTE[("processed/tessera/{fire}_{year}_a480<br/>128-d embedding per tile")]
-    NDI --> PND[("processed/ndvi/<br/>ndvi_median per tile")]
-
-    subgraph S2["2 · Labels (once per fire)"]
-        MTBSR[("MTBS dNBR / RdNBR / dnbr6<br/>30 m GeoTIFFs")] --> ZS["zonal_severity.py"]
-        PAE -.->|"borrows AE tile grid"| ZS
-        ZS --> SEV[("interim/mtbs/<br/>severity per tile")]
-    end
-
-    subgraph S3["3 · Analysis"]
-        CD["cosine_distance.py<br/>pre → post year pair"] --> COS[("interim/{model}/{fire}_cosine.parquet")]
-        COS --> CORR["correlate.py<br/>Pearson / Spearman vs dNBR"]
-        SEV --> CORR
-        CORR --> CJ[("results/{fire}_{model}_correlation.json")]
-        RT["recovery_trajectory.py<br/>baseline → every year"] --> REC[("interim/{model}/{fire}_recovery.parquet")]
-        REC --> RC["recovery_comparison.py<br/>vs ΔNDVI, by severity class"]
-        SEV --> RC
-        CJ --> VIZ["visualize.py"]
-        VIZ --> FIG[("results/figures/")]
-        RC --> FIG
-    end
-
-    PAE --> CD
-    PTE --> CD
-    PAE --> RT
-    PTE --> RT
-    PND --> RC
+flowchart LR
+    MTBS[("MTBS perimeters<br/>and severity rasters")] --> GEO["create_fire_geos.py"] --> GRID["grid.py<br/>480 m tiles, 2 km ring"]
+    GRID --> AE["export_a480.py → ingest_a480.py<br/>AlphaEarth, Landsat NDVI,<br/>same-scene Sentinel-2 indices (GEE)"]
+    GRID --> TE["extract_tessera_embeddings.py<br/>TESSERA (streamed)"]
+    GRID --> CL["export_s2_clay.py → clay_inference.py → ingest_clay.py<br/>Clay (Sentinel-2 scenes, GPU VM)"]
+    GRID --> LAB["zonal_severity_a480.py<br/>MTBS labels per tile"]
+    AE & TE & CL & LAB --> AN["analysis<br/>severity_a480 · extent_a480 · block_cv<br/>beyond_ndvi · held_out · fire_year_a480<br/>recovery_a480 · scale_240"]
+    AN --> TAB["results_table.py<br/>every poster number, self-checked"]
 ```
 
-## From fire perimeter to tiles
+- **Training-free:** `severity_a480.py` (r with spatial block-bootstrap CIs), `extent_a480.py` (AUC).
+- **Trained:** `block_cv.py` turns each embedding's change (after − before) into principal components and fits a ridge regression, scored leave-one-fire-out and with spatial block cross-validation. `beyond_ndvi.py` compares an index alone with the index plus the embedding's change.
+- **Held-out and stress-test fires:** `held_out.py`, run once per set; it refuses to overwrite a finished run.
 
-![From perimeter to 500 m tiles](assets/tile_grid.png)
-
-*Regenerate with `python src/analysis/plot_tile_grid.py`.*
-
-1. **Perimeter.** `create_fire_geos.py` pulls one fire's polygon out of the MTBS shapefile and writes `{fire}_perimeter.geojson`. It also writes a bbox buffered 2 km, which is used **only** to decide which TESSERA tiles to download — not for the analysis grid.
-2. **Grid.** Each extractor lays a regular 500 m grid whose origin is the lower-left corner of the perimeter's bounding box, then keeps every cell that **touches** the perimeter. Edge cells are therefore partly outside the fire. `tile_id = {fire}_500_{col}_{row}`.
-3. **Aggregate.** All native pixels falling in a cell are reduced to one value per cell: the per-dimension median of the embedding vectors, the median NDVI, the median dNBR/RdNBR, and the modal dnbr6 class.
-
-```
-one 500 m tile
-┌──────────────────────────────┐
-│ 50 × 50 = 2,500  10 m pixels │  AlphaEarth, TESSERA  → median → 1 vector
-│ ~17 × 17 ≈ 278   30 m pixels │  Landsat NDVI, MTBS   → median / mode → 1 value
-└──────────────────────────────┘
-```
-
-| Layer | Native pixel | Pixels per 500 m tile | Values | Time step | Aggregation |
-|---|---|---|---|---|---|
-| AlphaEarth | 10 m | 2,500 | 64-d, unit length | annual | median (GEE `reduceRegions`, `scale=10`) |
-| TESSERA | 10 m | 2,500 | 128-d | annual | median of non-zero pixels |
-| Clay (planned) | 10 m input; one token per patch | ~39 at 80 m patches | model-dependent | per scene | not yet implemented |
-| NDVI (Landsat 8/9) | 30 m | ~278 | 1 | Jun–Sep median | median (`scale=30`) |
-| MTBS dNBR / RdNBR / dnbr6 | 30 m | ~278 | 1 | per fire | median; mode for dnbr6 |
-
-Clay's patch size should be checked against the model card before relying on the 80 m figure.
-
-## Known issues
-
-- **TESSERA uses a different grid.** AlphaEarth, NDVI and MTBS share the degree-based grid. TESSERA's grid is in UTM metres. The same `tile_id` covers a different footprint in each: median offset is 136–656 m depending on the fire, up to 2.5 km on Dixie. `zonal_severity.py` takes its grid from the AlphaEarth parquet, so TESSERA results are currently compared against severity from shifted footprints. Fix pending: a single shared grid in `utils.py`.
-- **No unburned controls outside the perimeter.** Only cells touching the perimeter are kept, so "unburned" means MTBS class *Unburned to Low* inside the fire.
-- `src/run_rq1.py` is a stub. Run the steps individually.
-
-## Running the pipeline
-
-Run from the project root; analysis scripts resolve `data/` and `results/` against the working directory.
+## Reproducing
 
 ```shell
-poetry install --with dev
-
-# 0 · Geometry
-python src/data/create_fire_geos.py
-
-# 1 · Ingest — AlphaEarth (GEE → Drive; download exports into data/raw/alphaearth/)
-python src/data/extract_ae_embeddings.py camp_fire
-python src/data/ingest_alphaearth.py --input-dir data/raw/alphaearth --output-dir data/processed/alphaearth
-
-# 1 · Ingest — TESSERA on the a480 grid (streamed; no tile downloads)
-python src/data/extract_tessera_embeddings.py --staging --check-tile auto   # → data/interim/a480_staging/tessera/
-python src/analysis/check_a480.py --staging                                 # then copy into data/processed/tessera/
-
-# 1 · Ingest — NDVI (GEE → Drive; download exports into data/raw/ndvi/)
-python src/data/export_ndvi.py --fire camp_fire
-python src/data/ingest_ndvi.py --input-dir data/raw/ndvi --output-dir data/processed/ndvi
-
-# 2 · Labels (MTBS severity rasters go in data/raw/mtbs_fire_severity/{event_id}/)
-python src/analysis/zonal_severity.py --all
-
-# 3 · Analysis
-python src/analysis/cosine_distance.py --all --model alphaearth --sensitivity
-python src/analysis/correlate.py --all --model alphaearth tessera
-python src/analysis/recovery_trajectory.py --all --model alphaearth tessera
-python src/analysis/recovery_comparison.py --all --model alphaearth tessera --plot --by-severity
-python src/analysis/visualize.py
+poetry install                     # Python 3.12+
+eval $(poetry env activate)
 ```
 
-Every analysis step caches its output and skips work that already exists; pass `--force` to recompute.
+Before running anything:
+
+- **Data is not in the repo.** `data/` and `results/` are gitignored. Set `DATA_ROOT` in `src/constants.py` to your own folder (it is hard-coded to the author's machines for now).
+- **Earth Engine:** AlphaEarth, Landsat NDVI and the Sentinel-2 indices are exported through Google Earth Engine to Google Drive. Set `GEE_PROJECT` in `src/constants.py` to your own project and authenticate with `earthengine authenticate`.
+- **MTBS:** download the perimeter shapefile and each fire's severity bundle into `data/raw/` (paths in `src/constants.py`).
+- **Clay** needs a GPU. `scripts/clay-vm` creates a Google Cloud VM with a 6-hour hard stop; it costs money.
+- **TESSERA** streams with no downloads or cloud account.
+
+Run every script from the repo root. The main steps (each defaults to the five study fires):
+
+```shell
+python src/data/create_fire_geos.py                       # perimeters + 2 km boxes
+python src/grid.py                                        # 480 m grid per fire
+python src/data/export_a480.py && python src/data/ingest_a480.py --download   # AlphaEarth + NDVI via GEE
+python src/data/extract_tessera_embeddings.py             # TESSERA
+python src/analysis/zonal_severity_a480.py                # MTBS labels per tile
+python src/analysis/severity_a480.py                      # severity r → results/severity_a480/
+python src/analysis/extent_a480.py                        # extent AUC → results/extent_a480/
+python src/analysis/block_cv.py --product alphaearth      # trained models
+python src/analysis/beyond_ndvi.py                        # beyond-an-index test
+python src/analysis/results_table.py                      # every poster number, self-checked
+```
+
+[`CLAUDE.md`](CLAUDE.md) lists every command with its options, including Clay, the held-out and stress-test runs, the fire-year pairs and the 240 m comparison. [`docs/gotchas.md`](docs/gotchas.md) lists the pitfalls that cost time.
+
+## How the work was run
+
+- **Decisions** that shape results have a record in [`docs/decisions/`](docs/decisions/) (23 so far): the grid, label rules, metrics, which fires, and what each test expects, written and accepted before the run.
+- **Held-out and stress-test fires** were chosen by written criteria and scored once, after the methods were fixed.
+- **Glossary:** [`docs/glossary.md`](docs/glossary.md).
+
+## Limits
+
+- Ten fires, three of them grass or shrub. Grass-fire results are per fire; Marshall has too few tiles for a confidence interval.
+- MTBS is itself an estimate. At all three grass fires it is an initial assessment made from scenes close to the fire, while the images used here are summers a year or more later.
+- Three of many foundation models, at one tile size (480 m; 240 m checked for the ranking only).
+- AlphaEarth and TESSERA are annual, so a fire's own year mixes before and after.
+- Recovery is one fire (Camp).
+
+## Credits
+
+Data: MTBS (USGS and US Forest Service); Landsat 8/9 (USGS) and Sentinel-2 (ESA Copernicus) via Google Earth Engine; AlphaEarth Foundations satellite embeddings (Google DeepMind); TESSERA (University of Cambridge); Clay v1.5 (Clay Foundation); US Census state boundaries.
+
+Eshan Prashar, University of Chicago. To cite: Prashar, E. (2026). *Do Earth Embeddings See Fire? An Open Benchmark of Multi-Sensor Foundation Models for Wildfire.* AGU26 Annual Meeting, NH52D-02.
+
+MIT License; see [`LICENSE`](LICENSE).
