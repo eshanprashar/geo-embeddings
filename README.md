@@ -136,6 +136,36 @@ python src/analysis/results_table.py                      # every poster number,
 - AlphaEarth and TESSERA are annual, so a fire's own year mixes before and after.
 - Recovery is one fire (Camp).
 
+## References
+
+Papers I read while designing this work, and what each one meant for it.
+
+**The three embeddings**
+- Brown, C. F., et al. (2025). AlphaEarth Foundations: An embedding field model for accurate and efficient global mapping from sparse label data. [arXiv:2507.22291](https://arxiv.org/abs/2507.22291). NLCD land cover is among AlphaEarth's training targets, so my next recovery check uses tree cover rather than land cover.
+- Feng, Z., et al. (2025). TESSERA: Temporal Embeddings of Surface Spectra for Earth Representation and Analysis. [arXiv:2506.20380](https://arxiv.org/abs/2506.20380). Includes a burned-area test with MTBS labels in two California regions.
+- Clay v1.5: [Clay Foundation model and documentation](https://github.com/Clay-foundation/model). No paper; I ran the model on Sentinel-2 scenes I chose.
+
+**Embeddings and wildfire**
+- Knezevic, J., Atzberger, C., Feng, Z., Pellegrini, A. F. A., Keshav, S., & Coomes, D. (2026). Annual Earth-observation embeddings encode wildfire disturbance and support simplified burned area mapping. [arXiv:2609.25731](https://arxiv.org/abs/2609.25731). They find TESSERA's fire-year embedding separates burned from unburned best. That led to my fire-year test, which scores severity in before-and-after pairs instead.
+- Stark, P., Sopasakis, A., & Hall, O. (2026). When local gains fail to transfer: Frozen Earth-observation embeddings across wildfires. [arXiv:2609.34602](https://arxiv.org/abs/2609.34602). Embeddings beat spectral indices within a fire but lose more on a held-out fire; the question my held-out fires ask for severity.
+- Young, R., & Keshav, S. (2026). Earth embeddings are decomposable records of the land surface. [arXiv:2610.32617](https://arxiv.org/abs/2610.32617). Burn features against a dNBR reference at Dixie and three other California fires.
+- Crennen, Z., Hadinata, P. N., Atchley, A., Gallagher, M., & Linn, R. (2026). Detecting Prescribed Fire with AlphaEarth Foundations Embeddings. [arXiv:2612.00313](https://arxiv.org/abs/2612.00313). Detection was weaker in marsh and grassland and for growing-season burns, as I find on grass fires.
+- Kamran, H., Kamran Habibkhani, H., & Dorrani, A. (2026). Reusable Change Signal: An Outcome-Blind Audit of Annual Earth Embeddings. [NeurIPS 2026 REO-2 workshop](https://neurips.cc/virtual/2026/157096). AlphaEarth change against Sentinel-2 dNBR and dNDVI.
+- Seydi, S. T. (2025). Deep Learning-Based Burned Area Mapping Using Bi-Temporal Siamese Networks and AlphaEarth Foundation Datasets. [arXiv:2509.07852](https://arxiv.org/abs/2509.07852).
+- Zhuang, Y., Hobeichi, S., Shi, P., & Huang, F. (2026). Evaluating AlphaEarth Foundations Embeddings for Wildfire Susceptibility Mapping. [arXiv:2608.12663](https://arxiv.org/abs/2608.12663).
+- Berg, A., & Leyk, S. (2026). Using Foundation Model Embeddings to Map Colorado's Built Hazard Interface for Wildfire: A Case Study in Scale. Clay embeddings for structure-level wildfire exposure in Colorado.
+- Szwarcman, D., et al. (2024). Prithvi-EO-2.0: A Versatile Multi-Temporal Foundation Model for Earth Observation Applications. [arXiv:2412.02732](https://arxiv.org/abs/2412.02732). Includes a burn-intensity dataset with BAER labels at western US fires.
+
+**Methods**
+- Stewart, A. J., Fang, H., Corley, I. A., & Zhu, X. X. (2026). Earth Embeddings. [arXiv:2608.03410](https://arxiv.org/abs/2608.03410). A survey. Its table of published Clay products (2.56 km per embedding or coarser, 2024 onward) is why I ran Clay myself.
+- Corley, I., Robinson, C., Becker-Reshef, I., & Lavista Ferres, J. M. (2026). From Pixels to Patches: Pooling Strategies for Earth Embeddings. [arXiv:2603.02080](https://arxiv.org/abs/2603.02080). Informed the per-tile statistics I keep (mean, std, min and max per dimension).
+- Robinson, C., & Corley, I. (2026). [Compressing Earth Embeddings, pt. 3: DeltaBit](https://geospatialml.com/posts/change-detection/) (blog post). Change detection from embedding differences.
+- Roberts, D. R., et al. (2017). Cross-validation strategies for data with temporal, spatial, hierarchical, or phylogenetic structure. *Ecography* 40: 913–929. The basis for my spatial block cross-validation.
+
+**Fire data and baselines**
+- Klimas, K. B., Yocom, L. L., Murphy, B. P., David, S. R., Belmont, P., Lutz, J. A., DeRose, R. J., & Wall, S. A. (2025). A machine learning model to predict wildfire burn severity for pre-fire risk assessments, Utah, USA. *Fire Ecology* 21: 8. [doi:10.1186/s42408-024-00346-z](https://doi.org/10.1186/s42408-024-00346-z). The hand-engineered baseline for my planned pre-fire prediction experiment.
+- Long, T., et al. (2019). 30 m resolution global annual burned area mapping based on Landsat images and Google Earth Engine. *Remote Sensing* 11: 489. GABAM, an existing burned-area product.
+
 ## Credits
 
 Data: MTBS (USGS and US Forest Service); Landsat 8/9 (USGS) and Sentinel-2 (ESA Copernicus) via Google Earth Engine; AlphaEarth Foundations satellite embeddings (Google DeepMind); TESSERA (University of Cambridge); Clay v1.5 (Clay Foundation); US Census state boundaries.
