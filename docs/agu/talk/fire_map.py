@@ -1,9 +1,9 @@
 """Map of the ten fires for the AGU26 talk and poster: MTBS perimeters over the western US states.
 
 Run from the repo root:
-    poetry run python docs/agu/talk/fire_map.py <cb_2018_us_state_20m.shp> [out.png] [label font size]
+    poetry run python docs/agu/talk/fire_map.py <cb_2018_us_state_20m.shp> [out.png] [label font size] [dpi]
 
-The poster (#34) uses font size 14: docs/agu/poster/img/fire_map.png.
+The poster (#34) uses font size 14 at 320 dpi (about 310 dpi printed): docs/agu/poster/img/fire_map.png.
 
 States: US Census cartographic boundary file cb_2018_us_state_20m (public). Perimeters:
 data/raw/fire_perimeters/{fire}_perimeter.geojson (create_fire_geos.py). Equal-area CONUS Albers (EPSG:5070),
@@ -38,7 +38,7 @@ FIRES = {
 WEST = {"WA", "OR", "CA", "NV", "ID", "MT", "WY", "UT", "AZ", "CO", "NM"}
 
 
-def main(states_shp: str, out: str, fs: float = 9.5) -> None:
+def main(states_shp: str, out: str, fs: float = 9.5, dpi: int = 250) -> None:
     for f in Path.home().glob("Library/Fonts/Montserrat-*.ttf"):
         font_manager.fontManager.addfont(str(f))
     plt.rcParams["font.family"] = "Montserrat"
@@ -60,11 +60,11 @@ def main(states_shp: str, out: str, fs: float = 9.5) -> None:
     handles = [Line2D([], [], marker="o", ls="", mfc=FOREST, mec="white", ms=8, label="Forest fire"),
                Line2D([], [], marker="s", ls="", mfc=GRASS, mec="white", ms=8, label="Grass and shrub fire")]
     ax.legend(handles=handles, loc="lower left", frameon=False, fontsize=fs, labelcolor=INK)
-    fig.savefig(out, dpi=250, bbox_inches="tight", pad_inches=0.05)
+    fig.savefig(out, dpi=dpi, bbox_inches="tight", pad_inches=0.05)
     print(f"wrote {out}")
 
 
 if __name__ == "__main__":
     here = Path(__file__).resolve().parent
     main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else str(here / "img/fire_map.png"),
-         float(sys.argv[3]) if len(sys.argv) > 3 else 9.5)
+         float(sys.argv[3]) if len(sys.argv) > 3 else 9.5, int(sys.argv[4]) if len(sys.argv) > 4 else 250)

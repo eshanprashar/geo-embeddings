@@ -1,0 +1,8 @@
+{
+"type": "FeatureCollection",
+"name": "woolsey_fire_bbox",
+"crs": { "type": "name", "properties": { "name": "urn:ogc:def:crs:OGC:1.3:CRS84" } },
+"features": [
+{ "type": "Feature", "properties": { }, "geometry": { "type": "Polygon", "coordinates": [ [ [ -118.622610423947322, 33.991882699255676 ], [ -118.627808387966837, 34.263436766361053 ], [ -119.023946545055892, 34.257534061253303 ], [ -119.017485511177128, 33.986039577149135 ], [ -118.622610423947322, 33.991882699255676 ] ] ] } }
+]
+}

@@ -1,0 +1,8 @@
+{
+"type": "FeatureCollection",
+"name": "shovel_creek_fire_bbox",
+"crs": { "type": "name", "properties": { "name": "urn:ogc:def:crs:OGC:1.3:CRS84" } },
+"features": [
+{ "type": "Feature", "properties": { }, "geometry": { "type": "Polygon", "coordinates": [ [ [ -116.619217860641825, 45.837383962191936 ], [ -116.616588821251426, 46.218938865911532 ], [ -117.006977166406273, 46.21958157112379 ], [ -117.006929322764393, 45.838018215214099 ], [ -116.619217860641825, 45.837383962191936 ] ] ] } }
+]
+}

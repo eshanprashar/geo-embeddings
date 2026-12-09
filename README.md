@@ -1,6 +1,6 @@
 # Do Earth embeddings see fire?
 
-An open benchmark of multi-sensor foundation models for wildfire: **AlphaEarth** (Google DeepMind), **TESSERA v1.1** (University of Cambridge) and **Clay v1.5** (Clay Foundation), scored against the US burn-severity record (**MTBS**) at ten western US fires, side by side with a simple greenness index (**Landsat ΔNDVI**).
+A comparative analysis of multi-sensor foundation models for wildfire: **AlphaEarth** (Google DeepMind), **TESSERA v1.1** (University of Cambridge) and **Clay v1.5** (Clay Foundation), scored against the US burn-severity record (**MTBS**) at ten western US fires, side by side with a simple greenness index (**Landsat ΔNDVI**).
 
 Presented at AGU26 as GeoBurst talk **NH52D-02** (Friday 11 Dec 2026, 10:35 PST, Moscone Center 2 South) with a poster. Slides: [`docs/agu/talk/`](docs/agu/talk/) · poster: [`docs/agu/poster/`](docs/agu/poster/).
 
@@ -24,9 +24,9 @@ Every test runs Landsat ΔNDVI (June–September median) beside the embeddings a
 |---|---|---|
 | 1 | Does embedding change track burn severity? | Yes on forest fires (seven-fire median r 0.84–0.88), weakly on grass fires. Landsat ΔNDVI tracks it more closely (0.97). |
 | 2 | Does it separate burned from unburned ground? | Yes, at every fire: median AUC 0.94–0.98 on forest fires (ΔNDVI 0.99). On grass fires, where ΔNDVI scores 0.58 (Marshall) and 0.60 (Shovel Creek), the embeddings score 0.77–0.87. Shovel Creek was a test with rules set in advance: all three beat ΔNDVI by 0.17–0.20. |
-| 3 | Trained on five fires, does it predict severity on fires it has never seen? | Yes: r 0.93–0.995 on three held-out fires (ΔNDVI alone 0.95–0.99). Only Clay also gets the dNBR values right (slope 0.96–0.99; the others 0.62–0.78). |
-| 4 | Does it add anything a spectral index doesn't? | Over greenness, Clay adds a little at all four forest study fires (Δr 0.01–0.03). Over a shortwave-infrared index from the same Sentinel-2 scenes (ΔNBR), no embedding adds to severity. On grass extent at Marshall, AlphaEarth and TESSERA still lead that index (0.87 and 0.85 vs 0.77; one fire, no interval). |
-| 5 | Does when you look matter? | Yes. Using the fire-year annual embedding as "after" lowers r by up to 0.49, more than switching models does (largest gap between two models at any fire: 0.21). Clay's image dates decide which severity map it agrees with. |
+| 3 | Trained on five fires, does it predict severity on fires it has never seen? | Yes: all four rank the tiles well (r 0.93–0.995; ΔNDVI alone 0.95–0.99). Clay also gets the dNBR values right (R² 0.92–0.99, slope 0.96–0.99); the others' predictions are squeezed toward the middle (slope 0.62–0.78). |
+| 4 | Does it add anything a spectral index doesn't? | Over greenness, Clay adds a little at all four forest study fires (Δr 0.01–0.03). Over a shortwave-infrared index from the same Sentinel-2 scenes (ΔNBR), no embedding adds to severity. That test leaves little room: the target, MTBS dNBR, is itself a shortwave-infrared index. Measuring what an embedding adds beyond its imagery needs targets not built from the same bands, such as field-plot severity (CBI), building damage or recovery. |
+| 5 | Does when you look matter? | Yes. Using the fire-year annual embedding as "after" lowers r by up to 0.49, more than switching models does (largest gap between two models at any fire: 0.21). For Clay at Camp, images from weeks after the fire match the severity maps made then; summer images match MTBS, made a year later. |
 | 6 | How fast does a burned forest recover? | Slowly. At Camp, six years on, high-severity tiles have closed 38–62% of their 2019 gap. One fire: a first look. |
 | 7 | Does tile size change the answer? | No. The ranking of the three embeddings holds at 240 m; leads move by at most 0.03. |
 | 8 | So which one should you use? | No single winner. A spectral index where greenness works (forest severity); embeddings where it fails (grass extent); Clay when the image date or the predicted values matter. |
