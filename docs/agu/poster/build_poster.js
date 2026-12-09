@@ -65,9 +65,9 @@ const axisFont = { catAxisLabelFontFace: "Montserrat", valAxisLabelFontFace: "Mo
 s.addImage({ path: "img/header.png", x: 0, y: 0, w: W, h: 3.6, objectName: "header band" });
 txt("Do Earth embeddings see fire?", { x: M, y: 0.4, w: 27, h: 1.35, fontFace: THEME.headFontFace, fontSize: 84, color: HEX.white, valign: "middle" });
 txt("An open benchmark of multi-sensor foundation models for wildfire", { x: M, y: 1.78, w: 27, h: 0.7, fontFace: SEMI, fontSize: 36, color: HEX.white, valign: "middle" });
-txt([{ text: "Eshan Prashar  ·  University of Chicago", options: { color: HEX.white } },
+txt([{ text: "Eshan Prashar  ·  University of Chicago  ·  eshanprashar@uchicago.edu  ·  prashareshan@gmail.com", options: { color: HEX.white } },
      { text: "      NH52D-02  ·  GeoBurst talk, Fri 11 Dec, 10:35 PST, Moscone Center 2 South", options: { color: HEX.yellow } }],
-  { x: M, y: 2.62, w: 28, h: 0.6, fontSize: 24, valign: "middle" });
+  { x: M, y: 2.62, w: 28.4, h: 0.6, fontSize: 20, valign: "middle" });
 {
   const qx = 29.55, qy = 0.3, qs = 2.65;
   box(qx, qy, qs, qs, HEX.white, "QR card", 0.12);
