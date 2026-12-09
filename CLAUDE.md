@@ -102,6 +102,7 @@ geo-embeddings/
 │   ├── gotchas.md                   # Known pitfalls and fixes
 │   ├── glossary.md                  # Project jargon: fire science, data, engineering, modeling, business
 │   ├── agu/talk/                    # Master talk deck (#35): build.js (pptxgenjs) → agu26_talk.pptx; figure scripts (fire_map, scatter, greenness_fails, motif) → img/
+│   ├── agu/poster/                  # AGU26 poster, 36 × 24 in (#34): build_poster.js (reuses the deck's pptxgenjs and theme) → agu26_poster.pptx; marshall_poster.py, motif.py → img/
 │   └── papers/                      # Reference papers (gitignored)
 │
 ├── src/                             # Scripts (run directly, not a package)
@@ -273,6 +274,9 @@ python src/analysis/marshall_label_date.py                              # #118 (
 python src/analysis/held_out.py --predictions                           # #130 (014 exception, user OK 2026-12-04): refit the held-out severity models, reproduce trained.csv to 1e-9, then per-tile predictions + slopes → results/held_out_predictions/
 cd docs/agu/talk && npm install && node build.js                         # master talk deck → agu26_talk.pptx (#35); render: FONTCONFIG_FILE=fonts.conf soffice --headless --convert-to pdf agu26_talk.pptx
 poetry run python docs/agu/talk/greenness_fails.py <cb_2018_us_state_20m.shp>   # appendix figures: grass-fire map, Marshall tile ranks (reproduces #133's AUCs)
+poetry run python docs/agu/talk/fire_map.py <states.shp> docs/agu/poster/img/fire_map.png 14   # poster fire map (larger labels)
+poetry run python docs/agu/poster/marshall_poster.py                     # poster Marshall extent maps (reproduces results/extent_a480 AUCs)
+cd docs/agu/poster && python3 motif.py && node build_poster.js          # AGU26 poster, 36 × 24 in (#34) → agu26_poster.pptx; print PDF: FONTCONFIG_FILE=$PWD/../talk/fonts.conf soffice --headless --convert-to pdf --outdir render agu26_poster.pptx
 python src/analysis/results_table.py                                     # every poster number, read from results/ → results/poster_table/results_long.csv + results_wide.md; self-check (--check re-checks only). Writes the SHARED table: test with --out-dir <scratch>
 python src/analysis/results_table.py --baseline OLD/results_long.csv    # also require every row of an earlier table to be unchanged byte for byte
 # 240 m level (#104, decision 018): every script defaults to 480 m and is unchanged there; --level 240 writes *_a240 files beside the a480 ones

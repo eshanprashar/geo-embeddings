@@ -1,7 +1,9 @@
 """Map of the ten fires for the AGU26 talk and poster: MTBS perimeters over the western US states.
 
 Run from the repo root:
-    poetry run python docs/agu/talk/fire_map.py <cb_2018_us_state_20m.shp> [out.png]
+    poetry run python docs/agu/talk/fire_map.py <cb_2018_us_state_20m.shp> [out.png] [label font size]
+
+The poster (#34) uses font size 14: docs/agu/poster/img/fire_map.png.
 
 States: US Census cartographic boundary file cb_2018_us_state_20m (public). Perimeters:
 data/raw/fire_perimeters/{fire}_perimeter.geojson (create_fire_geos.py). Equal-area CONUS Albers (EPSG:5070),
@@ -36,7 +38,7 @@ FIRES = {
 WEST = {"WA", "OR", "CA", "NV", "ID", "MT", "WY", "UT", "AZ", "CO", "NM"}
 
 
-def main(states_shp: str, out: str) -> None:
+def main(states_shp: str, out: str, fs: float = 9.5) -> None:
     for f in Path.home().glob("Library/Fonts/Montserrat-*.ttf"):
         font_manager.fontManager.addfont(str(f))
     plt.rcParams["font.family"] = "Montserrat"
@@ -49,19 +51,20 @@ def main(states_shp: str, out: str) -> None:
         col = FOREST if group == "forest" else GRASS
         g.plot(ax=ax, color=col, edgecolor=col, linewidth=0.6)
         c = g.geometry.union_all().centroid
-        ax.plot(c.x, c.y, marker="o" if group == "forest" else "s", ms=5, mfc=col, mec="white", mew=0.8, zorder=5, alpha=0.9)
+        ax.plot(c.x, c.y, marker="o" if group == "forest" else "s", ms=5 * fs / 9.5, mfc=col, mec="white", mew=0.8, zorder=5, alpha=0.9)
         tx, ty = c.x + dx * 1000, c.y + dy * 1000
-        ax.annotate(label, (c.x, c.y), (tx, ty), fontsize=9.5, color=INK, ha="left", va="center",
+        ax.annotate(label, (c.x, c.y), (tx, ty), fontsize=fs, color=INK, ha="left", va="center",
                     arrowprops=dict(arrowstyle="-", color=INK2, lw=0.6, shrinkA=0, shrinkB=4), zorder=6)
     ax.set_axis_off()
     ax.set_aspect("equal")
     handles = [Line2D([], [], marker="o", ls="", mfc=FOREST, mec="white", ms=8, label="Forest fire"),
                Line2D([], [], marker="s", ls="", mfc=GRASS, mec="white", ms=8, label="Grass and shrub fire")]
-    ax.legend(handles=handles, loc="lower left", frameon=False, fontsize=9.5, labelcolor=INK)
+    ax.legend(handles=handles, loc="lower left", frameon=False, fontsize=fs, labelcolor=INK)
     fig.savefig(out, dpi=250, bbox_inches="tight", pad_inches=0.05)
     print(f"wrote {out}")
 
 
 if __name__ == "__main__":
     here = Path(__file__).resolve().parent
-    main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else str(here / "img/fire_map.png"))
+    main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else str(here / "img/fire_map.png"),
+         float(sys.argv[3]) if len(sys.argv) > 3 else 9.5)
