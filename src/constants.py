@@ -2,15 +2,53 @@ import os
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
-# Auto-detect environment
+# Settings (README, "Reproducing"). Each comes from an environment variable or from a `.env` file
+# (KEY=VALUE lines, gitignored) at the root of the main checkout; a real environment variable wins.
+#   GEO_EMBEDDINGS_DATA_ROOT  folder holding raw/, interim/, processed/ (default: <main checkout>/data)
+#   GEE_PROJECT               your Google Earth Engine cloud project (needed by the GEE export scripts)
 # ---------------------------------------------------------------------------
-_HOME = Path.home()
-if _HOME == Path("/home/eshan23"):
-    ENV = "vm"
-    DATA_ROOT = Path("/home/eshan23/geo-embeddings/data")
-else:
-    ENV = "local"
-    DATA_ROOT = Path("/Users/eshan23/Documents/UChicago Local/coding/alphaearth/geo-embeddings/data")
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _main_checkout(repo: Path) -> Path:
+    """The main checkout of this repo. A git worktree's `.git` is a file pointing into the main
+    checkout's `.git/worktrees/<name>`, so every worktree shares the main checkout's data/ (and .env)."""
+    git = repo / ".git"
+    if git.is_file():
+        line = git.read_text().strip()
+        if line.startswith("gitdir:"):
+            gitdir = Path(line.split(":", 1)[1].strip())
+            if not gitdir.is_absolute():
+                gitdir = (repo / gitdir).resolve()
+            if gitdir.parent.name == "worktrees":
+                return gitdir.parents[2]
+    return repo
+
+
+MAIN_CHECKOUT = _main_checkout(REPO_ROOT)
+
+
+def _read_env_file(path: Path) -> dict[str, str]:
+    if not path.is_file():
+        return {}
+    out = {}
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            out[key.strip()] = value.strip().strip("'\"")
+    return out
+
+
+_ENV_FILE = _read_env_file(MAIN_CHECKOUT / ".env")
+
+
+def setting(key: str, default: str | None = None) -> str | None:
+    """A setting from the environment, else the main checkout's .env, else `default`."""
+    return os.environ.get(key) or _ENV_FILE.get(key) or default
+
+
+DATA_ROOT = Path(setting("GEO_EMBEDDINGS_DATA_ROOT", str(MAIN_CHECKOUT / "data"))).expanduser()
 
 # ---------------------------------------------------------------------------
 # Source file paths
@@ -27,7 +65,7 @@ INTERIM_DIR = DATA_ROOT / "interim"
 # ---------------------------------------------------------------------------
 # Google Earth Engine — AlphaEarth
 # ---------------------------------------------------------------------------
-GEE_PROJECT = 'taxi-trips-carto'
+GEE_PROJECT = setting("GEE_PROJECT")  # None: Earth Engine falls back to your default project
 COLLECTION_ID = "GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL"
 EMBEDDING_BANDS = [f"A{i:02d}" for i in range(64)]  # A00 through A63
 AE_NUM_BANDS = 64

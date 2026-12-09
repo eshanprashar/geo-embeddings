@@ -86,7 +86,7 @@ Durable state lives in GitHub and in repo files, never only in a chat.
 ```
 geo-embeddings/
 ├── CLAUDE.md                        # This file
-├── README.md                        # Project overview, data flow, tile grid figure
+├── README.md                        # Public front page: question, findings, fires, products, grid, pipeline, reproducing
 ├── LICENSE                          # MIT License
 ├── pyproject.toml / poetry.lock     # Poetry dependencies
 ├── .github/ISSUE_TEMPLATE/task.md   # Issue template (one issue = one session)
@@ -140,7 +140,7 @@ geo-embeddings/
 │       ├── recovery_comparison.py   # RQ3: embedding vs NDVI recovery, by severity (legacy 500 m)
 │       ├── marshall_label_date.py   # Marshall label-date S2 ΔNDVI / ΔNBR (MTBS's 10 Mar 2019 / 14 Mar 2022 scenes) vs Landsat ΔNDVI, July s2a and the embeddings, extent AUC + severity r, no CI (#118, talk only) → results/marshall_label_date/
 │       ├── recovery_a480.py         # Camp recovery teaser on a480 (decision 022): distance from 2018 (AE, TESSERA) and NDVI loss 2019–2024 by severity class vs controls → results/recovery_a480/ + assets/poster/recovery_camp_fire.png
-│       ├── plot_tile_grid.py        # README figure: perimeter → tiles
+│       ├── plot_tile_grid.py        # legacy 500 m figure: perimeter → tiles (assets/tile_grid.png)
 │       ├── plot_canonical_grid.py   # Decision 001 figure: a480 grid over MTBS
 │       ├── held_out.py              # Held-out fires (decisions 014, 017): train on the five, test once; training-free, trained, beyond NDVI, replication readout → results/held_out/; `--fire-set stress`: stress-test fires (019), training-free extent vs ΔNDVI → results/stress_fires/; `--predictions`: per-tile held-out severity predictions after a check against trained.csv (#130) → results/held_out_predictions/
 │       ├── clay_event_camp.py       # Event-timed Clay pair vs summer pair at Camp: severity r, extent AUC, control contrast, poster panel (decision 016)
@@ -308,7 +308,7 @@ python src/analysis/scale_240.py --tier2 --models clay ndvi+clay         # Clay'
 |------|---------|
 | `docs/plans/2026-12-conference.md` | Active workplan: scope, workstreams, timeline, pending decisions |
 | `docs/gotchas.md` | Known pitfalls (read before data work) |
-| `src/constants.py` | `FIRES` (the five), `HELD_OUT_FIRES` (014), `ALL_FIRES`, all path/model/grid constants (incl. `DATA_ROOT`, `INTERIM_DIR`, `EXPECTED_N_PIXELS`) |
+| `src/constants.py` | `FIRES` (the five), `HELD_OUT_FIRES` (014), `ALL_FIRES`, all path/model/grid constants (incl. `DATA_ROOT`, `INTERIM_DIR`, `EXPECTED_N_PIXELS`); settings `GEO_EMBEDDINGS_DATA_ROOT` and `GEE_PROJECT` from the environment or the main checkout's gitignored `.env` (`.env.example`), `DATA_ROOT` defaulting to the main checkout's `data/` from any worktree |
 | `src/utils.py` | `get_utm_epsg()`, `pre_years()`, `post_years()`, `fire_year_pairs()` (primary, E−1→E0, E0→E+1; decision 002) |
 | `src/grid.py` | Canonical grid: `make_grid()`, `load_grid()`, `grid_to_crs()`, MTBS alignment check |
 | `src/run_rq1.py` | RQ1 orchestrator (Steps 1–4; legacy 500 m, see `severity_a480.py`) |
