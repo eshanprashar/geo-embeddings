@@ -163,7 +163,7 @@ pres.addSection({ title: "Opening" });
     { text: "Eshan Prashar  ·  University of Chicago", options: { fontSize: 15, breakLine: true } },
     { text: "NH52D-02  ·  GeoBurst talk  ·  Fri 11 Dec 2026, 10:35 PST  ·  Moscone Center, 2 South", options: { fontSize: 13, color: HEX.yellow } },
   ], { placeholder: "body" });
-  s.addNotes("Title. Abstract 2070739, paper NH52D-02, session NH52D (From Detection to Decision: Environmental and Societal Impacts of Disaster and Conflict in the Era of AI and New Earth Observation IV, GeoBurst), Friday 11 Dec 2026, 10:30–12:00 PST; this talk 10:35–10:40 PST, Moscone Center 2 South, in person. One line: we asked whether general-purpose embeddings of the land surface can map wildfire burn extent and severity, and compared them with a simple vegetation index.");
+  s.addNotes("Title. Abstract 2070739, paper NH52D-02, session NH52D (From Detection to Decision: Environmental and Societal Impacts of Disaster and Conflict in the Era of AI and New Earth Observation IV, GeoBurst), Friday 11 Dec 2026, 10:30–12:00 PST; this talk 10:35–10:40 PST, Moscone Center 2 South, in person. One line: I asked whether general-purpose embeddings of the land surface can map wildfire burn extent and severity, and compared them with a simple vegetation index.");
 }
 
 // ======================= 1b. The questions (agenda) =======================
@@ -209,13 +209,13 @@ pres.addSection({ title: "Opening" });
       fontFace: THEME.bodyFontFace, fontSize: 11.5, color: HEX.teal, valign: "middle", margin: [0.03, 0.1, 0.03, 0.1],
       border: { type: "none" }, objectName: "glossary " + (c + 1) });
   });
-  s.addNotes("Glossary, ordered so each term can use the ones before it. Tile → Albers (the grid's projection) → MTBS (whose projection and pixels we use) → dNBR (MTBS's measure) → severity (what dNBR stands for) → NDVI (our simple baseline) → foundation models → embeddings → cosine distance (how we compare two embeddings) → pre-fire / post-fire (which two). Pearson r and AUC are the two scores on the results slides.");
+  s.addNotes("Glossary, ordered so each term can use the ones before it. Tile → Albers (the grid's projection) → MTBS (whose projection and pixels I use) → dNBR (MTBS's measure) → severity (what dNBR stands for) → NDVI (my simple baseline) → foundation models → embeddings → cosine distance (how I compare two embeddings) → pre-fire / post-fire (which two). Pearson r and AUC are the two scores on the results slides.");
 }
 
 // ======================= 3. Setup =======================
 pres.addSection({ title: "Setup" });
 {
-  const s = content("What we did", "Setup");
+  const s = content("What I did", "Setup");
   const steps = [
     ["1", "Ten US fires, 2018–2022", "Camp (2018), Woolsey (2018), Creek (2020), Cameron Peak (2020), Dixie (2021), Schneider Springs (2021), Marshall (2021), Shovel Creek (2021), Hermits Peak (2022), Moose (2022). Seven forest, three grass and shrub."],
     ["2", "Measure embedding change", "For every 480 m tile: the cosine distance between the pre-fire and post-fire embedding, for each of the three models."],
@@ -269,9 +269,9 @@ pres.addSection({ title: "Setup" });
   const rows = [
     [PROD.ae, "AlphaEarth", "Google DeepMind", "Embedding, 64 numbers", "Sentinel-1 and -2, Landsat and more", "10 m", "One calendar year"],
     [PROD.tessera, "TESSERA v1.1", "Univ. of Cambridge", "Embedding, 128 numbers", "Sentinel-1 and -2", "10 m", "One calendar year"],
-    [PROD.clay, "Clay v1.5", "Clay Foundation", "Embedding, 1,024 numbers", "One Sentinel-2 scene", "80 m patches", "One date we choose (summer)"],
+    [PROD.clay, "Clay v1.5", "Clay Foundation", "Embedding, 1,024 numbers", "One Sentinel-2 scene", "80 m patches", "One date I choose (summer)"],
     [HEX.teal, "MTBS dNBR", "USGS · US Forest Service", "Severity label", "Landsat (Sentinel-2 at Woolsey)", "30 m", "Scenes ~1 year apart (extended) or weeks after the fire (initial)"],
-    [PROD.ndvi, "Landsat ΔNDVI", "Our baseline", "Greenness change", "Landsat 8 and 9", "30 m", "June–September median, same years as the embeddings"],
+    [PROD.ndvi, "Landsat ΔNDVI", "My baseline", "Greenness change", "Landsat 8 and 9", "30 m", "June–September median, same years as the embeddings"],
   ];
   const head = hdr.map(h => ({ text: h, options: { fontFace: "Montserrat Bold", bold: true, color: HEX.white, fill: { color: HEX.teal } } }));
   const body = rows.map((r, i) => r.slice(1).map((c, j) => ({ text: j === 0 ? [{ text: "■  ", options: { color: r[0] } }, { text: c }] : c,
@@ -281,10 +281,10 @@ pres.addSection({ title: "Setup" });
   card(s, M, 5.95, W - 2 * M, 0.75, "timing note");
   txt(s, [
     { text: "Why the time window matters  ", options: { fontFace: SEMI } },
-    { text: "AlphaEarth and TESSERA summarise a calendar year, so a mid-year fire falls inside one. Clay sees one image, so we pick its dates.", options: { color: HEX.ink2 } },
+    { text: "AlphaEarth and TESSERA summarise a calendar year, so a mid-year fire falls inside one. Clay sees one image, so I pick its dates.", options: { color: HEX.ink2 } },
   ], { x: M + 0.3, y: 5.95, w: W - 2 * M - 0.6, h: 0.75, fontSize: 12.5, valign: "middle" });
   source(s, "Decisions 003, 008, 010");
-  s.addNotes("The three embeddings and the two measures we compare against. Clay's 80 m patches: 8 × 8 Sentinel-2 pixels of 10 m. Clay's dates (recipe A, decision 003): one clear summer scene in the pre and post year, about a year apart, like MTBS's extended assessment. MTBS extended assessments use summer Landsat scenes about a year apart; initial assessments use scenes close to the fire (Marshall, Woolsey, Shovel Creek). Woolsey's MTBS label is from Sentinel-2 scenes.");
+  s.addNotes("The three embeddings and the two measures I compare against. Clay's 80 m patches: 8 × 8 Sentinel-2 pixels of 10 m. Clay's dates (recipe A, decision 003): one clear summer scene in the pre and post year, about a year apart, like MTBS's extended assessment. MTBS extended assessments use summer Landsat scenes about a year apart; initial assessments use scenes close to the fire (Marshall, Woolsey, Shovel Creek). Woolsey's MTBS label is from Sentinel-2 scenes.");
 }
 
 // ======================= 6. Setup details 2/2: fires =======================
@@ -465,7 +465,7 @@ pres.addSection({ title: "Results" });
   ]);
   whyPanel(s1, [
     ["Little to rank", "Inside Marshall and Shovel Creek, dNBR barely varies (SD 47 and 90, vs 155–206 on forest fires): almost all low or moderate."],
-    ["Label and images at different times", "MTBS mapped all three grass fires from scenes close to the fire (initial assessment); our images are summers a year or more later. At Marshall even ΔNDVI on the label's own March scenes fails (r −0.29): the grass was dormant. Clay images from weeks after the Camp Fire also track severity the wrong way on grass."],
+    ["Label and images at different times", "MTBS mapped all three grass fires from scenes close to the fire (initial assessment); my images are summers a year or more later. At Marshall even ΔNDVI on the label's own March scenes fails (r −0.29): the grass was dormant. Clay images from weeks after the Camp Fire also track severity the wrong way on grass."],
     ["Homes, not plants", "Marshall destroyed about 1,000 homes; dNBR measures burnt vegetation."],
   ]);
   source(s1, "Decisions 009, 011, 017, 019, 020, 023");
@@ -663,7 +663,7 @@ function takeaways(s, items, y) {
     s.addShape(pres.ShapeType.ellipse, { x: mid(i0) - 0.04, y: y - 0.04, w: 0.08, h: 0.08, fill: { color: col }, line: { type: "none" } });
     txt(s, label, { x: mid(i1) + 0.08, y: y - 0.12, w: 2.2, h: 0.24, fontSize: 9.5, color: col, fontFace: SEMI, valign: "middle" });
   };
-  arrow(0, 2, ty - 0.62, HEX.teal, "r₂: our pair");
+  arrow(0, 2, ty - 0.62, HEX.teal, "r₂: my pair");
   arrow(0, 1, ty - 0.32, HEX.coral, "r₁: fire year as “after”");
   // right: Δr per forest fire, ordered by share after ignition; two-line labels drawn under the plot
   const fires = [["Camp", "15%"], ["Creek", "32%"], ["Cameron Peak", "39%"], ["Schneider Springs", "41%"], ["Moose", "46%"], ["Dixie", "47%"], ["Hermits Peak", "74%"]];
@@ -688,7 +688,7 @@ function takeaways(s, items, y) {
     "The year choice moves r more than the choice of model (largest gap between two models at any fire: 0.21). Skip the fire year, for both.",
   ], 5.75);
   source(s, "Decisions 002, 021 · results/fire_year_a480, fire_year_new");
-  s.addNotes("Annual embeddings: a fire that starts mid-year sits inside the fire-year embedding (E0). The blend is a way to think about it, not a model: embeddings are not linear averages. r is scale-free, so a weaker burn signal lowers r only because ordinary year-to-year change (noise) stays the same size. r₂: our primary pair E−1→E+1 (Camp: 2018→2019, because its 2018 is 85% before ignition). r₁: E−1→E0 (fire year as 'after') or E0→E+1 ('before'). Δr = r₁ − r₂, Pearson, inside perimeter, one cross-pair tile set per fire, paired block-bootstrap CIs. 'After', AlphaEarth: Camp −0.49, Creek +0.05, Cameron Peak −0.40, Schneider Springs −0.37, Moose −0.34, Dixie +0.01, Hermits Peak −0.10; TESSERA −0.45, −0.20, −0.29, −0.20, −0.36, −0.31, −0.06. 'Before': TESSERA Creek −0.03, Cameron Peak +0.02, Schneider Springs −0.01, Dixie −0.04, Moose −0.05, Hermits Peak −0.17; AlphaEarth +0.09, −0.20, −0.06, −0.03, −0.10, −0.17. Held-out values pre-registered (decision 021, run once 3 Dec). 'TESSERA pays more than AlphaEarth' did NOT replicate: do not say TESSERA is more sensitive. Grass fires not shown: Woolsey (15%) AlphaEarth −0.29, TESSERA −0.20; Shovel Creek's initial label favours the fire year (+0.17, +0.33); Marshall 0.5%, no CI. Δr is a difference of two dependent correlations (same tiles, same dNBR); we use paired spatial block-bootstrap CIs rather than Steiger's test, which assumes independent tiles.");
+  s.addNotes("Annual embeddings: a fire that starts mid-year sits inside the fire-year embedding (E0). The blend is a way to think about it, not a model: embeddings are not linear averages. r is scale-free, so a weaker burn signal lowers r only because ordinary year-to-year change (noise) stays the same size. r₂: my primary pair E−1→E+1 (Camp: 2018→2019, because its 2018 is 85% before ignition). r₁: E−1→E0 (fire year as 'after') or E0→E+1 ('before'). Δr = r₁ − r₂, Pearson, inside perimeter, one cross-pair tile set per fire, paired block-bootstrap CIs. 'After', AlphaEarth: Camp −0.49, Creek +0.05, Cameron Peak −0.40, Schneider Springs −0.37, Moose −0.34, Dixie +0.01, Hermits Peak −0.10; TESSERA −0.45, −0.20, −0.29, −0.20, −0.36, −0.31, −0.06. 'Before': TESSERA Creek −0.03, Cameron Peak +0.02, Schneider Springs −0.01, Dixie −0.04, Moose −0.05, Hermits Peak −0.17; AlphaEarth +0.09, −0.20, −0.06, −0.03, −0.10, −0.17. Held-out values pre-registered (decision 021, run once 3 Dec). 'TESSERA pays more than AlphaEarth' did NOT replicate: do not say TESSERA is more sensitive. Grass fires not shown: Woolsey (15%) AlphaEarth −0.29, TESSERA −0.20; Shovel Creek's initial label favours the fire year (+0.17, +0.33); Marshall 0.5%, no CI. Δr is a difference of two dependent correlations (same tiles, same dNBR); I use paired spatial block-bootstrap CIs rather than Steiger's test, which assumes independent tiles.");
 }
 
 // ======================= 14. Timing: the dates of a single-image embedding =======================
@@ -696,12 +696,12 @@ function takeaways(s, items, y) {
   const s = content("When you look matters for single-image embeddings too", "5 · Timing");
   const LW = 5.5;
   setupBlock(s, M, 1.3, LW, [
-    "Clay embeds one image, so we choose its dates. Camp Fire, two Clay pairs: event-timed (6 Nov → 31 Dec 2018, around the fire) and summer (Jul 2018 → Jul 2019).",
+    "Clay embeds one image, so I choose its dates. Camp Fire, two Clay pairs: event-timed (6 Nov → 31 Dec 2018, around the fire) and summer (Jul 2018 → Jul 2019).",
     "Measure: for each tile, the cosine distance between Clay's before and after embeddings (as on every slide), ranked against four severity maps made at different times:",
     "•  BAER soil burn severity, mid-Nov 2018: Forest Service emergency teams, Sentinel-2 checked in the field; 4 classes; guides erosion and flood work.",
     "•  RAVG, Dec 2018: Forest Service rapid assessment from Landsat; a 0–3 burn index (CBI) and dNBR; guides replanting.",
     "•  MTBS dNBR, Jul 2019: the national record, a year after.",
-    "Spearman ρ, not Pearson r: BAER is 4 ordered classes and CBI a 0–3 index, so we compare rankings, which treats all four maps alike.",
+    "Spearman ρ, not Pearson r: BAER is 4 ordered classes and CBI a 0–3 index, so I compare rankings, which treats all four maps alike.",
   ], 3.6, 11);
   const cats = ["BAER, Nov 2018", "RAVG burn index, Dec 2018", "RAVG dNBR, Dec 2018", "MTBS dNBR, Jul 2019"];
   const data = [
@@ -744,7 +744,7 @@ function takeaways(s, items, y) {
     altText: "Camp Fire: distance of tiles from their 2018 state, 2019–2024, by severity class, for Landsat NDVI, AlphaEarth and TESSERA." });
   takeaways(s, [
     "**High severity: NDVI and TESSERA close 57–62% of the 2019 gap by 2024; AlphaEarth only 38%.",
-    "Read with care: salvage logging, which we cannot see, would look the same, and part of AlphaEarth's path is a year effect in its unburned tiles. One fire, suggestive only.",
+    "Read with care: salvage logging, which I cannot see, would look the same, and part of AlphaEarth's path is a year effect in its unburned tiles. One fire, suggestive only.",
     "Next: check against an independent tree-cover record (RAP).",
   ], 5.65);
   source(s, "Decision 022 · Camp Fire only");
@@ -811,7 +811,7 @@ function takeaways(s, items, y) {
   const grp = (t) => [{ text: t, options: { colspan: 5, fontFace: "Montserrat Bold", bold: true, fontSize: 10, color: HEX.ink2, fill: { color: HEX.white },
     border: [{ type: "none" }, { type: "none" }, { pt: 1, color: HEX.grid }, { type: "none" }] } }];
   const lab = (t) => ({ text: t, options: { fontFace: SEMI, fill: { color: HEX.white } } });
-  const rows = [cols.map(hc), grp("RESULTS: seven-fire medians or per-fire ranges.   Green = good · yellow = mixed · red = poor (our reading)")]
+  const rows = [cols.map(hc), grp("RESULTS: seven-fire medians or per-fire ranges.   Green = good · yellow = mixed · red = poor (my reading)")]
     .concat(results.map(r => [lab(r[0])].concat(r.slice(1).map(c => ({ text: c[0], options: { align: "center", fill: { color: c[1] } } })))))
     .concat([grp("USE")])
     .concat(use.map((r, i) => [lab(r[0])].concat(r.slice(1).map(c => ({ text: c, options: { align: "center", fill: { color: i % 2 ? HEX.white : HEX.tint } } })))));
@@ -822,7 +822,7 @@ function takeaways(s, items, y) {
     "**No single winner. Use a spectral index where greenness works (forest severity); embeddings where it fails (grass extent); Clay when the image date or the predicted values matter.",
   ], 6.05);
   source(s, "Decisions 009, 013, 014, 015, 018, 019, 023");
-  s.addNotes("Scorecard: our reading, not a statistical test. Severity / extent forest: seven-fire medians (023). Grass: Marshall, Shovel Creek, Woolsey per fire (019; never pooled). Unseen fires: held-out r and OLS slope of predicted on observed (014, #130). Adds over greenness: Q2 Δr over Landsat ΔNDVI at the four forest study fires, CI above 0 (011): Clay 4 of 4, TESSERA 1 (Hermits Peak), AlphaEarth 0. Over S2 ΔNBR (015): none. Grass extent vs S2 ΔNBR: Marshall only (#133, 75 burned tiles, no CI): S2 ΔNBR 0.769, AlphaEarth 0.865, TESSERA 0.853, Clay 0.773, Landsat ΔNDVI 0.584. 240 m (018): no lead changes sign. ΔNDVI not run at 240 m in the ranking test. Use rows: AlphaEarth annual embeddings in the Earth Engine catalog; TESSERA v1.1 streamed with geotessera; Clay v1.5 run on a GPU VM on Sentinel-2 scenes we chose; Landsat ΔNDVI from Earth Engine. Years: those we used (2017–2024).");
+  s.addNotes("Scorecard: my reading, not a statistical test. Severity / extent forest: seven-fire medians (023). Grass: Marshall, Shovel Creek, Woolsey per fire (019; never pooled). Unseen fires: held-out r and OLS slope of predicted on observed (014, #130). Adds over greenness: Q2 Δr over Landsat ΔNDVI at the four forest study fires, CI above 0 (011): Clay 4 of 4, TESSERA 1 (Hermits Peak), AlphaEarth 0. Over S2 ΔNBR (015): none. Grass extent vs S2 ΔNBR: Marshall only (#133, 75 burned tiles, no CI): S2 ΔNBR 0.769, AlphaEarth 0.865, TESSERA 0.853, Clay 0.773, Landsat ΔNDVI 0.584. 240 m (018): no lead changes sign. ΔNDVI not run at 240 m in the ranking test. Use rows: AlphaEarth annual embeddings in the Earth Engine catalog; TESSERA v1.1 streamed with geotessera; Clay v1.5 run on a GPU VM on Sentinel-2 scenes I chose; Landsat ΔNDVI from Earth Engine. Years: those I used (2017–2024).");
 }
 
 // ======================= 16. Close: takeaways =======================
@@ -842,8 +842,8 @@ pres.addSection({ title: "Close" });
   s.addImage({ path: "img/qr_repo.png", x: qx + 0.08, y: qy + 0.08, w: qs - 0.16, h: qs - 0.16, objectName: "QR code",
     altText: "QR code linking to the project's GitHub repository, github.com/eshanprashar/geo-embeddings." });
   s.addText("CODE AND DATA", { isTextBox: true, x: qx, y: qy + qs + 0.1, w: qs, h: 0.3, align: "center", fontFace: "Montserrat Bold", fontSize: 10, color: HEX.yellow, margin: 0 });
-  s.addText("Eshan Prashar  ·  University of Chicago  ·  [contact]", { isTextBox: true, x: M, y: 6.6, w: 8, h: 0.4, fontFace: THEME.bodyFontFace, fontSize: 12, color: HEX.white, margin: 0 });
-  s.addNotes("Close: the eight short answers again, then the QR code (github.com/eshanprashar/geo-embeddings; img/qr_repo.png, made with segno). The repository is private as of 5 Dec: make it public before the talk, or the QR code leads to a 404. Fill in the contact.");
+  s.addText("Eshan Prashar  ·  University of Chicago  ·  eshanprashar@uchicago.edu  ·  prashareshan@gmail.com", { isTextBox: true, x: M, y: 6.6, w: 9.9, h: 0.4, fontFace: THEME.bodyFontFace, fontSize: 12, color: HEX.white, margin: 0 });
+  s.addNotes("Close: the eight short answers again, then the QR code (github.com/eshanprashar/geo-embeddings; img/qr_repo.png, made with segno). The repository is public (since 8 Dec).");
 }
 
 // ======================= A1. Appendix: where greenness fails =======================
@@ -870,7 +870,7 @@ pres.addSection({ title: "Appendix" });
   txt(s, "LIKELY WHY, AND HOW TO TEST IT", { x: RX, y: 3.5, w: RW, h: 0.3, fontFace: "Montserrat Bold", fontSize: 10.5, color: HEX.ink2, charSpacing: 1 });
   const hyp = [
     ["Little green to lose: supported. ", "Marshall burned dormant grass. On MTBS's own March scenes NDVI is 0.18 before and after, burned or not, so ΔNDVI scores 0.46 (chance). The burn shows only in shortwave infrared (ΔNBR 0.97: the label's own index)."],
-    ["Regrowth before our summer images: not the main cause. ", "Given the label's dates, ΔNDVI does worse, not better. A July Sentinel-2 scene gets 0.70; adding shortwave infrared, 0.77. Embeddings: 0.77–0.87."],
+    ["Regrowth before my summer images: not the main cause. ", "Given the label's dates, ΔNDVI does worse, not better. A July Sentinel-2 scene gets 0.70; adding shortwave infrared, 0.77. Embeddings: 0.77–0.87."],
     ["Losses that are not plants. ", "Homes at Marshall and Woolsey. Test: building-footprint loss per tile."],
     ["Shrubs replaced by grass. ", "Sagebrush does not resprout: cover changes, greenness may not. Test: RAP shrub vs herbaceous cover."],
   ];
@@ -908,13 +908,13 @@ pres.addSection({ title: "Appendix" });
   const items = [
     ["MTBS is a reference, not the truth.", "Its dNBR is a Landsat index from summer scenes about a year apart, which favours indices from the same sensor and season, and any index with shortwave infrared."],
     ["Few grass fires.", "Marshall has 75 burned tiles and no confidence interval. Shovel Creek was a partial test; Woolsey did not test the claim (ΔNDVI 0.91)."],
-    ["Label dates differ by fire.", "The grass fires have MTBS initial assessments (scenes close to the fire); our pairs are summers a year or more apart."],
-    ["Annual embeddings are tied to calendar years.", "A mid-year fire falls inside one year; only Clay lets us pick the image dates."],
+    ["Label dates differ by fire.", "The grass fires have MTBS initial assessments (scenes close to the fire); my pairs are summers a year or more apart."],
+    ["Annual embeddings are tied to calendar years.", "A mid-year fire falls inside one year; only Clay lets me pick the image dates."],
     ["Some results rest on one fire.", "Clay's event-timed pair, the responders' maps and the recovery curves are Camp only; the Marshall maps are one fire."],
     ["Which embedding leads is not stable.", "The order changed on the held-out fires, and “TESSERA pays more for the fire year” did not replicate. Read rankings fire by fire, never from medians."],
     ["Registration mattered more than the model.", "Putting every product on one grid moved TESSERA at Dixie from r 0.55 to 0.89."],
     ["Simple models only.", "Trained results use PCA + ridge (or logistic) regression on five study fires; a richer model could rank the products differently."],
-    ["The “likely why” panels are hypotheses.", "At Marshall we tested image date, shortwave infrared and dormant grass; the rest are untested."],
+    ["The “likely why” panels are hypotheses.", "At Marshall I tested image date, shortwave infrared and dormant grass; the rest are untested."],
     ["Recovery has confounders.", "Salvage logging and a year effect in AlphaEarth's unburned tiles could mimic slow recovery; no independent tree-cover check yet."],
     ["Clouds and coverage.", "Clay uses one clear scene per year; Cameron Peak's NDVI rests on 2–3 clear Landsat observations per pixel."],
   ];
