@@ -101,7 +101,7 @@ geo-embeddings/
 │   ├── research/                    # Dated research notes behind decisions (e.g. 2026-11-held-out-fires/ for 014)
 │   ├── gotchas.md                   # Known pitfalls and fixes
 │   ├── glossary.md                  # Project jargon: fire science, data, engineering, modeling, business
-│   ├── agu/talk/                    # Master talk deck (#35): build.js (pptxgenjs) → agu26_talk.pptx; figure scripts (fire_map, scatter, greenness_fails, motif) → img/
+│   ├── agu/talk/                    # Talk decks (#35): build.js (pptxgenjs) → agu26_talk.pptx (master, 31 slides) and agu26_geoburst.pptx (5-minute GeoBurst talk + backup); figure scripts (fire_map, scatter, greenness_fails, motif) → img/
 │   ├── agu/poster/                  # AGU26 poster, 36 × 24 in (#34): build_poster.js (reuses the deck's pptxgenjs and theme) → agu26_poster.pptx; marshall_poster.py, motif.py → img/
 │   └── papers/                      # Reference papers (gitignored)
 │
@@ -272,7 +272,7 @@ python src/analysis/held_out.py --fire-set ndvi_severity --dry-run      # held-o
 python src/analysis/held_out.py --fire-set ndvi_severity                # THE 023 run (done 2026-12-04): training-free ΔNDVI severity r, held-out fires, once → results/ndvi_severity/
 python src/analysis/marshall_label_date.py                              # #118 (talk only): Marshall label-date ΔNDVI / ΔNBR (MTBS's March scenes) beside Landsat ΔNDVI, July S2 ΔNDVI / ΔNBR and the embeddings on one tile set; self-check vs 013 and #134 → results/marshall_label_date/ (seconds)
 python src/analysis/held_out.py --predictions                           # #130 (014 exception, user OK 2026-12-04): refit the held-out severity models, reproduce trained.csv to 1e-9, then per-tile predictions + slopes → results/held_out_predictions/
-cd docs/agu/talk && npm install && node build.js                         # master talk deck → agu26_talk.pptx (#35); render: FONTCONFIG_FILE=fonts.conf soffice --headless --convert-to pdf agu26_talk.pptx
+cd docs/agu/talk && npm install && node build.js                         # both talk decks (#35): agu26_talk.pptx (master) + agu26_geoburst.pptx (GeoBurst); `node build.js master|geoburst` for one. Speaker notes put internal refs in [[...]], stripped from the decks; render: FONTCONFIG_FILE=fonts.conf soffice --headless --convert-to pdf agu26_geoburst.pptx
 poetry run python docs/agu/talk/greenness_fails.py <cb_2018_us_state_20m.shp>   # appendix figures: grass-fire map, Marshall tile ranks (reproduces #133's AUCs)
 poetry run python docs/agu/talk/fire_map.py <states.shp> docs/agu/poster/img/fire_map.png 14 320   # poster fire map (larger labels, 300+ dpi printed)
 poetry run python docs/agu/poster/marshall_poster.py                     # poster Marshall extent maps (reproduces results/extent_a480 AUCs)
