@@ -10,7 +10,7 @@ Presented at AGU26 as GeoBurst talk **NH52D-02** (Friday 11 Dec 2026, 10:35 PST,
 
 ## The question
 
-Foundation models turn satellite imagery into **embeddings**: a short list of numbers for every patch of ground. If a fire changes the ground, the embedding should change too. For every 480 m tile, I take the embedding from the year before the fire and the year after, and measure how much it changed (**cosine distance**). Then I ask:
+Foundation models turn satellite imagery into **embeddings**: a vector representation for every patch of ground. If a fire changes the ground, the embedding should change too. For every 480 m tile, the smallest unit in this analysis, I take the embedding from the year before the fire and the year after, and measure how much it changed (**cosine distance**). Then I ask:
 
 - **Severity:** does more change go with a worse burn? Pearson r with MTBS dNBR, tile by tile, inside the perimeter.
 - **Extent:** does it separate burned from unburned ground? AUC of burned tiles against unburned tiles in a 2 km ring (0.5 = coin flip, 1 = perfect).
@@ -126,7 +126,7 @@ python src/analysis/results_table.py                      # every poster number,
 - **Decisions** that shape results have a record in [`docs/decisions/`](docs/decisions/) (23 so far): the grid, label rules, metrics, which fires, and what each test expects, written and accepted before the run.
 - **Held-out and stress-test fires** were chosen by written criteria and scored once, after the methods were fixed.
 - **Glossary:** [`docs/glossary.md`](docs/glossary.md).
-- **AI tools:** I used AI tools, mainly [Claude Code](https://claude.com/claude-code), to brainstorm, conduct research, and produce the work in this repository: code, analyses, figures, documentation, the talk and the poster. Commits made with it carry a `Co-Authored-By: Claude` line. I set the research questions, accepted every decision record and approved every merge.
+- **AI tools:** I used AI tools, mainly [Claude Code](https://claude.com/claude-code), to brainstorm, conduct research, and produce the work in this repository. Commits made with it carry a `Co-Authored-By: Claude` line. I set the research questions, accepted every decision record and approved every merge.
 
 ## Limits
 
@@ -168,7 +168,9 @@ Papers I read while designing this work, and what each one meant for it.
 
 ## Credits
 
-Data: MTBS (USGS and US Forest Service); Landsat 8/9 (USGS) and Sentinel-2 (ESA Copernicus) via Google Earth Engine; AlphaEarth Foundations satellite embeddings (Google DeepMind); TESSERA (University of Cambridge); Clay v1.5 (Clay Foundation); US Census state boundaries.
+**Data:** MTBS (USGS and US Forest Service); Landsat 8/9 (USGS) and Sentinel-2 (ESA Copernicus) via Google Earth Engine; AlphaEarth Foundations satellite embeddings (Google DeepMind); TESSERA (University of Cambridge); Clay v1.5 (Clay Foundation); US Census state boundaries.
+
+**Research:** the papers this work builds on are listed under [References](#references).
 
 Eshan Prashar, University of Chicago · eshanprashar@uchicago.edu · prashareshan@gmail.com
 
